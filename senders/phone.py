@@ -195,7 +195,7 @@ class Phone(Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceSide={side};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -399,7 +399,7 @@ def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None,
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
     srv.apps = srv.popouts = srv.icons = None
-    srv.desk, srv.login, srv.share = desk, login, False
+    srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.side, srv.mirror = side, mirror
     kept = os.environ.get("SPLICE_TOKENS", "").split()   # the same after an update, so open pages keep working
     tokens = kept if len(kept) == 2 and min(map(len, kept)) >= 32 else [secrets.token_urlsafe(24) for _ in range(2)]
@@ -423,7 +423,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None):
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -437,7 +437,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
-    srv.apps, srv.popouts, srv.icons = apps, popouts, apps and apps.icons
+    srv.apps, srv.popouts, srv.icons, srv.screens = apps, popouts, apps and apps.icons, screens
     if mouse:
         try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
@@ -530,7 +530,7 @@ def share(argv=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror = Mirror()
-    link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts)
+    link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids))
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()

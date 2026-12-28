@@ -41,7 +41,7 @@ button,input{font:inherit;color:inherit}
 #cards :is(.pin,.out)[aria-pressed=true]{color:var(--on)}#appTree [hidden]{display:none}#moreApps{width:40px;height:42px;display:grid;place-items:center}
 #appTree button:enabled:is(:active,:focus-visible){background:#ffffff26}@media(hover:hover){#appTree button:enabled:hover{background:#ffffff26}}
 #appTree,#appTree *{touch-action:none}#appTree b.own,#lifted b.own{background:none!important}#appTree b img{width:28px;height:28px;display:block;-webkit-user-drag:none}#lifted b img{width:38px;height:38px}
-#lifted{position:absolute;left:0;top:0;width:150px;height:92px;margin:-46px 0 0 -75px;display:grid;place-content:center;justify-items:center;gap:4px;pointer-events:none;border-radius:14px;color:#fff;font-size:13px;background:#0c142066;border:1px solid #ffffff80;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}#lifted b{width:38px;height:38px;display:grid;place-items:center;border-radius:11px;color:#07111f}#lifted svg{width:23px;height:23px}
+.ghost canvas{box-shadow:0 0 0 4px #ffffffb0,0 20px 60px #000a!important;opacity:.92}.ghost.wait canvas{animation:wait 1.2s ease-in-out infinite}@keyframes wait{50%{opacity:.5}}
 #dock.lifting #appTree{opacity:.35}
 #dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
 #appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
@@ -186,6 +186,7 @@ function build(s){
  $('world').append(e);s.e=e;place(s);s.g=k.getContext('2d')
  const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(S.indexOf(s));$('go').append(b);s.b=b
 }
+let discord=null // its screen, also while it is not in the room
 const hid=s=>!!(s.paused||s.none||s.away) // switched off here, or a monitor this PC does not have
 // Per-viewer settings. Never change the shared sender or other viewers.
 function streamSwitch(s,i){
@@ -307,8 +308,9 @@ function arrive(s,pic){
  Object.assign(s,{w:Math.round(w),h:Math.round(w*pic.height/pic.width),tall:pic.height>=pic.width?1:0})
  s.p=0;s.y=Math.max(-75,Math.min(...S.map(o=>o.y))-17.5-Math.atan(w/2/R)/rad)
  s.k=spots[s.n]?.[2]||1
- if(s.at||s.pop||spots[s.n])[s.y,s.p]=s.at||spots[s.n]||beside(s) // where it was last left, or next to the monitor it came from
- S.push(s);build(s);if(s.at){s.at=null;remember(s)}s.syncSwitch?.();if(fit&&!solo)seeAll();hint(s.n+' opened')}
+ const own=stacked&&spotsTall[s.n]||spots[s.n];if(s.at||own)s.k=(s.at||own)[2]||1
+ if(s.at||s.pop||own)[s.y,s.p]=s.at||own||beside(s) // where it was last left, or next to the monitor it came from
+ S.push(s);build(s);if(ghost&&!lifted)ghostGone();if(s.at){s.at=null;remember(s);if(stacked)s.wide=[...beside(s),1]}s.syncSwitch?.();if(!solo&&hid(S[cur]))select(S.length-1);if(fit&&!solo)seeAll();hint(s.n+' opened')}
 function leave(s){
  const i=S.indexOf(s),selected=cur===i;if(i<0)return
  if(selected&&solo)closeOne()
@@ -411,8 +413,8 @@ if(REAL){
  $('stage').classList.add('real')
  document.querySelector('header p').textContent='PC screens are live from your computer. Linux and iPhone are simulated.'
  $('real').textContent='Connected to your PC. Anyone holding this phone can see the shared screens while the page is open.'
- S.slice(0,3).forEach((s,i)=>follow(s,i))
- if(window.spliceSide){const extra={n:window.spliceSide,c:'#a9b4ff',side:1};streamSwitch(extra,5);follow(extra,5)}
+ S.slice(0,3).forEach((s,i)=>{if(window.spliceScreens&&i>=window.spliceScreens){s.none=true;s.syncSwitch?.()}follow(s,i)}) // monitors this PC does not have are left out
+ if(window.spliceSide){const extra=discord={n:window.spliceSide,c:'#a9b4ff',side:1};streamSwitch(extra,5);follow(extra,5)}
  if(window.spliceApps)setTimeout(()=>appRequest('popouts',null,new AbortController()).then(l=>l.forEach(o=>popped(o))).catch(()=>{}),0)
 }
 function sharp(){ // draw the opened screen at double detail so it stays clear when zoomed
@@ -433,18 +435,41 @@ async function dress(badge,id){if(!id)return
  const src=await icons.get(id);if(!src)return;const i=new Image();i.alt='';i.draggable=false;i.src=src;badge.replaceChildren(i);badge.classList.add('own')}
 const wares=new WeakMap();let lifted=null,lastDrop=-1e9,dropper=null
 const outside=q=>{const b=tree.getBoundingClientRect();return q.x<b.left-8||q.x>b.right+8||q.y<b.top-8||q.y>b.bottom+8}
+// While it is carried, the screen it will become is already drawn in the room: right place, right size, live picture.
+let ghost=null
+const shortName=t=>{const n=t.split(/ [-\u2013\u2014] /).pop().trim()||t;return n.length>20?n.slice(0,19).trimEnd()+'\u2026':n}
+function seed(n,at){(stacked?spotsTall:spots)[n]=at}
+function ghostGone(){if(!ghost)return;clearTimeout(ghost.t);ghost.over=true;ghost.e.remove();ghost=null}
+function ghostSize(g,a){g.w=Math.round(Math.min(560,(g.big?372:315)*a));g.h=Math.round(g.w/a);Object.assign(g.e.style,{width:g.w+'px',height:g.h+'px',margin:`${-g.h/2}px 0 0 ${-g.w/2}px`})}
+function ghostFace(g,src,a){ // src: a picture, or nothing yet
+ if(a)ghostSize(g,a);const c=g.e.firstChild,x=c.getContext('2d'),W=c.width=g.w*2,H=c.height=g.h*2;x.fillStyle='#101925';x.fillRect(0,0,W,H)
+ if(src){x.drawImage(src,0,0,W,H);return}
+ const z=Math.min(W,H)*.3;if(g.icon?.complete&&g.icon.naturalWidth)x.drawImage(g.icon,(W-z)/2,H/2-z*.75,z,z)
+ x.fillStyle='#fff';x.font='600 44px system-ui,sans-serif';x.textAlign='center';x.fillText(g.n,W/2,H/2+z*.75)}
+async function ghostLive(g){
+ for(;!g.over;await new Promise(f=>setTimeout(f,g.from?120:450))){
+  if(g.from){if(g.from.live||!g.from.side)ghostFace(g,g.from.g?.canvas,(g.from.w||(g.from.tall?190:560))/(g.from.h||(g.from.tall?372:315)));continue}
+  if(!g.id||document.hidden)continue
+  try{const res=await fetch('/preview',{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify({id:g.id}),signal:AbortSignal.timeout(4000)})
+   if(res.ok&&res.status===200){const pic=await createImageBitmap(await res.blob());if(!g.over)ghostFace(g,pic,pic.width/pic.height);pic.close()}}catch{}}}
 function liftOut(button,q){
  if(lifted||!wares.has(button))return
  if(solo)closeOne(true) // so that there is a room to put it in
- const e=document.createElement('div');e.id='lifted';e.append(button.querySelector('b').cloneNode(true),button.querySelector('span').cloneNode(true))
- if(!e.querySelector('img'))e.firstChild.style.background=getComputedStyle(button.querySelector('b')).backgroundColor
- $('dock').append(e);$('dock').classList.add('lifting');lifted={e,ware:wares.get(button)};moveLift(q)}
-function moveLift(q){const b=stage.getBoundingClientRect(),[x,y]=local(q.x-(b.left+b.right)/2,q.y-(b.top+b.bottom)/2)
- lifted.e.style.transform=`translate(${x+stage.clientWidth/2}px,${y+stage.clientHeight/2}px)`}
+ ghostGone();const w=wares.get(button),big=w.item?.group==='discord'&&window.spliceSide
+ const from=w.slot!=null?S[w.slot]:S.find(s=>w.item?.out?s.slot===w.item.out:big&&s.n===window.spliceSide)
+ const n=from?.n||w.title&&(w.key?w.title:shortName(w.title)),own=(stacked?spotsTall:spots)[big?window.spliceSide:n],like=S.filter(s=>!hid(s)&&!s.tall)
+ const e=document.createElement('div');e.className='panel ghost';e.append(document.createElement('canvas'));$('world').append(e)
+ const g=ghost={e,n,from,big,id:w.item&&!w.item.minimized?w.item.id:null,icon:button.querySelector('img'),y:0,p:0,k:from?from.k||1:own?.[2]||(stacked&&like.length?like.reduce((a,s)=>a+(s.k||1),0)/like.length:1)}
+ ghostSize(g,1.6);ghostFace(g);ghostLive(g);$('dock').classList.add('lifting');lifted={ware:w};moveLift(q)
+ $('appNote').textContent='Let go to put '+n+' here'}
+const landing=q=>{const[y,p]=facing2(q);return[Math.max(-75,Math.min(75,y)),Math.max(-32,Math.min(32,p))]}
+function moveLift(q){if(!ghost)return;[ghost.y,ghost.p]=landing(q);place(ghost);ghost.e.style.opacity=outside(q)?1:.35}
 function endLift(q){ // q: where it was let go, or nothing to give up
- const l=lifted;if(!l)return;lifted=null;lastDrop=performance.now();l.e.remove();$('dock').classList.remove('lifting')
- if(!q||!session||!outside(q))return
- const[cx,cy]=fromMiddle(q);dropper(l.ware,[Math.max(-75,Math.min(75,yaw+round(cx))),Math.max(-32,Math.min(32,pitch-round(cy)))])}
+ const l=lifted;if(!l)return;lifted=null;lastDrop=performance.now();$('dock').classList.remove('lifting');$('appNote').textContent=''
+ if(!q||!session||!outside(q)){ghostGone();return}
+ const at=[...landing(q),ghost?.k||1],g=ghost;fit=false // it stays where it was put, so the view does not move
+ if(g){g.e.classList.add('wait');g.t=setTimeout(()=>{if(ghost===g)ghostGone()},l.ware.item||l.ware.slot!=null?9000:32000)}
+ dropper(l.ware,at)}
 {let from=null // sideways slides the row, and out of it takes the shortcut along
  tree.addEventListener('pointerdown',e=>{const b=e.target.closest('button');from={b:wares.has(b)?b:null,x:e.clientX,y:e.clientY,id:e.pointerId,left:tree.scrollLeft}})
  addEventListener('pointermove',e=>{if(!from||e.pointerId!==from.id)return
@@ -529,14 +554,14 @@ function browseApps(){
   try{
    const {slot}=await appRequest('focus',id,owner)
    if(session!==owner)return
-   dismissApps();if(room){closeOne();seeAll();hint('Opening '+window.spliceSide+'…');return}
+   dismissApps();if(room){closeOne();if(room===true)seeAll();hint('Opening '+window.spliceSide+'…');return}
    sz=1;sx=sy=0;openOne(slot);hint('Switched to PC '+(slot+1))
   }catch{if(session===owner)note('Windows could not switch. Try again.')}
   finally{choosing=false}
  }
  dropper=async(w,at)=>{
-  const put=s=>{s.enable?.(true);[s.y,s.p]=at;place(s);remember(s);dismissApps();hint(s.n+' moved here. Tap it to open it.')}
-  if(w.slot)return put(S[w.slot])
+  const put=s=>{s.enable?.(true);[s.y,s.p]=at;s.k||=1;place(s);remember(s);ghostGone();dismissApps();hint(s.n+' moved here. Tap it to open it.')}
+  if(w.slot!=null)return put(S[w.slot])
   const is=w.item&&S.find(s=>w.item.out?s.slot===w.item.out:w.item.group==='discord'&&s.n===window.spliceSide)
   if(is)return put(is)
   if(!w.item)return launch(w.key,w.title,at)
@@ -557,7 +582,7 @@ function browseApps(){
  }
  function start(item,at){ // Discord already gets a screen by itself, as long as its window is open
   if(item.group!=='discord'||!window.spliceSide)return pull(item,at)
-  const i=S.findIndex(s=>s.n===window.spliceSide);if(i<0){if(at)spots[window.spliceSide]=at;return choose(item.id,true)}dismissApps();openOne(i)}
+  const i=S.findIndex(s=>s.n===window.spliceSide);if(i<0){if(at)seed(window.spliceSide,at);discord?.enable(true);return choose(item.id,at||true)}dismissApps();openOne(i)}
  async function launch(key,title,at){
   if(choosing||sending)return
   choosing=true;note('Opening '+title+' on Windows…')
@@ -626,7 +651,7 @@ function browseApps(){
   }
   cards.replaceChildren()
   cards.classList.toggle('list',more)
-  for(const b of tree.querySelectorAll('.device')){const s=S[b.dataset.slot];b.hidden=more||b.dataset.slot<3&&!s.paused;b.classList.toggle('shut',!!s.paused)}
+  for(const b of tree.querySelectorAll('.device')){const s=S[b.dataset.slot];b.hidden=more||b.dataset.slot<3&&(!s.paused||s.none);b.classList.toggle('shut',!!s.paused)}
   face($('moreApps'),more?'back':'all',more?'Back to shortcuts':'All windows')
   const used=new Set()
   if(!more)for(const [key,label,icon,color] of defaults){
@@ -1113,6 +1138,7 @@ function euro(prev,value,now){
 // Turning the hand can hide the thumb behind the index finger, and the tracker then puts the two
 // fingertips together. A real pinch closes while the hand keeps facing the same way.
 function faces(q){const ax=q[5].x-q[0].x,ay=q[5].y-q[0].y,bx=q[17].x-q[0].x,by=q[17].y-q[0].y;return(ax*by-ay*bx)/Math.max(1e-6,Math.hypot(ax,ay)*Math.hypot(bx,by))}
+const twice=(a,b,asp)=>{const d=(p,q)=>Math.hypot((p.x-q.x)*asp,p.y-q.y),L=Math.max(d(a[0],a[9]),d(b[0],b[9]),.01);return[5,9,13,17].reduce((n,i)=>n+d(a[i],b[i]),0)/4<L*.4}
 const straight=q=>far(q[8],q[5])/Math.max(.01,far(q[9],q[0])) // drops when the index finger bends
 function hidden(h,q,m,gap,now){
  const e=straight(q),f=faces(q);h.turns=(h.turns||[]).filter(t=>now-t.t<HAND.turning);h.turns.push({t:now,f,e,open:gap>.48})
@@ -1138,6 +1164,9 @@ function openAim(h,now){
 function readHands(list,now){
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
+ if(list.length===2&&twice(list[0],list[1],asp)){ // the tracker sometimes finds the same hand two times
+  const near=m=>Math.min(9e9,...left.filter(h=>h.pin).map(h=>{const t=toPage({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2});return Math.hypot(t.x-h.x,t.y-h.y)})),[a,b]=list
+  list=[near(a)-near(b)||(b.side?.score||0)-(a.side?.score||0)>0?b:a];if(near(a)!==near(b))list=[near(a)<near(b)?a:b]}
  // 1h follows one hand only: the hand holding the phone often shows at the edge and must not count.
  if(handed===1&&list.length>1){
   const was=left[0]?.m[9],score=m=>{const p=m[9],edge=Math.min(p.x,1-p.x,p.y,1-p.y)
