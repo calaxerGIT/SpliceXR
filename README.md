@@ -1,4 +1,4 @@
-# Splice XR 0.5
+# Splice XR 0.6
 
 **For a physical headset or a phone on cellular, read [REMOTE.md](REMOTE.md) first.** This guide covers local preview and emulator use.
 
@@ -6,11 +6,31 @@ Start with the simulator. No glasses, cameras, accounts, or actual screen captur
 
 For collaboration and the desktop sender contract, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## New in 0.5
+## 0.6 stream controls
+
+In the browser, use the toolbar above the screens. In the headset, use the controls in any panel. The settings apply to all five feeds in that viewer.
+
+- **Data saver** caps the selected frame at 512 pixels on the long edge and waits 400 ms after each completed request. Background feeds stay at up to 400 pixels and wait 1.5 seconds. Turn saver off to return to adaptive quality. The current request can finish before the change takes effect.
+- **Pause all** clears the displayed images and input focus, then stops requesting frames. **Resume** reconnects without restoring keyboard focus. Click a screen again to type. Pausing one viewer leaves senders and other viewers running. Stop capture at the source to end sharing.
+- **Drop** still simulates a single stream outage. An offline or paused client can have a request already in flight.
+- **Traffic** shows JPEG body kilobits per second averaged over the last five seconds. The browser also totals MB for the current page. Android displays a rate for each panel. These estimates exclude HTTP overhead, the tunnel, other devices and sender uploads.
+- The Android activity suspends polling when stopped. A manual pause survives a network change or background/foreground cycle within the same activity. Settings start fresh when you reopen the app.
+
+To compare traffic, install the browser test dependencies below and run `python sim/measure_saver.py`. It uses a local test gateway and five synthetic sources. Example run with a desktop Chromium viewport and the remote profile:
+
+| Mode | Duration | JPEG bytes |
+| --- | ---: | ---: |
+| Adaptive | 10 s | 2,455,360 |
+| Saver | 10 s | 350,316 |
+| Paused | 3 s | 0 |
+
+Image content, network latency and request cadence affect results. This is a local measurement. Physical cellular usage and headset interaction remain unverified.
+
+## Adaptive quality and layouts
 
 * Update both the Python relay and APK together. Existing remote profiles and the 0.4 sender protocol still work. PC 1 starts as the priority panel. Select another image to promote it. A teal header or browser star identifies priority. Selecting a real feed clears simulated input focus. Only a selected simulation can receive input.
 * The priority image starts at 640 px and can rise to source size after four fast requests under 155 ms. Slow requests above 240 ms reduce quality, and above 450 ms the image is capped at 512 px. Other panels stay at 400 px and refresh less frequently. These are JPEG polling heuristics. They do not estimate available link bandwidth or guarantee a frame rate. Small text on preview panels can be hard to read.
-* Android displays request time, FPS, connection mode, dimensions and approximate JPEG size in KiB. A missing length header can read as zero. In a desktop browser hover over FPS for extra details. Android distinguishes offline feeds, connection failures and access rejection. Rejected requests wait 15 seconds before retry.
+* Android displays request time, FPS, connection mode, dimensions and frame traffic in kbps. In a desktop browser hover over FPS for extra details. Android distinguishes offline feeds, connection failures and access rejection. Rejected requests wait 15 seconds before retry.
 * On Android, finishing a move or resize stores panel position, rotation and dimensions locally. Layouts are relative to the app space. They are not anchored to a physical room. Scale with distance is disabled. Restore defaults without erasing the connection profile using the following commands with the headset attached.
 
 ```sh
