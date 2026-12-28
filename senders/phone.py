@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -35,6 +36,29 @@ ROOM = HERE / "room"
 TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
          "vision_wasm_internal.wasm": "application/wasm", "hand_landmarker.bin": "application/octet-stream",
          "LICENSE.txt": "text/plain; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8"}
+
+
+class ClickLog:
+    """What happened to each click, in the window and in mouse-log.txt next to this file. It holds
+    times, kinds, positions and results. It starts afresh each time and stops at 3000 lines."""
+
+    def __init__(self, path):
+        self._file, self._lock, self._last, self._lines = open(path, "w", encoding="utf-8"), threading.Lock(), {}, 0
+
+    def note(self, kind, text, every=0.0):
+        now = time.monotonic()
+        with self._lock:
+            if now - self._last.get(kind, -1e9) < every or self._lines >= 3000:
+                return
+            self._last[kind], self._lines = now, self._lines + 1
+            line = f"{time.strftime('%H:%M:%S')} {kind}: {text}"
+            try:
+                self._file.write(line + "\n")
+                self._file.flush()
+            except OSError:
+                pass
+        if every == 0:
+            print("mouse  " + line, flush=True)
 
 
 class Phone(Handler):
@@ -73,10 +97,20 @@ class Phone(Handler):
     def do_POST(self):
         """Mouse only, and only after 'control' was typed on this PC. The token comes from our own
         page and the origin must be ours, so another site open on the phone cannot send clicks."""
-        if not self.allowed() or not self.server.mouse or self.path != "/mouse" or \
-                self.headers.get("Origin") != self.server.origin or not secrets.compare_digest(
-                    self.headers.get("X-Splice-Control", "").encode(), self.server.token.encode()):
-            return self.reply(status=403)
+        log = self.server.log
+        why = None
+        if not self.allowed():
+            why = "not your Tailscale account"
+        elif not self.server.mouse or self.path != "/mouse":
+            why = "mouse control was not chosen on this PC"
+        elif (self.headers.get("Origin") or "").lower().rstrip("/") != self.server.origin.lower():
+            why = "it came from another address"
+            log and log.note("refused", f"origin {self.headers.get('Origin')!a} instead of {self.server.origin}", 5)
+        elif not secrets.compare_digest(self.headers.get("X-Splice-Control", "").encode(), self.server.token.encode()):
+            why = "the page is from before the last restart, so reload it"
+        if why:
+            log and log.note("refused", why, 5)
+            return self.reply(json.dumps({"why": why}).encode(), 403)
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 512:
@@ -86,10 +120,19 @@ class Phone(Handler):
             if type(slot) is not int:
                 raise ValueError
             done = self.server.mouse.act(slot, e["kind"], e["x"], e["y"], e.get("dx", 0), e.get("dy", 0))
-        except CaptureError:
+        except CaptureError as e:
+            log and log.note("failed", f"{e}", 5)
             return self.reply(status=409)
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            log and log.note("bad request", repr(e), 5)
             return self.reply(status=400)
+        except Exception as e:
+            log and log.note("failed", repr(e), 5)
+            return self.reply(json.dumps({"why": "error on the PC: " + repr(e)}).encode(), 500)
+        if log:
+            result = {True: "done", False: "NOT accepted by Windows"}.get(done, "BLOCKED, that window runs as administrator")
+            quiet = 2 if e["kind"] in ("move", "scroll") else 0
+            log.note(e["kind"], f"{e['x']:.3f} {e['y']:.3f} {result}" + self.server.mouse.where(), quiet)
         if done == "admin":
             return self.reply(b'{"why":"admin"}', 409)
         self.reply(b"{}", 200 if done else 409)
@@ -98,7 +141,7 @@ class Phone(Handler):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin=""):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.desk, srv.login, srv.share = desk, login, False
-    srv.mouse, srv.origin, srv.token = mouse, origin, secrets.token_urlsafe(24)
+    srv.mouse, srv.origin, srv.token, srv.log = mouse, origin, secrets.token_urlsafe(24), None
     return srv
 
 
@@ -131,6 +174,12 @@ def phone_link(desk, mouse=None):
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}")
+    if mouse:
+        try:
+            srv.log = ClickLog(HERE / "mouse-log.txt")
+            srv.log.note("start", "administrator" if mouse.admin else "normal", 0.001)
+        except OSError as e:
+            print(f"No click log: {e}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"\nPhone link: https://{name}/  (only for {login})\n"
           "If Tailscale prints a link below, open it once to switch on HTTPS.", flush=True)

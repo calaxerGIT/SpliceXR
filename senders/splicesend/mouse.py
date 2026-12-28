@@ -88,6 +88,10 @@ class WindowsPointer:
         scaled = [int(((v - o) * 65536 + 32768) // max(1, n)) for v, o, n in ((x, left, width), (y, top, height))]
         return self._send((_MOVE | 0x8000 | 0x4000, *scaled, 0))   # absolute, whole desktop
 
+    def where(self):
+        spot = self._wintypes.POINT()
+        return (spot.x, spot.y) if self._user.GetCursorPos(self._c.byref(spot)) else None
+
     def button(self, down, right=False):
         right ^= bool(self._user.GetSystemMetrics(23))   # buttons swapped for a left-handed mouse
         return self._send(((_RDOWN if down else _RUP) if right else (_DOWN if down else _UP), 0, 0, 0))
@@ -109,6 +113,7 @@ class Mouse:
         self._screens, self._monitors, self._pointer = dict(screens), monitors, pointer
         self._lock = threading.Lock()
         self.admin = getattr(pointer, "admin", False)
+        self._sent = None
         self._held, self._news, self._found, self._at = False, 0, {}, -1e9
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -132,7 +137,7 @@ class Mouse:
             if spot is None:
                 self._let_go()
                 return False
-            self._news = time.monotonic()
+            self._news, self._sent = time.monotonic(), spot
             if not self._held and self._pointer.refused(*spot):
                 return "admin"
             ok = self._pointer.move(*spot)
@@ -157,6 +162,11 @@ class Mouse:
             return True
         self._held = False
         return self._pointer.button(False)
+
+    def where(self):
+        """For the click log: where the PC's pointer really is, beside where it was sent."""
+        ask = getattr(self._pointer, "where", None)
+        return f", sent to {self._sent}, pointer now at {ask()}" if ask else ""
 
     def release(self):
         with self._lock:

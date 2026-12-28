@@ -67,6 +67,38 @@ class PhoneLink(unittest.TestCase):
         self.assertEqual(self.ask("/mouse", "POST", body, **good)[0], 200)
         self.assertEqual(Fake.log, [(0, "click", .5, .25, 0, 0)])
 
+    def test_click_log(self):
+        import tempfile
+        from pathlib import Path
+
+        class Fake:
+            answer = True
+
+            def act(self, *a):
+                if isinstance(self.answer, Exception):
+                    raise self.answer
+                return self.answer
+
+            def where(self):
+                return ""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "log.txt"
+            self.srv.mouse, self.srv.origin, self.srv.log = Fake(), "https://pc.tail1.ts.net", phone.ClickLog(path)
+            good = {"Tailscale_User_Login": "me@example.com", "Origin": "https://pc.tail1.ts.net",
+                    "X_Splice_Control": self.srv.token}
+            body = b'{"slot":0,"kind":"click","x":0.5,"y":0.25}'
+            for answer, code, word in ((True, 200, "done"), (False, 409, "NOT accepted"), ("admin", 409, "BLOCKED"),
+                                       (OSError("boom"), 500, "boom")):
+                Fake.answer = answer
+                self.assertEqual(self.ask("/mouse", "POST", body, **good)[0], code)
+                self.assertIn(word, path.read_text())
+            code, said = self.ask("/mouse", "POST", body, **{**good, "Origin": "https://x"})
+            self.assertEqual(code, 403)
+            self.assertIn(b"another address", said)
+            self.assertIn("https://x", path.read_text())
+            self.assertNotIn(self.srv.token, path.read_text())
+            self.srv.log._file.close()
+
     def test_account(self):
         s = {"BackendState": "Running", "Self": {"UserID": 7, "DNSName": "pc.tail1.ts.net."},
              "User": {"7": {"LoginName": "me@example.com"}}}
