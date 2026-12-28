@@ -46,3 +46,23 @@ class Protocol(unittest.TestCase):
             desk.screens[0]["live"]=None
         self.assertEqual(self.req("/frame/0",h)[0],503)
         self.assertIsNone(desk.event(0,"focus"))
+
+    def test_desktop_sender_contract(self):
+        # Exercise the desktop sender wire format without a capture device.
+        origin = f"http://127.0.0.1:{self.s.server_port}"
+        upload = {"Origin": origin, "Content-Type": "image/jpeg"}
+        frames = [render(i, self.s.desk.snapshot(i)) for i in range(4)]
+        for slot, frame in enumerate(frames):
+            self.assertEqual(self.req(f"/share/{slot}", upload, "POST", frame)[0], 200)
+
+        for slot, frame in enumerate(frames):
+            url = f"/frame/{slot}"
+            status, body, tag = self.req(url, {"X-Five-Quality": "full"})
+            self.assertEqual((status, body), (200, frame))
+            self.assertEqual(json.loads(self.req("/priority")[1]), {"slot": slot})
+            self.assertEqual(self.req(f"/share/{slot}", upload, "POST", frame)[0], 200)
+            self.assertEqual(self.req(url, {"If-None-Match": tag})[0], 304)
+            event = json.dumps({"id": slot, "kind": "focus"})
+            self.assertEqual(self.req("/input", {"Content-Type":"application/json"},
+                                      "POST", event)[0], 409)
+        self.assertFalse(self.s.desk.snapshot(4)["was_live"])

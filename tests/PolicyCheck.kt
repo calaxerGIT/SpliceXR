@@ -21,5 +21,19 @@ fun main() {
         s.record(100)
         check(s.plan(true,remote).quality=="mobile")
     }
+    val policy=StreamPolicy()
+    repeat(4){policy.record(25)}
+    for(remote in listOf(false,true)) {
+        check(policy.plan(true,remote,true)==Plan("economy",400))
+        check(policy.plan(false,remote,true)==Plan("preview",1500))
+        check(policy.plan(true,remote,false).quality=="full")
+    }
+    val meter=FrameTraffic()
+    meter.record(0,100_000)
+    meter.record(3000,50_000)
+    check(meter.kbps(4999)==240L)
+    check(meter.kbps(5000)==80L)
+    check(meter.kbps(8000)==0L)
+    check(meter.totalBytes==150_000L)
     println("Placement and policy checks passed")
 }

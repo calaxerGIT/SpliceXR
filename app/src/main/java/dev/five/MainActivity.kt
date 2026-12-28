@@ -67,6 +67,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra("reportDecoders", false)) {
+            intent.removeExtra("reportDecoders")
+            DecoderReport.logAsync()
+        }
         val profile = File(filesDir, "relay")
         val emulator = Build.HARDWARE in listOf("ranchu", "goldfish") ||
             Build.MODEL.contains("Emulator", ignoreCase = true) || Build.PRODUCT.startsWith("sdk_")
@@ -130,6 +134,16 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         (::router.isInitialized && router.key(event)) || super.dispatchKeyEvent(event)
 
+    override fun onStart() {
+        super.onStart()
+        if (::router.isInitialized) router.setForeground(true)
+    }
+
+    override fun onStop() {
+        if (::router.isInitialized) router.setForeground(false)
+        super.onStop()
+    }
+
     override fun onPause() {
         if (::router.isInitialized) router.clear()
         super.onPause()
@@ -147,6 +161,25 @@ class MainActivity : ComponentActivity() {
 private class Selection(val view: Feed, var token: String = "")
 
 private class Router(val relay: Relay) {
+    @Volatile var saver = false
+    private var manualPause = false
+    private var foreground = false
+    val paused get() = manualPause || !foreground
+
+    fun setForeground(visible: Boolean) {
+        if (foreground == visible) return
+        foreground = visible
+        transition(unavailable)
+    }
+
+    fun togglePause() {
+        manualPause = !manualPause
+        transition(unavailable)
+    }
+    fun toggleSaver() {
+        saver = !saver
+        feeds.forEach { it.invalidate() }
+    }
     @Volatile var priority = 0
     fun promote(id:Int) {
         priority = id
@@ -207,7 +240,7 @@ private class Router(val relay: Relay) {
     private fun send(session: Selection, kind: String, value: String = "") {
         if (worker.isShutdown) return
         val epoch = generation
-        if (unavailable != null) return
+        if (paused || unavailable != null) return
         worker.execute {
             if (generation != epoch) return@execute
             if (kind != "drop" && current !== session) return@execute
@@ -237,6 +270,7 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
     private var loop: java.util.concurrent.ScheduledExecutorService? = null
     private var frame: Bitmap? = null
     private var viewOnly = false
+    private val traffic = FrameTraffic()
     private var detail = ""
     private var stats = "Connecting"
     private var started = SystemClock.elapsedRealtime()
@@ -265,9 +299,9 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
         fps = 0
         lastStamp = -1L
         started = SystemClock.elapsedRealtime()
-        stats = router.unavailable ?: "Connecting…"
+        stats = if (router.paused) "Paused" else router.unavailable ?: "Connecting…"
         invalidate()
-        if (router.unavailable != null) return
+        if (router.paused || router.unavailable != null) return
         val pool = Executors.newSingleThreadScheduledExecutor()
         loop = pool
         val policy = StreamPolicy()
@@ -276,7 +310,7 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
         fun fetch() {
             val requested = SystemClock.elapsedRealtime()
             val c = router.relay.connection("/frame/$idNumber")
-            val plan = policy.plan(router.priority == idNumber,router.relay.remote)
+            val plan = policy.plan(router.priority == idNumber, router.relay.remote, router.saver)
             c.setRequestProperty("X-Five-Quality",plan.quality)
             tag?.let { c.setRequestProperty("If-None-Match",it) }
             var delay = plan.interval
@@ -296,9 +330,15 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
                 }
                 check(status == 200)
                 val stamp = c.getHeaderField("Stamp").toLong()
-                val bytes = c.contentLength
+                require(c.contentLength <= 2_000_000)
                 val real = c.getHeaderField("Mode") == "VIEW"
-                val image = c.inputStream.use { requireNotNull(BitmapFactory.decodeStream(it)) }
+                val stream = object : java.io.FilterInputStream(c.inputStream) {
+                    var received = 0
+                    override fun read(): Int = super.read().also { if (it >= 0) received++ }
+                    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                        super.read(buffer, offset, length).also { if (it > 0) received += it }
+                }
+                val image = stream.use { requireNotNull(BitmapFactory.decodeStream(it)) }
                 tag = if (real) c.getHeaderField("ETag") else null
                 failures = 0
                 policy.record(SystemClock.elapsedRealtime()-requested)
@@ -315,7 +355,8 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
                         started = now
                         count = 0
                     }
-                    detail = "${router.relay.label}  •  ${image.width}×${image.height}  •  ${bytes.coerceAtLeast(0)/1024} KiB"
+                    traffic.record(now, stream.received)
+                    detail = "${router.relay.label}  •  ${image.width}×${image.height}"
                     stats = (if (real) "VIEW " else "") + "$fps fps   ${now-requested} ms"
                     invalidate()
                 }
@@ -361,19 +402,38 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val bar = 57f * unit
+        val bar = 100f * unit
         val w = width.toFloat()
-        val h = height - bar
+        val h = (height - bar).coerceAtLeast(1f)
+        val buttonWidth = w / 3
+        for (i in 0..2) {
+            val left = i * buttonWidth
+            val label = when (i) {
+                0 -> if (router.saver) "Saver on" else "Saver off"
+                1 -> if (router.paused) "Resume" else "Pause all"
+                else -> "Drop"
+            }
+            paint.color = if (i == 0 && router.saver) Color.rgb(28,97,90) else Color.rgb(33,48,71)
+            canvas.drawRoundRect(left+4*unit,56*unit,left+buttonWidth-4*unit,94*unit,7*unit,7*unit,paint)
+            paint.textSize = min(15*unit,w/21)
+            paint.color = Color.WHITE
+            canvas.drawText(label,left+(buttonWidth-paint.measureText(label))/2,80*unit,paint)
+        }
         if (frame == null) {
             paint.color = Color.rgb(153,181,203)
             paint.textSize = min(17f * unit, w / 27)
-            canvas.drawText("Waiting for the relay", 16*unit, height/2f, paint)
+            val center = bar + h/2f - 9*unit
+            if (router.paused) {
+                canvas.drawText("All screens paused", 12*unit, center, paint)
+                return
+            }
+            canvas.drawText("Waiting for the relay", 16*unit, center, paint)
             val hint = when (router.unavailable) {
                 "Wi-Fi sign-in" -> "Sign in to guest Wi-Fi"
                 "Offline" -> "Connect Wi-Fi or hotspot"
                 else -> if (router.relay.remote) "Check internet and home PC" else "Check home relay or USB"
             }
-            canvas.drawText(hint, 16*unit, height/2f+26*unit, paint)
+            if (h >= 65*unit) canvas.drawText(hint, 16*unit, center+26*unit, paint)
         }
         frame?.let {
             val scale = min(w / it.width, h / it.height)
@@ -384,11 +444,14 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
         }
         paint.color = Color.rgb(153,181,203)
         paint.textSize = min(13f * unit,w/31)
-        if(frame != null) canvas.drawText(detail,9*unit,46*unit,paint)
+        if (frame != null) {
+            val rate = traffic.kbps(SystemClock.elapsedRealtime())
+            canvas.drawText("$detail  •  $rate kbps",9*unit,46*unit,paint)
+        }
         paint.color = if (router.priority == idNumber) Color.rgb(102,227,203) else Color.WHITE
         paint.textSize = min(16f * unit, w / 25)
         canvas.drawText("${names[idNumber]}   $stats", 9*unit, 26*unit, paint)
-        canvas.drawText("Drop", w-50*unit, 26*unit, paint)
+
         if (router.active(this)) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 5*unit
@@ -399,7 +462,14 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_UP) {
-            if (e.y < 40*unit && e.x > width-60*unit) router.drop(this)
+            if (e.y in 54*unit..98*unit) {
+                when {
+                    e.x < width / 3f -> router.toggleSaver()
+                    e.x < width * 2f / 3f -> router.togglePause()
+                    !router.paused -> router.drop(this)
+                }
+            }
+            else if (e.y < 100*unit) router.clear()
             else if (frame == null) router.clear()
             else if (viewOnly) {
                 router.clear()

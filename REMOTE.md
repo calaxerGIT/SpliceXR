@@ -1,4 +1,4 @@
-# Splice XR 0.5  |  Away from home
+# Splice XR 0.6  |  Away from home
 
 This is a developer preview. You can use the browser on a phone or connect a headset to an iPhone Personal Hotspot. No VPN client or incoming router port is needed for this design. One-time trusted PC setup is required. The Cloudflare service and headset have not been provisioned or tested here.
 
@@ -21,6 +21,6 @@ The headset watches Android default-network changes and restarts all panel reque
 ## Limits and verification
 
 * Simulated screens support input. Live desktops are view-only. No native iPhone screen sender, system-wide remote control or unattended service is included. The phone can be the viewer or internet uplink. Its screen is a separate capture task.
-* The priority stream adapts between 512 px, 640 px and original size (up to 1280 px). Background previews use up to 400 px. Remote polling pauses for 110–320 ms on the priority stream and 650 ms on the others after each completed frame. Five active feeds can consume substantial cellular data. Select one on the phone when possible. No audio. The hotspot must be allowed by the mobile plan.
-* Tested locally with eleven Python/browser tests, including a Chromium offline and online cycle, mock Access headers and a synthetic capture track. Kotlin tests/RelayCheck.kt checked request destinations, credential headers, redirect settings and five local JPEG requests on the JVM. Android debug APK built and signature verified. No actual Cloudflare edge, LTE, Safari, ADB provisioning, headset, emulator, desktop capture or physical input hardware was tested.
+* With Data saver off, the priority stream adapts between 512 px, 640 px and original size (up to 1280 px). Background previews use up to 400 px. Remote polling pauses for 110–320 ms on the priority stream and 650 ms on the others after each completed frame. Five active feeds can consume substantial cellular data. Choose one screen on the phone, enable Data saver, or pause the viewer to reduce traffic. No audio. The hotspot must be allowed by the mobile plan.
+* Tested locally with thirteen Python/browser tests, including a Chromium offline and online cycle, mock Access headers and a synthetic capture track. Kotlin tests/RelayCheck.kt checked request destinations, credential headers, redirect settings and five local JPEG requests on the JVM. Android debug APK built and signature verified. No actual Cloudflare edge, LTE, Safari, ADB provisioning, headset, emulator, desktop capture or physical input hardware was tested.
 * [Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/) · [JWT validation](https://developers.cloudflare.com/tunnel/reference/origin-parameters/) · [Service Auth](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) · [Apple hotspot](https://support.apple.com/en-ca/111785)

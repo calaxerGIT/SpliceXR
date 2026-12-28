@@ -10,18 +10,54 @@ button{background:#303f57;border:0;color:white;padding:6px 10px;border-radius:7p
 button:hover{background:#455c80}img{display:block;width:100%;height:calc(100% - 43px);object-fit:contain;cursor:crosshair}
 .priority header{color:#66e3cb}.priority header span:before{content:"★ "}.active{border-color:#66e3cb} .down img{opacity:.24}.down header{color:#ff93ac}
 @media(max-width:900px){main{display:block}article{margin-bottom:14px;height:clamp(200px,63vw,540px)}article:last-child{max-width:380px;height:min(175vw,740px)}}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 18px}
+.controls[hidden]{display:none}
+.controls button{padding:10px 14px;font-weight:600}
+.controls button[aria-pressed=true]{background:#66e3cb;color:#101925}
+.controls output{margin-left:auto;color:#aec5e0;font:13px monospace}
+button:disabled{opacity:.4;cursor:default}
+main.paused img{visibility:hidden}
+main.paused article:after{content:"Paused";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#adc2d9}
+@media(max-width:580px){.controls output{width:100%;margin:0}}
 </style>
 <h1>Splice XR <span style="color:#66e3cb">/</span> Stream lab</h1>
 <p>★ Priority · Click to focus · Type or scroll over the selected screen · Drag the top bar or resize from the corner · Drop pauses a feed for 2 seconds</p>
 <form hidden id="unlock"><input type="password" placeholder="Viewer key" autocomplete="off" required><button>Connect</button> <span></span></form>
 <nav hidden><select aria-label="Screen"><option value="-1">All screens</option><option value="0">PC 1</option><option value="1">PC 2</option><option value="2">PC 3</option><option value="3">Linux</option><option value="4">iPhone</option></select> <button id="lock">Disconnect</button></nav>
 <style>input,select{font-size:16px;padding:10px;border-radius:8px}nav{margin-bottom:14px}main.solo{display:block}main.solo article{max-width:100%;width:100%;height:68vh}article[hidden]{display:none}</style>
+<section class="controls" hidden aria-label="Stream controls">
+ <button id="saver" aria-pressed="false">Data saver</button>
+ <button id="pause">Pause all</button>
+ <output id="rate" aria-live="off" title="JPEG payload over the last five seconds. Excludes network overhead.">0 kbps · 0.00 MB</output>
+</section>
 <main></main>
 <script>
 const remote=false
 const panels=[]
 const unlock=document.querySelector('form'),nav=document.querySelector('nav'),picker=nav.querySelector('select')
-let access='',ready=!remote
+let access='',ready=!remote,paused=false,saver=false,total=0
+const controls=document.querySelector('.controls')
+const saverButton=document.querySelector('#saver'),pauseButton=document.querySelector('#pause')
+const samples=[]
+controls.hidden=remote
+setInterval(()=>{
+ const cutoff=performance.now()-5000
+ while(samples.length&&samples[0].time<=cutoff)samples.shift()
+ const bytes=samples.reduce((sum,item)=>sum+item.size,0)
+ document.querySelector('#rate').textContent=Math.round(bytes*8/5000)+' kbps · '+(total/1e6).toFixed(2)+' MB'
+},500)
+saverButton.onclick=()=>{
+ saver=!saver
+ saverButton.setAttribute('aria-pressed',String(saver))
+ saverButton.blur()
+}
+pauseButton.onclick=()=>{
+ paused=!paused
+ pauseButton.textContent=paused?'Resume':'Pause all'
+ document.querySelector('main').classList.toggle('paused',paused)
+ resetStreams()
+ pauseButton.blur()
+}
 function auth(){return remote?{'X-Five-Key':access}:{}}
 let priority=0
 function promote(id){
@@ -29,6 +65,7 @@ function promote(id){
  for(const p of panels)p.el.classList.toggle('priority',p.id===id)
 }
 function plan(p){
+ if(saver)return p.id===priority?['economy',400]:['preview',1500]
  if(p.id!==priority)return ['preview', remote?650:250]
  if(p.level===0)return ['economy',320]
  if(p.level===1)return ['mobile',remote?170:90]
@@ -49,7 +86,7 @@ if(remote){
   try{
    const check=await fetch('/check',{headers:auth(),redirect:'error'})
    if(!check.ok)throw Error()
-   unlock.reset();unlock.hidden=true;nav.hidden=false;ready=true;picker.onchange()
+   unlock.reset();unlock.hidden=true;nav.hidden=false;controls.hidden=false;ready=true;picker.onchange()
   }catch{unlock.querySelector('span').textContent='Check key or reload to sign in again.'}
  }
  document.querySelector('#lock').onclick=()=>location.reload()
@@ -66,6 +103,9 @@ let epoch=0,offline=false,requests=new AbortController()
 function networkChanged(lost){
  if(!remote)return
  offline=lost
+ resetStreams()
+}
+function resetStreams(){
  epoch++
  requests.abort()
  requests=new AbortController()
@@ -75,7 +115,8 @@ function networkChanged(lost){
   const img=p.el.querySelector('img')
   URL.revokeObjectURL(img.src);img.removeAttribute('src')
   p.el.classList.add('down')
-  p.el.querySelector('span').textContent=lost?'Offline':'Reconnecting…'
+  p.el.querySelector('button').disabled=paused||offline
+  p.el.querySelector('span').textContent=paused?['PC 1','PC 2','PC 3','Linux','iPhone'][p.id]:offline?'Offline':'Reconnecting…'
  }
 }
 window.addEventListener('offline',()=>networkChanged(true))
@@ -86,7 +127,7 @@ function clear(p){
 function send(p,kind,value){
  const session=p.session, sent=epoch
  queue=queue.then(async()=>{
-  if(offline||sent!==epoch)return
+  if(paused||offline||sent!==epoch)return
   if(kind!=='drop' && session!==p.session)return
   const res=await fetch('/input',{signal:AbortSignal.any([requests.signal,AbortSignal.timeout(5500)]),method:'POST',redirect:'error',headers:{...auth(),'Content-Type':'application/json'},
     body:JSON.stringify({id:p.id,kind,value,token:session.token})})
@@ -102,7 +143,7 @@ function click(p,value){
  send(p,'focus');send(p,'click',value)
 }
 window.onkeydown=e=>{
- if(e.target.matches("input,select")||!selected||e.ctrlKey||e.metaKey||e.altKey)return
+ if(paused||e.target.matches("input,select")||!selected||e.ctrlKey||e.metaKey||e.altKey)return
  if(e.key.length===1||e.key==='Backspace'){
   e.preventDefault();send(selected,e.key==='Backspace'?'backspace':'type',e.key.length===1?e.key:'')
  }
@@ -129,6 +170,7 @@ for(let id=0;id<5;id++){
  img.onclick=e=>{
   if(selected)clear(selected)
   if(!p.sourceWidth || !p.sourceHeight)return
+  if(paused)return
   const scale=Math.min(img.width/p.sourceWidth,img.height/p.sourceHeight)
   const x=.5+(e.offsetX-img.width/2)/(scale*p.sourceWidth)
   const y=.5+(e.offsetY-img.height/2)/(scale*p.sourceHeight)
@@ -137,7 +179,7 @@ for(let id=0;id<5;id++){
  img.onwheel=e=>{if(selected===p){e.preventDefault();send(p,'scroll',Math.sign(e.deltaY))}}
  let start=performance.now(),frames=0,fps=0
  async function stream(){
-  if(offline||!ready||el.hidden||document.hidden){start=performance.now();frames=0;setTimeout(stream,350);return}
+  if(paused||offline||!ready||el.hidden||document.hidden){start=performance.now();frames=0;setTimeout(stream,350);return}
   const requestTime=performance.now(),sent=epoch,[quality,wait]=plan(p)
   try{
    const res=await fetch('/frame/'+id,{headers:{...auth(),'X-Five-Quality':quality,...(p.tag?{'If-None-Match':p.tag}:{})},redirect:'error',signal:AbortSignal.any([requests.signal,AbortSignal.timeout(remote?6000:1600)])})
@@ -148,7 +190,10 @@ for(let id=0;id<5;id++){
     setTimeout(stream,wait);return
    }
    if(!res.ok)throw Error()
-   const url=URL.createObjectURL(await res.blob()),old=img.src
+   const blob=await res.blob()
+   total+=blob.size
+   samples.push({time:performance.now(),size:blob.size})
+   const url=URL.createObjectURL(blob),old=img.src
    if(sent!==epoch){URL.revokeObjectURL(url);setTimeout(stream,200);return}
    img.src=url;await img.decode();if(old)URL.revokeObjectURL(old)
    if(sent!==epoch){setTimeout(stream,200);return}
@@ -156,7 +201,7 @@ for(let id=0;id<5;id++){
    p.tag=res.headers.get('ETag');p.live=true;el.classList.remove('down')
    const now=performance.now();frames++
    sample(p,now-requestTime)
-   stats.title=quality+' · '+img.naturalWidth+'×'+img.naturalHeight+' · '+Math.round(Number(res.headers.get('Content-Length'))/1024)+' KiB'
+   stats.title=quality+' · '+img.naturalWidth+'×'+img.naturalHeight+' · '+Math.round(blob.size/1024)+' KiB'
    if(now-start>=1000){fps=Math.round(frames*1000/(now-start));start=now;frames=0}
    const view=res.headers.get("Mode")==="VIEW"
    if(view){clear(p);p.live=false}
