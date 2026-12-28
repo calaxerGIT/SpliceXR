@@ -34,8 +34,8 @@ header p{margin:0;color:var(--soft);font-size:15px}
 .turn #cam{inset:auto;left:50%;top:50%;width:100cqh;height:100cqw;transform:translate(-50%,-50%) rotate(-90deg)}
 #stage.cam #solo{background:#070c1480}
 #live{position:absolute;left:8px;bottom:8px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#c4304a;color:#fff;font-size:15px;font-weight:600}
-#flip{position:absolute;left:72px;bottom:8px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#263a5a;font-size:15px}#flip[hidden]{display:none}#stage.wide #flip{left:164px;bottom:auto;top:6px}#stage.bare #flip,#stage.bare #live,#stage.bare #zoom{display:none}
-#zoom{position:absolute;right:98px;bottom:8px;display:flex;gap:6px}#zoom button{width:52px;height:48px;border:0;border-radius:10px;background:#263a5a;font-size:26px;line-height:1}
+#flip{position:absolute;right:8px;top:58px;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#263a5acc}#flip svg{display:block;margin:auto}#flip::after{content:'';position:absolute;inset:-4px}#flip:disabled{opacity:.5}#flip[hidden]{display:none}#stage.wide:not(.bare) #flip{right:122px;top:8px}#stage.bare #flip{right:4px;top:4px;z-index:3}#stage.bare #live,#stage.bare #zoom{display:none}
+#zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}#zoom button{width:52px;height:48px;border:0;border-radius:10px;background:#263a5a;font-size:26px;line-height:1}
 #nocam{margin:0 16px 12px;padding:14px;border-radius:12px;background:#f0c36a;color:#201804}#nocam[hidden]{display:none}#nocam p{margin:0 0 10px;font-size:15px}
 #nocam button,#nocam label{display:inline-block;min-height:44px;padding:10px 14px;margin:0 6px 0 0;border:0;border-radius:10px;background:#201804;color:#fff;font-weight:600}
 #nocam input{position:absolute;opacity:0;width:1px;height:1px}
@@ -58,7 +58,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 .panel.on canvas{box-shadow:0 0 0 7px var(--on)}
 #lock{display:none;position:absolute;left:4px;top:4px;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#263a5acc;z-index:3}#lock svg{display:block;margin:auto}#stage.bare.real #lock{display:block}#lock::after{content:'';position:absolute;inset:-4px}#stage.real:not(.bare) #lock{display:none}#lock[aria-pressed=true]{background:var(--on);color:#0c1420}
 #spot{position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px;border:2px solid #fff;outline:2px solid #0c1420;border-radius:50%;pointer-events:none;z-index:2}#spot.down{background:#66e3cb99}#spot[hidden]{display:none}
-#modes{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;z-index:1}#modes button{position:relative;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:#263a5a;font-size:14px;font-weight:600}#modes button::after{content:'';position:absolute;inset:-5px -3px}#modes button[aria-pressed=true]{background:var(--on);color:#0c1420}#stage.bare #modes{display:none}
+#modes{position:absolute;right:8px;top:104px;display:flex;gap:6px;z-index:1}#stage.wide:not(.bare) #modes{right:122px;top:54px}#stage.bare #modes{right:6px;top:56px;flex-direction:column;gap:10px;z-index:3}#modes button{position:relative;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:#263a5a;font-size:14px;font-weight:600}#modes button::after{content:'';position:absolute;inset:-5px -3px}#modes button[aria-pressed=true]{background:var(--on);color:#0c1420}
 #zfit{position:absolute;left:8px;top:6px;width:84px;height:64px;border:0;border-radius:12px;background:#263a5a;font-size:19px;font-weight:600}#stage.bare #zfit{display:none}
 #dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference}
 #now{position:absolute;left:12px;top:78px;padding:4px 12px;border-radius:99px;background:var(--on);color:#0c1420;font-weight:600;font-size:15px;pointer-events:none}
@@ -67,7 +67,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
 <div id="stage"><div id="room" tabindex="0" role="application" aria-label="Five simulated screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit">Fit</button><div id="now" aria-live="polite">PC 2</div>
-<canvas id="hands"></canvas><div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><button id="live" hidden aria-label="Stop camera">Stop</button><button id="flip" hidden aria-label="Switch between front and back camera">Flip</button>
+<canvas id="hands"></canvas><div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><button id="live" hidden aria-label="Stop camera">Stop</button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
 <div id="modes" role="group" aria-label="Hand mode"><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false">1h</button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false">2h</button></div>
 <div id="tools"><button id="open">Open</button><button id="typeb" hidden>Type</button><button id="turn" aria-pressed="false">Rotate</button><button id="full">Full screen</button></div></div>
 <div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
@@ -319,7 +319,7 @@ setInterval(()=>{if(touch?.kind==='drag')tell('move',touch.at);for(const h of se
 const mean=()=>{const a=[...fingers.values()],x=a.reduce((n,p)=>n+p.clientX,0)/a.length,y=a.reduce((n,p)=>n+p.clientY,0)/a.length
  return{clientX:x,clientY:y,x,y,d:a.length>1?Math.max(20,Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY)):20}}
 function touched(e){
- if(!locked||!solo||e.target.closest('#lock'))return
+ if(!locked||!solo||e.target.closest('#lock,#flip,#modes'))return
  e.stopImmediatePropagation();e.preventDefault()
  const p={clientX:e.clientX,clientY:e.clientY}
  if(e.type==='pointerdown'){
@@ -456,7 +456,7 @@ function camOff(){handsOff();stream?.getTracks().forEach(t=>t.stop());stream=nul
 function camUI(){const on=!!stream;$('pic').hidden=true;$('cam').hidden=$('live').hidden=$('flip').hidden=!on;stage.classList.toggle('cam',on);$('cam').classList.toggle('mirror',facing==='user')
  for(const[i,v]of[['bgroom',!on],['bgcam',on&&facing!=='user'],['bgfront',on&&facing==='user']])$(i).setAttribute('aria-pressed',v)}
 $('bgroom').onclick=$('live').onclick=camOff
-$('bgcam').onclick=()=>camOn('environment');$('bgfront').onclick=()=>camOn('user');$('flip').onclick=()=>camOn(facing==='user'?'environment':'user')
+$('bgcam').onclick=()=>camOn('environment');$('bgfront').onclick=()=>camOn('user');$('flip').onclick=async()=>{const b=$('flip');b.disabled=true;hint(facing==='user'?'Back camera':'Front camera');try{await camOn(facing==='user'?'environment':'user')}finally{b.disabled=false}}
 // 4:3 uses the whole sensor. 16:9 would crop the top and bottom away.
 const shape={width:{ideal:1280},height:{ideal:960}},ask=v=>navigator.mediaDevices.getUserMedia({video:{...shape,...v},audio:false})
 let lens2=''
@@ -561,6 +561,7 @@ async function load(){
 }
 function modeUI(){$('h1').setAttribute('aria-pressed',wanted&&handed===1);$('h2').setAttribute('aria-pressed',wanted&&handed===2)}
 async function handMode(n){ // choosing a mode also starts the hands if they are off
+ if(firm){hint('Unlock to use your hands');return}
  handed=n;base=null;modeUI()
  if(!wanted)return startHands()
  if(n===1&&!moving){await moveOn(false);forHands=moving}
