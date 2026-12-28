@@ -192,7 +192,7 @@ class Phone(Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceSide={side};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceSide={side};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -211,7 +211,10 @@ class Phone(Handler):
         if self.path == f"/frame/{SIDE}" and self.server.side:
             return self.side_frame()
         if self.path in FRAMES:
-            return self.frame(int(self.path[-1]))
+            slot = int(self.path[-1])
+            if self.server.apps and slot < 3 and self.headers.get("X-Splice-Pin") == "1":
+                self.server.apps.boost[slot] = time.monotonic() + .5
+            return self.frame(slot)
         self.reply(status=404)
 
     def side_frame(self):
@@ -246,12 +249,14 @@ class Phone(Handler):
         why = None
         if not self.allowed():
             why = "not your Tailscale account"
-        elif not self.server.mouse or self.path != "/mouse":
+        elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
+                (self.server.apps and self.path in ("/apps", "/preview", "/focus"))):
             why = "mouse control was not chosen on this PC"
-        elif (self.headers.get("Origin") or "").lower().rstrip("/") != self.server.origin.lower():
+        elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
             log and log.note("refused", f"origin {self.headers.get('Origin')!a} instead of {self.server.origin}", 5)
-        elif not secrets.compare_digest(self.headers.get("X-Splice-Control", "").encode(), self.server.token.encode()):
+        elif len(self.headers.get_all("X-Splice-Control", [])) != 1 or not secrets.compare_digest(
+                self.headers["X-Splice-Control"].encode(), self.server.token.encode()):
             why = "the page is from before the last restart, so reload it"
         if why:
             log and log.note("refused", why, 5)
@@ -261,6 +266,20 @@ class Phone(Handler):
             if not 0 < size <= 512:
                 raise ValueError
             e = json.loads(self.rfile.read(size))
+            if self.path == "/apps":
+                return self.reply(json.dumps(self.server.apps.listing()).encode())
+            if self.path in ("/preview", "/focus"):
+                token = e["id"]
+                if not isinstance(token, str):
+                    raise ValueError
+                if self.path == "/preview":
+                    jpeg = self.server.apps.preview(token)
+                    tag = '"' + hashlib.sha256(jpeg).hexdigest() + '"'
+                    if e.get("tag") == tag:
+                        return self.reply(status=204)
+                    return self.reply(jpeg, 200, "image/jpeg", ETag=tag)
+                self.server.mouse.release()
+                return self.reply(json.dumps({"slot": self.server.apps.focus(token)}).encode())
             slot = e["slot"]
             if type(slot) is not int:
                 raise ValueError
@@ -280,7 +299,8 @@ class Phone(Handler):
         if log:
             result = {True: "done", False: "NOT accepted by Windows"}.get(done, "BLOCKED, that window runs as administrator")
             quiet = 2 if e["kind"] in ("move", "scroll", "tabstep") else 0
-            log.note(e["kind"], f"{e['x']:.3f} {e['y']:.3f} {result}" + self.server.mouse.where(), quiet)
+            position = "" if e["kind"] in SWITCH else f"{e['x']:.3f} {e['y']:.3f} "
+            log.note(e["kind"], position + result + self.server.mouse.where(), quiet)
         if done == "admin":
             return self.reply(b'{"why":"admin"}', 409)
         self.reply(b"{}", 200 if done else 409)
@@ -323,6 +343,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT):
 
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
+    srv.apps = None
     srv.desk, srv.login, srv.share = desk, login, False
     srv.side, srv.mirror = side, mirror
     kept = os.environ.get("SPLICE_TOKENS", "").split()   # the same after an update, so open pages keep working
@@ -347,7 +368,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None):
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -361,6 +382,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None):
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
+    srv.apps = apps
     if mouse:
         try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
@@ -397,6 +419,8 @@ def share(argv=None):
     for i, m in enumerate(found, 1):
         print(f"  pc{i}  {m.label}, {m.width} x {m.height}")
     windows = sys.platform.startswith("win") and not args.local
+    if windows:
+        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps.")
     if windows and not args.no_discord:
         print(f"  {PROGRAM[1]}, on a screen of its own, whenever its window is open. It is made tall and narrow once.")
     if not args.run:
@@ -426,13 +450,18 @@ def share(argv=None):
         window, side = ProgramWindow(*PROGRAM), SideFeed()
         feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=30,
                       priority=Priority(8765).start())
+    apps = None
     if answer == "control":
+        from splicesend.apps import Apps
+
         def now_connected():
             with_backend = ScreenBackend()
             try:
                 return with_backend.monitors()
             finally:
                 with_backend.close()
+        apps = Apps(found_ids, now_connected)
+        apps.boost = {}
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
     try:
         srv = server(share=True)
@@ -441,7 +470,7 @@ def share(argv=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror = Mirror()
-    link = None if args.local else phone_link(srv.desk, mouse, side, mirror)
+    link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps)
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror).serve_forever, daemon=True).start()
@@ -474,6 +503,7 @@ def share(argv=None):
         threading.Thread(target=watch, daemon=True).start()
     try:
         code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", *maps]),
+                       boost=apps.boost if apps else None,
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
                        + " Press Ctrl+C to stop.")
     except (cli.UsageError, CaptureError) as e:

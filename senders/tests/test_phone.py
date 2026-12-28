@@ -22,6 +22,34 @@ class PhoneLink(unittest.TestCase):
         c.close()
         return r.status, body
 
+    def test_window_routes_require_control(self):
+        from unittest.mock import Mock
+        self.srv.origin = "https://my.pc"
+        auth = dict(Tailscale_User_Login="me@example.com", Origin=self.srv.origin,
+                    X_Splice_Control=self.srv.token)
+        self.srv.apps = Mock()
+        self.srv.apps.focus.return_value = 2
+        self.srv.apps.listing.return_value = []
+        self.srv.apps.preview.return_value = b"jpeg"
+        for path in ("/apps", "/preview", "/focus"):
+            self.srv.mouse = None
+            self.assertEqual(self.ask(path, "POST", "{}", **auth)[0], 403)
+            self.srv.mouse = Mock()
+            for key in auth:
+                self.assertEqual(self.ask(path, "POST", "{}", **{**auth, key: "wrong"})[0], 403)
+            self.assertEqual(self.ask(path, "POST", "{}", **auth, Tailscale_Funnel_Request="1")[0], 403)
+            self.assertEqual(self.ask(path, "GET", **auth)[0], 404)
+        self.assertFalse(self.srv.apps.mock_calls)
+        self.assertEqual(self.ask("/apps", "POST", "{}", **auth), (200, b"[]"))
+        self.assertEqual(self.ask("/preview", "POST", '{"id":"abc"}', **auth), (200, b"jpeg"))
+        import hashlib
+        tag = '"' + hashlib.sha256(b"jpeg").hexdigest() + '"'
+        unchanged = json.dumps(dict(id="abc", tag=tag))
+        self.assertEqual(self.ask("/preview", "POST", unchanged, **auth), (204, b""))
+        self.assertEqual(self.ask("/focus", "POST", '{"id":"abc"}', **auth), (200, b'{"slot": 2}'))
+        self.srv.mouse.release.assert_called_once()
+        self.srv.mouse.act.assert_not_called()
+
     def test_only_the_owner(self):
         for path in ("/", "/lab", "/check", "/frame/0", "/hands/vision.js"):
             self.assertEqual(self.ask(path)[0], 403)
