@@ -89,3 +89,11 @@ The phone samples visibility every 100 ms and refreshes window positions roughly
 Without a visible pin, the selected desktop targets 30 polls/s while changing and 4 when still. Input wakes it immediately. Other desktops target 5 while changing or recently selected and 1 while idle. These are polling ceilings. Actual frame rate depends on PC capture, the link and browser decoding. No extra frames queue up behind a slow response.
 
 Windows can refuse foreground changes, particularly across privilege levels. Minimized windows have a restore card. Small, protected or GPU-rendered windows may return no preview or black pixels. Background processes, hidden desktops and tool windows are excluded. Verify on Windows with two windows from the same app, a minimized window, and windows on different displays. Close a window during preview and verify its card disappears.
+
+## Pointer tuning and verification
+
+Each hand has its own time-based 1€ filter. In an open PC screen a pinch takes its target from the previous 400 ms of open-hand aiming, with recent samples weighted more heavily. Only samples within 14 px of where the hand ended up count, so a pinch straight after a sweep is not pulled back along the way. Moving during the first 250 ms still clicks once on release. After that, moving beyond 60 px in 1h or 22 px in 2h starts dragging. Holding still for 750 ms right-clicks. The visible ring follows the fingertip midpoint and fills briefly when a click fires.
+
+**Simulation.** Run `node tools/check_pointer.cjs` from senders. With alternating 46/54 ms frames and 3 px sinusoidal noise, mean absolute still error fell from 0.79 to 0.42 px. At 500 px/s the moving error fell from 20.47 to 6.61 px, roughly 41 to 13 ms of equivalent lag. This measures filter response only. The test also checks the three gestures in each mode.
+
+**Physical checks remaining.** On iPhone, verify hand identity after occlusion, fingertip alignment, drag thresholds, small targets and actual end-to-end latency. Try two-hand zoom, Alt+Tab, a disconnect mid-drag, the lock and the app grid.
