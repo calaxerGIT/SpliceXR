@@ -18,7 +18,7 @@ function setup(){
  const line=[],S=[{e:{classList:{remove(){}}}}],document={elementsFromPoint:()=>[]}
  const $=()=>({videoWidth:1000,videoHeight:1000}),handMouse=()=>enabled,inside=()=>true,
  aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}),where=e=>({x:e.clientX/1000,y:e.clientY/1000}),
- held=v=>v,local=(x,y)=>[x,y],grab=m=>({...m}),apply=()=>line.push({kind:'zoom'}),
+ handCursor=p=>p,held=v=>v,local=(x,y)=>[x,y],grab=m=>({...m}),apply=()=>line.push({kind:'zoom'}),
  far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),toPage=p=>({x:p.x*1000,y:p.y*1000}),
  middleUp=()=>false,flipped=()=>false,clapped=()=>false,pointing=()=>{},show=()=>{},
  xNear=()=>null,cornerAt=()=>null
