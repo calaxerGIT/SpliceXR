@@ -19,5 +19,6 @@ if errorlevel 1 (
 )
 rem Replace a Splice XR that is still running, and the phone link it opened. Nothing else matches.
 powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'python.exe' -and $_.CommandLine -match 'python\.exe.{0,3}phone\.py') -or ($_.Name -eq 'tailscale.exe' -and $_.CommandLine -match 'serve 8767$') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+.venv\Scripts\python.exe get_hands.py
 .venv\Scripts\python.exe phone.py %*
 pause

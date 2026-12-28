@@ -11,7 +11,7 @@ Use GitHub branches and pull requests for code. Keep private coordination, perso
 
 ## Desktop sender contract
 
-Start the local relay with `python sim/server.py --share`. Use one sender per slot. Real feeds are view-only. No operating system input injection is enabled.
+Start the local relay with `python sim/server.py --share`. Use one sender per slot. Real feeds are view-only in the relay, which injects no operating system input. The separate phone starter can control the mouse when the PC's owner allows it. See docs/phone-view.md.
 
 | Slot | Source |
 | --- | --- |

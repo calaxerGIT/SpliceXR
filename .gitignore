@@ -18,3 +18,4 @@ __pycache__/
 .DS_Store
 senders/mouse-log.txt
 senders/remembered.txt
+senders/room/hands/
