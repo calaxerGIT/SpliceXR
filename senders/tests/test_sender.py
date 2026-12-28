@@ -225,6 +225,25 @@ class Units(unittest.TestCase):
         desk.animate = False
         self.assertTrue(wait(lambda: not soft(), 2))
 
+    def test_old_pictures_are_dropped_before_encoding(self):
+        from unittest.mock import patch
+        s = Stream(0, "mon-0", None, None)
+        old, new = (4, 4, b"old"), (4, 4, b"new")
+        made = []
+
+        def fake(w, h, data, **_):
+            made.append(data)
+            s._halt.set()
+            return b"jpeg"
+        s.shots.put((time.monotonic()-60, old, False, 0))
+        with patch("splicesend.stream.encode", fake):
+            t = threading.Thread(target=s._encode)
+            t.start()
+            self.assertTrue(wait(lambda: s.stats.aged == 1))
+            s.shots.put((time.monotonic(), new, False, 0))
+            t.join(3)
+        self.assertEqual(made, [b"new"])
+
     def test_small_screens_are_not_enlarged(self):
         with Image.open(io.BytesIO(encode(320, 200, bytes(320*200*4)))) as im:
             self.assertEqual(im.size, (320, 200))

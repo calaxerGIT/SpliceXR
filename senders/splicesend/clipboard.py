@@ -8,6 +8,7 @@ import threading
 import time
 
 LONGEST = 100_000        # characters
+MOST = 4*LONGEST + 2      # bytes they can take: an emoji or a Windows line end is 4, and the end mark 2
 PRIVATE = ("ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore")   # set by password managers
 HISTORY = "CanIncludeInClipboardHistory"      # 0 means the same
 _TEXT, _MOVEABLE = 13, 2
@@ -52,7 +53,7 @@ class WindowsClipboard:
         if not at:
             return None
         try:
-            return self._c.string_at(at, min(self._k.GlobalSize(data), 2*LONGEST+4))
+            return self._c.string_at(at, min(self._k.GlobalSize(data), MOST + 2))
         finally:
             self._k.GlobalUnlock(data)
 
@@ -69,16 +70,22 @@ class WindowsClipboard:
         text = (raw or b"")[:len(raw or b"") // 2 * 2].decode("utf-16-le", "replace").split("\0")[0]
         if not text:
             raise ClipError("There is no text on the PC's clipboard.")
-        if len(raw) > 2*LONGEST+2 and len(text) >= LONGEST:
+        cut = len(raw) > MOST and len(text.encode("utf-16-le", "replace")) >= len(raw) // 2 * 2   # no end mark seen
+        text = text.replace("\r\n", "\n")
+        if cut or len(text) > LONGEST:
             raise ClipError("The text on the PC's clipboard is too long to send.")
-        return text.replace("\r\n", "\n")
+        return text
 
     def write(self, text):
+        if "\0" in text:
+            raise ClipError("This text has a character that Windows cannot keep.")
         data = (text.replace("\r\n", "\n").replace("\n", "\r\n") + "\0").encode("utf-16-le")
         with self._lock:
             # Windows wants a window as the owner. This one is never shown.
-            window = self._u.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, None, None, None, None)
+            window = self._u.CreateWindowExW(0, "STATIC", None, 0, 0, 0, 0, 0, -3, None, None, None)   # -3: only for messages
             memory = None
+            if not window:       # without an owner Windows would empty the clipboard and then refuse the text
+                raise ClipError("Windows could not take the text.")
             try:
                 self._open(window)
                 try:
@@ -88,8 +95,7 @@ class WindowsClipboard:
                         raise ClipError("Windows could not take the text.")
                     self._c.memmove(at, data, len(data))
                     self._k.GlobalUnlock(memory)
-                    self._u.EmptyClipboard()
-                    if not self._u.SetClipboardData(_TEXT, memory):
+                    if not self._u.EmptyClipboard() or not self._u.SetClipboardData(_TEXT, memory):
                         raise ClipError("Windows could not take the text.")
                     memory = None            # Windows owns it now
                 finally:
@@ -97,5 +103,4 @@ class WindowsClipboard:
             finally:
                 if memory:
                     self._k.GlobalFree(memory)
-                if window:
-                    self._u.DestroyWindow(window)
+                self._u.DestroyWindow(window)

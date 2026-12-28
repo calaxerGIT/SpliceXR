@@ -51,6 +51,20 @@ class PhoneLink(unittest.TestCase):
         self.srv.mouse.release.assert_called_once()
         self.srv.mouse.act.assert_not_called()
 
+    def test_a_picture_nobody_received_is_not_counted(self):
+        from unittest.mock import patch
+        self.srv.side = side = phone.SideFeed()
+        side.publish(5, b"one")
+        mine = dict(Tailscale_User_Login="me@example.com", X_Splice_Viewer="abcdef12", X_Five_Quality="full")
+        with patch.object(phone.Phone, "reply", return_value=False):
+            try:
+                self.ask("/frame/5", **mine)
+            except http.client.HTTPException:
+                pass
+        self.assertEqual(self.srv.sent, {})
+        self.assertEqual(self.ask("/frame/5", **{**mine, "X_Splice_Viewer": "other123"})[0], 200)
+        self.assertEqual(self.srv.sent, {5: 1})
+
     def test_clipboard_only_on_request_and_never_logged(self):
         from unittest.mock import Mock
         self.srv.origin = "https://my.pc"

@@ -29,6 +29,7 @@ class Stats:
     quality: int = QUALITIES[0]
     grab_time: float = 0.0       # seconds spent, in total
     encode_time: float = 0.0
+    aged: int = 0                # dropped because they were too old to show
 
 
 class Mailbox:
@@ -194,6 +195,11 @@ class Stream:
             if item is None:
                 continue
             taken, shot, soft, valid = item
+            if valid != self._valid:
+                continue
+            if time.monotonic() - taken > MAX_AGE:    # do not spend time on it, a fresher one is coming
+                self.stats.aged += 1
+                continue
             want = soft, self.control.quality
             try:
                 if jpeg is None or made[1] != want or made[0] is not shot and made[0] != shot:
@@ -218,7 +224,10 @@ class Stream:
             if item is None or self._halt.is_set():
                 continue
             began = time.monotonic()
-            if began - item[0] > MAX_AGE or item[2:] and item[2] != self._valid:
+            if item[2:] and item[2] != self._valid:
+                continue
+            if began - item[0] > MAX_AGE:
+                self.stats.aged += 1
                 continue
             try:
                 self.relay.publish(self.slot, item[1])

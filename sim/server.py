@@ -125,8 +125,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(data)
+            return True
         except OSError:
-            pass
+            return False
 
     def local_host(self):
         hosts = self.headers.get_all("Host", [])
