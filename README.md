@@ -119,6 +119,20 @@ The synthetic desktops are 768 × 432 and the phone is 360 × 704. Sharing limit
 
 ## 0.5 validation
 
-All eleven local Python and browser tests passed, including a synthetic live source promoted without delivering keystrokes, and browser offline recovery across five screens. The APK assembled and its signature verified. On the JVM, tests/PolicyCheck.kt exercised the placement format, fallback defaults and rate adjustments. tests/RelayCheck.kt verified request routing and fetched all five local feeds. With Kotlin CLI installed, compile Policy.kt and Relay.kt alongside tests/*.kt, start the simulator on port 8765 and run PolicyCheckKt and RelayCheckKt.
+All eleven original local Python and browser tests passed, including a synthetic live source promoted without delivering keystrokes, and browser offline recovery across five screens. The APK assembled and its signature verified. On the JVM, tests/PolicyCheck.kt exercised the placement format, fallback defaults and rate adjustments. tests/RelayCheck.kt verified request routing and fetched all five local feeds. With Kotlin CLI installed, compile Policy.kt and Relay.kt alongside tests/*.kt, start the simulator on port 8765 and run PolicyCheckKt and RelayCheckKt.
 
 Run python sim/benchmark.py to compare JPEG body sizes. One sample of five simulated frames measured 147,630 bytes at original size and 54,230 bytes with PC 1 at full size and four previews. Results vary with image content. This excludes network overhead and refresh cadence. Hardware performance, actual XR layout restoration and gesture handling remain untested.
+
+## Inspect video decoders on an XR device
+
+With the debug APK installed and one authorized ADB device connected, run the commands below. The first command stops the current viewer. The second launches it with a one-time request to read Android codec metadata.
+
+```sh
+adb shell am force-stop dev.five
+adb shell am start -n dev.five/.MainActivity --ez reportDecoders true
+adb logcat -T 100 -s SpliceDecoders:I
+```
+
+Look for the most recent report ending in `Report complete`. Press Ctrl+C to leave logcat. The report stays in device logs. It includes regular non-alias AVC, HEVC and AV1 decoder names, hardware acceleration flags, maximum instance estimates and performance points. Unreported points and an explicit lack of guaranteed points have separate labels.
+
+Android describes [maximum instances](https://developer.android.com/reference/android/media/MediaCodecInfo.CodecCapabilities#getMaxSupportedInstances()) as an upper bound. [Performance points](https://developer.android.com/reference/android/media/MediaCodecInfo.VideoCapabilities#getSupportedPerformancePoints()) describe single-codec operation. Test five actual streams before drawing conclusions about concurrent resolution, frame rate or heat. The 0.6 viewer still uses JPEGs.

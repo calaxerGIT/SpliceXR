@@ -67,6 +67,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra("reportDecoders", false)) {
+            intent.removeExtra("reportDecoders")
+            DecoderReport.logAsync()
+        }
         val profile = File(filesDir, "relay")
         val emulator = Build.HARDWARE in listOf("ranchu", "goldfish") ||
             Build.MODEL.contains("Emulator", ignoreCase = true) || Build.PRODUCT.startsWith("sdk_")
