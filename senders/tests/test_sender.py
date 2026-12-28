@@ -209,6 +209,22 @@ class Units(unittest.TestCase):
                 self.assertEqual(max(im.size), 1280)
                 self.assertAlmostEqual(im.width/im.height, w/h, delta=.05*w/h)
 
+    def test_video_is_smaller_and_sharp_again_when_it_stops(self):
+        noise = os.urandom(1280*720*4)
+        self.assertLess(len(encode(1280, 720, noise, moving=True)), .6*len(encode(1280, 720, noise)))
+        desk, relay = Desktop(1), StubRelay()
+        self.addCleanup(relay.close)
+        s = Stream(0, "mon-0", desk.backend, Relay(relay.port), fps=30)
+        self.addCleanup(s.stop)
+        s.start()
+
+        def soft():
+            with Image.open(io.BytesIO(relay.frames[0][-1][1])) as im:
+                return im.layer[0][1:3] == (2, 2)
+        self.assertTrue(wait(lambda: relay.frames[0] and soft()))
+        desk.animate = False
+        self.assertTrue(wait(lambda: not soft(), 2))
+
     def test_small_screens_are_not_enlarged(self):
         with Image.open(io.BytesIO(encode(320, 200, bytes(320*200*4)))) as im:
             self.assertEqual(im.size, (320, 200))

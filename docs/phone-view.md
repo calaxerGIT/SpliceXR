@@ -146,3 +146,24 @@ With the phone upright, the button above 1h stacks the screens in one column tha
 ## Controls
 
 The controls over the room are small round icons in clear glass, 34 points across with a larger touch area. Each has a spoken name for VoiceOver. A filled white one is on. In the shortcuts row a dot under an icon means the program is open, and a short bar means it has its own screen.
+
+## Smooth video
+
+Before December 28, 2026 the page asked for one picture, waited for it, and asked again, so the network's delay set the pace. With a 60 ms round trip over Tailscale that gave about 11 pictures a second. Now:
+
+- An open screen has two to six requests on their way at once, depending on the measured delay. The PC hands out each picture once and holds a request for up to 350 ms until there is a new one. Late pictures are dropped, never shown out of order.
+- While a picture keeps moving it is sent as a lighter JPEG, less than half the size. 0.25 seconds after it stops, it is sent again sharp. Typing does not count as moving.
+- Taking a picture and encoding it run side by side on the PC, and its timer no longer rounds short pauses up to 16 ms.
+- If a picture takes longer than about 55 ms to arrive, the page asks for smaller ones (960 pixels) until the link is faster.
+- Screens that are visible but not selected update up to 10 times a second.
+
+Measured in Chrome with a simulated 30 fps window and network:
+
+| Round trip | Link | Before | Now |
+| --- | --- | --- | --- |
+| 20 ms | 100 Mbit/s | 23/s | 30/s |
+| 60 ms | 40 Mbit/s | 11/s | 29/s |
+| 60 ms | 15 Mbit/s | 10/s | 29/s |
+| 200 ms | 30 Mbit/s | not measured | 24/s |
+
+These are simulated, not measured on the real iPhone. While somebody watches, the PC writes its real speeds to `senders/speed-log.txt`: numbers only, no names or pictures.

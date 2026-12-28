@@ -15,7 +15,7 @@ class Desk:
         self.priority = (None,0)
         self.token = ""
         self.screens = [dict(log=[], count=0, text="", scroll=0, point=None,
-                             live=None, was_live=False, until=0, generation=0) for _ in names]
+                             live=None, was_live=False, number=0, until=0, generation=0) for _ in names]
 
     def event(self, i, kind, value=None, token=""):
         with self.lock:
@@ -57,6 +57,7 @@ class Desk:
             prior = self.screens[i]["live"]
             if not prior or data != prior[1]:
                 self.screens[i]["version"] = secrets.token_hex(12)
+                self.screens[i]["number"] = max(self.screens[i]["number"]+1, int(time.time()*1000))
             self.screens[i]["was_live"] = True
             self.screens[i]["live"] = (int(time.time()*1000), data)
 
@@ -103,10 +104,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, data=b"", status=200, mime="application/json", **headers):
         mode = self.headers.get("X-Five-Quality")
-        sizes = {"mobile": (640,55), "economy": (512,50), "preview": (400,45)}
+        sizes = {"mobile": (640,55), "economy": (512,50), "swift": (960,60), "preview": (400,45)}
         if mime == "image/jpeg" and mode in sizes:
             edge, quality = sizes[mode]
             with Image.open(io.BytesIO(data)) as picture:
+                picture.draft("RGB", (edge,edge))   # skips detail that would be thrown away, so much quicker
                 picture.thumbnail((edge,edge))
                 out = io.BytesIO()
                 picture.convert("RGB").save(out, "JPEG", quality=quality)
@@ -150,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def frame(self, i):
         quality = self.headers.get("X-Five-Quality")
-        if quality in ("mobile","economy","full"):
+        if quality in ("mobile","economy","swift","full"):
             with self.server.desk.lock:
                 self.server.desk.priority = (i,time.monotonic()+5)
         s = self.server.desk.snapshot(i)
@@ -158,7 +160,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(status=503)
         if s["live"]:
             stamp, data = s["live"]
-            tier = quality if quality in ("preview","mobile","economy") else "full"
+            tier = quality if quality in ("preview","mobile","economy","swift") else "full"
             tag = f'"{s["version"]}-{tier}"'
             if self.headers.get("If-None-Match") == tag:
                 return self.reply(status=304,ETag=tag,Mode="VIEW")

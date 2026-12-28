@@ -14,6 +14,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -48,6 +49,7 @@ TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javasc
          "LICENSE.txt": "text/plain; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8"}
 
 
+WAIT = .35              # seconds a request may wait for the next picture
 UPDATED = 75            # exit code: new files are here, start again
 REMEMBER = HERE / "remembered.txt"
 
@@ -130,7 +132,8 @@ class SideFeed:
 
     def publish(self, slot, jpeg):
         with self._lock:
-            self._count += 1
+            if not self._now or self._now[2] is not jpeg:   # the same one again only shows that it is still there
+                self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
             self._now = time.monotonic() + 1.5, self._count, jpeg
 
     def latest(self):
@@ -178,6 +181,42 @@ class ClickLog:
             print("mouse  " + line, flush=True)
 
 
+class Speed:
+    """How many pictures are taken, encoded and sent for each screen, and how long that takes. Also in
+    speed-log.txt next to this file while somebody watches: numbers only, never names or pictures."""
+
+    def __init__(self, sent, path=None, every=10.0):
+        self.sources, self.sent, self._path, self._every, self._lines = [], sent, path, every, 0
+
+    def now(self):
+        return {str(s.slot): dict(taken=s.stats.captured, made=s.stats.encoded, grab=round(s.stats.grab_time, 3),
+                                  encode=round(s.stats.encode_time, 3), bytes=s.stats.bytes, sent=self.sent.get(s.slot, 0))
+                for source in self.sources for s in source()}
+
+    def start(self):
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        try:
+            file = open(self._path, "w", encoding="utf-8")
+        except OSError:
+            return
+        before = self.now()
+        with file:
+            while self._lines < 5000:
+                time.sleep(self._every)
+                now = self.now()
+                for slot, n in now.items():
+                    o = before.get(slot, dict.fromkeys(n, 0))
+                    d = {k: n[k] - o[k] for k in n}
+                    if d["sent"] > 0 and d["taken"] > 0:
+                        self._lines += 1
+                        print(f"{time.strftime('%H:%M:%S')} screen {slot}: taken {d['taken']/self._every:.1f}/s in "
+                              f"{d['grab']/d['taken']*1000:.0f} ms, made {d['made']/self._every:.1f}/s in "
+                              f"{d['encode']/max(1, d['made'])*1000:.0f} ms, sent {d['sent']/self._every:.1f}/s", file=file, flush=True)
+                before = now
+
+
 class Phone(Handler):
     """What the phone sees. Tailscale adds the login header itself and strips any copy a client
     sends. Funnel (public) requests carry no login, so they are refused too."""
@@ -199,6 +238,8 @@ class Phone(Handler):
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
+        if self.path == "/speed":
+            return self.reply(json.dumps(self.server.speed.now()).encode())
         if self.path.startswith("/hands/") and self.path[7:] in TYPES:
             file = ROOM / "hands" / self.path[7:]
             return self.reply(file.read_bytes(), 200, TYPES[file.name]) if file.exists() else self.reply(status=404)
@@ -211,16 +252,62 @@ class Phone(Handler):
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
         if self.path == "/check":
             return self.reply(b"{}")
+        if self.path.startswith("/frame/"):
+            return self.picture()
+        self.reply(status=404)
+
+    def picture(self):
+        if self.server.apps and self.path in FRAMES[:3] and self.headers.get("X-Splice-Pin") == "1":
+            self.server.apps.boost[int(self.path[-1])] = time.monotonic() + .5
+        if "X-Splice-Viewer" in self.headers:
+            slot = {**dict(zip(FRAMES, range(5))), f"/frame/{SIDE}": SIDE, **POPS}.get(self.path)
+            if slot is None or slot == SIDE and not self.server.side or slot in POPS.values() and not (
+                    self.server.popouts and self.server.popouts.feed(slot)):
+                return self.reply(status=404)
+            if slot >= SIDE or self.newest(slot):
+                return self.flow(slot)
         if self.path == f"/frame/{SIDE}" and self.server.side:
             return self.side_frame()
         if self.path in POPS and self.server.popouts:
             return self.pop_frame()
         if self.path in FRAMES:
-            slot = int(self.path[-1])
-            if self.server.apps and slot < 3 and self.headers.get("X-Splice-Pin") == "1":
-                self.server.apps.boost[slot] = time.monotonic() + .5
-            return self.frame(slot)
+            return self.frame(int(self.path[-1]))
         self.reply(status=404)
+
+    def newest(self, slot):
+        """(number, JPEG) of a real picture, or None. The number goes up with every change."""
+        if slot < SIDE:
+            s = self.server.desk.snapshot(slot)
+            return (s["number"], s["live"][1]) if s["live"] else None
+        feed = self.server.side if slot == SIDE else self.server.popouts and self.server.popouts.feed(slot)
+        return feed.latest() if feed else None
+
+    def flow(self, slot):
+        """For a page that asks for several pictures at once, so that the way there and back does not
+        limit how many arrive. Each picture is handed out once, and a request waits a moment for one."""
+        viewer, tier = self.headers["X-Splice-Viewer"], self.headers.get("X-Five-Quality")
+        if not re.fullmatch(r"[a-z0-9]{6,20}", viewer) or tier not in ("full", "swift"):
+            return self.reply(status=400)
+        with self.server.desk.lock:
+            self.server.desk.priority = (slot, time.monotonic() + 5)
+        began = time.monotonic()
+        given, key, until = self.server.given, (viewer, slot), began + WAIT
+        while True:
+            now = self.newest(slot)
+            if now is None:
+                return self.reply(status=503)
+            with self.server.given_lock:
+                if given.get(key, 0) < now[0]:
+                    given.pop(key, None)
+                    given[key] = now[0]
+                    while len(given) > 64:
+                        given.pop(next(iter(given)))
+                    break
+            if time.monotonic() > until:
+                return self.reply(status=304, Mode="VIEW", Frame=now[0])
+            time.sleep(.004)
+        self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000))
+        self.server.sent[slot] = self.server.sent.get(slot, 0) + 1
 
     def pop_frame(self):
         feed = self.server.popouts.feed(POPS[self.path])
@@ -377,12 +464,8 @@ class Watch(Phone):
         if self.path == "/mirror":
             state = self.server.mirror.get()
             return self.reply(state) if state else self.reply(status=503)
-        if self.path == f"/frame/{SIDE}" and self.server.side:
-            return self.side_frame()
-        if self.path in POPS and self.server.popouts:
-            return self.pop_frame()
-        if self.path in FRAMES:
-            return self.frame(int(self.path[-1]))
+        if self.path.startswith("/frame/"):
+            return self.picture()
         self.reply(status=404)
 
     def do_POST(self):
@@ -392,6 +475,7 @@ class Watch(Phone):
 def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Watch)
     srv.desk, srv.side, srv.mirror, srv.share, srv.popouts = desk, side, mirror, False, popouts
+    srv.given, srv.given_lock, srv.sent, srv.apps = {}, threading.Lock(), {}, None
     return srv
 
 
@@ -400,6 +484,8 @@ def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None,
     srv.launcher = Launcher()
     srv.apps = srv.popouts = srv.icons = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
+    srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
+    srv.speed = Speed(srv.sent)
     srv.side, srv.mirror = side, mirror
     kept = os.environ.get("SPLICE_TOKENS", "").split()   # the same after an update, so open pages keep working
     tokens = kept if len(kept) == 2 and min(map(len, kept)) >= 32 else [secrets.token_urlsafe(24) for _ in range(2)]
@@ -423,7 +509,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None):
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=()):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -444,6 +530,8 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
             srv.log.note("start", "administrator" if mouse.admin else "normal", 0.001)
         except OSError as e:
             print(f"No click log: {e}")
+    srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)
+    srv.speed.start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"\nPhone link: https://{name}/  (only for {login})\n"
           "If Tailscale prints a link below, open it once to switch on HTTPS.", flush=True)
@@ -461,6 +549,9 @@ def share(argv=None):
     reason = unsupported_reason()
     if reason:
         raise SystemExit(reason)
+    if sys.platform.startswith("win"):
+        import ctypes
+        ctypes.WinDLL("winmm").timeBeginPeriod(1)   # otherwise every pause is rounded up to 16 ms
     backend = ScreenBackend()
     try:
         found = sorted(backend.monitors(), key=lambda m: (m.left, m.top))[:3]
@@ -503,7 +594,7 @@ def share(argv=None):
     if windows and not args.no_discord:
         from splicesend.windows import ProgramWindow, WindowBackend
         window, side = ProgramWindow(*PROGRAM), SideFeed()
-        feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=30,
+        feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=30, background_fps=10,
                       priority=Priority(8765).start())
     apps = popouts = None
     if answer == "control":
@@ -529,8 +620,9 @@ def share(argv=None):
         raise SystemExit("Port 8765 is busy. Close the other Splice XR window first.") from e
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
-    mirror = Mirror()
-    link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids))
+    mirror, monitors = Mirror(), []
+    link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
+                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list])
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
@@ -562,8 +654,8 @@ def share(argv=None):
                 cli.halt()
         threading.Thread(target=watch, daemon=True).start()
     try:
-        code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", *maps]),
-                       boost=apps.boost if apps else None,
+        code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", "--background-fps", "10", *maps]),
+                       boost=apps.boost if apps else None, started=monitors.extend,
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
                        + " Press Ctrl+C to stop.")
     except (cli.UsageError, CaptureError) as e:

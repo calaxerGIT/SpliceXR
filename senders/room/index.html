@@ -204,7 +204,7 @@ function streamSwitch(s,i){
   if(on===!s.paused)return
   s.paused=!on;sync()
   try{localStorage.setItem(key,on?'on':'off')}catch{}
-  s.request?.abort();s.wake?.()
+  s.request?.abort();s.extra?.forEach(c=>c.abort());s.wake?.()
   if(!on){
    if(s===S[cur]&&solo)closeOne()
    s.live?.close?.();s.live=null;s.pinVisible=false
@@ -337,7 +337,7 @@ function popped({slot,label,near},then,at){
  let n=label,k=2;while([...S,...pops.values()].some(s=>s.n===n))n=label+' '+k++
  const s={n,c:'#7fd4ff',side:1,pop:1,slot,near,then,at,enable(){}};pops.set(slot,s);follow(s,slot)
  if(then)setTimeout(()=>{if(s.then&&!s.gone)hint('No picture from '+n+' yet')},6000)}
-function unpop(s){s.gone=true;pops.delete(s.slot);s.request?.abort();s.wake?.();s.live?.close?.();s.live=null;leave(s)}
+function unpop(s){s.gone=true;pops.delete(s.slot);s.request?.abort();s.extra?.forEach(c=>c.abort());s.wake?.();s.live?.close?.();s.live=null;leave(s)}
 async function sendBack(s){
  try{await appRequest('popin',s.slot,new AbortController());s.sent2=true;unpop(s)}
  catch(e){hint(e.message||'The PC did not answer')}}
@@ -379,35 +379,63 @@ function resize(c,q){
  for(let n=0;n<2;n++){const[y,p]=facing2(tipOf(s,(c.i+2)%4));s.y=Math.max(-75,Math.min(75,s.y+c.hold[0]-y));s.p=Math.max(-32,Math.min(32,s.p+c.hold[1]-p));place(s)}}
 // The PC monitor under a hand that is carrying a pulled-out window, if any.
 const over=h=>S.slice(0,3).find(s=>{if(hid(s))return;const b=s.e.getBoundingClientRect();return h.x>b.left&&h.x<b.right&&h.y>b.top&&h.y<b.bottom})
+// An open screen asks for several pictures at once. Each is sent once, so the trip there and back no longer sets the pace.
+const lanes=s=>Math.max(2,Math.min(6,Math.ceil((s.trip||40)/30)+1))
+function trip(s,res,began){const t=performance.now()-began-Number(res.headers.get('Held')||0);if(t>0)s.trip=(s.trip||t)*.9+t*.1}
+function anew(s){s.vid=(Math.random().toString(36).slice(2)+'000000').slice(0,12);s.num=0}
+const flowing=(s,q,fast)=>({headers:{'X-Five-Quality':q,'X-Splice-Viewer':s.vid,...(fast?{'X-Splice-Pin':'1'}:{})},cache:'no-store',redirect:'error'})
+async function taken(s,res){ // draws the picture unless a newer one is already there; true if it was drawn
+ const vid=s.vid,num=Number(res.headers.get('Frame')),t=performance.now(),blob=await res.blob(),took=performance.now()-t
+ s.slow=(s.slow||0)*.9+took*.1;s.bytes=(s.bytes||0)+blob.size
+ const pic=await createImageBitmap(blob)
+ if(s.paused||s.gone||num&&(vid!==s.vid||num<=s.num)){pic.close();return false}
+ s.num=num;return pic}
+async function lane(s,i,q){ // one more request on its way, for as long as the picture keeps moving
+ s.lanes=(s.lanes||0)+1;const c=new AbortController();s.extra.add(c)
+ try{while(!s.gone&&!s.paused&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
+  const vid=s.vid,t=setTimeout(()=>c.abort(),6000),began=performance.now()
+  try{const res=await fetch('/frame/'+i,{...flowing(s,q,s.pinVisible),signal:c.signal});trip(s,res,began)
+   if(res.status===304)continue
+   if(!res.ok||!res.headers.get('Frame'))return
+   const pic=await taken(s,res);if(pic){s.moved=performance.now();s.off=false;s.count=(s.count||0)+1;frame(s,pic)}
+  }catch{if(vid===s.vid)anew(s);return}finally{clearTimeout(t)}}
+ }finally{s.lanes--;s.extra.delete(c)}}
 async function follow(s,i){
+ s.extra=new Set();s.moved=-1e9;anew(s)
  const sleep=ms=>new Promise(resolve=>{
   const t=setTimeout(done,ms)
   function done(){clearTimeout(t);s.wake=null;resolve()}
   s.wake=done
  })
  for(let tag='',mode='',changed=0;!s.gone;){
-  const start=performance.now(),front=S[cur]===s,fast=!!s.pinVisible,q=front?'full':'preview'
+  const start=performance.now(),front=S[cur]===s,fast=!!s.pinVisible,still=start-s.moved>600
+  // Video over a slow link is sent smaller, and sharp again once it stops.
+  if(still||!front)s.swift=false;else if(!s.swift&&s.slow>55){s.swift=start;s.slow=20}else if(s.swift&&s.slow<9&&start-s.swift>12000)s.swift=false
+  const q=front?s.swift?'swift':'full':'preview',flows=front&&s.flow!==false
   let wait=0
   if(s.paused){mode=tag='';await sleep(60000);continue}
   if(document.hidden){await sleep(500);continue}
-  if(q!==mode){mode=q;tag=''}
+  if(q!==mode){mode=s.mode=q;tag='';anew(s)}
+  if(flows&&!still)while((s.lanes||0)<lanes(s)-1)lane(s,i,q)
   const controller=s.request=new AbortController()
   const timeout=setTimeout(()=>controller.abort(),6000)
   try{
-   const res=await fetch('/frame/'+i,{headers:{'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error',signal:controller.signal})
+   const res=await fetch('/frame/'+i,{...(flows?flowing(s,q,fast):{headers:{'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error'}),signal:controller.signal})
+   if(flows&&res.ok&&!res.headers.get('Frame'))s.flow=false // an older sender
+   if(flows)trip(s,res,start)
    if(controller.signal.aborted||s.paused){tag='';continue}
    if(res.status===304)wait=0
-   else if(res.ok&&res.headers.get('Mode')==='VIEW'){changed=performance.now();tag=res.headers.get('ETag')||'';const pic=await createImageBitmap(await res.blob());if(controller.signal.aborted||s.paused){pic.close();tag='';continue}s.off=false;s.n0||=performance.now();if(s.none){s.none=false;s.syncSwitch();if(fit&&!solo)seeAll()}s.count=(s.count||0)+1;if(s.gone){pic.close();return}frame(s,pic);if(s.then){const f=s.then;s.then=null;f(s)}}
+   else if(res.ok&&res.headers.get('Mode')==='VIEW'){changed=performance.now();tag=res.headers.get('ETag')||'';const pic=await taken(s,res);if(!pic)continue;if(controller.signal.aborted){pic.close();tag='';continue}s.moved=changed;s.off=false;s.n0||=performance.now();if(s.none){s.none=false;s.syncSwitch();if(fit&&!solo)seeAll()}s.count=(s.count||0)+1;if(s.gone){pic.close();return}frame(s,pic);if(s.then){const f=s.then;s.then=null;f(s)}}
    else if(s.pop&&res.status===404){if(!s.gone)unpop(s);return}
    else{if(res.ok&&!s.side&&i>0&&!s.n0&&!s.none){s.none=true;s.syncSwitch();if(S[cur]===s)select(0);if(fit&&!solo)seeAll(true)}
     s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
-  }catch{tag='';if(s.paused||s.gone)continue;s.off=true;frame(s,null);wait=1500}
+  }catch{tag='';anew(s);if(s.paused||s.gone)continue;s.off=true;frame(s,null);wait=1500}
   finally{clearTimeout(timeout);s.request=null}
   // Measure from request start. Slow links never build a queue of frames.
   const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
-  const period=fast?28:front?(hot?33:250):solo?1200:hot||now<(s.recent||0)?200:1000
+  const period=flows&&s.flow!==false?0:fast?28:front?(hot?33:250):solo?1200:hot||now<(s.recent||0)?100:1000
   if(fast!==!!s.pinVisible||front!==(S[cur]===s))continue
-  await sleep(wait||Math.max(8,period-(now-start)))
+  await sleep(wait||Math.max(flows?1:8,period-(now-start)))
  }}
 if(REAL){
  $('stage').classList.add('real')

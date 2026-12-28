@@ -89,7 +89,7 @@ def halt():
     _halt.set()
 
 
-def run(args, factory=ScreenBackend, banner="SHARING. View only. Press Ctrl+C to stop.", boost=None):
+def run(args, factory=ScreenBackend, banner="SHARING. View only. Press Ctrl+C to stop.", boost=None, started=None):
     mapping = load_config(args.config) if args.config else parse_mapping(args.map or [])
     if args.save:
         Path(args.save).write_text(json.dumps(
@@ -121,6 +121,8 @@ def run(args, factory=ScreenBackend, banner="SHARING. View only. Press Ctrl+C to
     streams = [Stream(slot, ident, factory, Relay(args.port), args.fps, args.idle_fps, args.max_edge,
                       args.background_fps, priority)
                for slot, ident in sorted(mapping.items())]
+    if started:
+        started(streams)
     print(banner, flush=True)
     for s in streams:
         s.start()
