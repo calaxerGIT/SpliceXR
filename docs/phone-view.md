@@ -187,3 +187,13 @@ To keep your own arrangement, tap **Save**, then a name. The ✕ beside a saved 
 **Hide everything** (the crossed-out eye) covers all screens, stops loading them, lets go of the mouse and ignores your hands. The live view for friends goes dark too. It stays on after a reload, until you tap **Show my screens**. The PC keeps capturing its own monitors in its memory, but nothing is sent to the phone or the live view.
 
 **Speed** shows, for the selected screen, how many new pictures arrive each second, how much data that is and the network delay, then how fast the PC takes and packs them. A still screen correctly shows 0 pictures a second.
+
+## Clipboard
+
+The clipboard button in the shortcuts row moves text between the PC and the phone. It needs `control` on the PC.
+
+- **Copy from PC** puts the PC's text on the phone's clipboard. **Send to PC** does the opposite; the phone may ask you to tap Paste. Then press Ctrl+V on the PC.
+- Nothing is sent by itself. Each tap moves the text once, and the PC keeps no copy and never logs it.
+- Text only, up to 100,000 characters.
+- What a password manager marks as private stays on the PC. Not every program marks its passwords, so look at what you copied last before you tap.
+- It needs a finger. Phones do not let a page use the clipboard for a tracked hand.
