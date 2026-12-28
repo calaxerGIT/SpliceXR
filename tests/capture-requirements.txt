@@ -1,0 +1,4 @@
+# Only for tests/capture_bench.py, in an environment of its own. Never for the running sender.
+windows-capture==2.0.1 --hash=sha256:209c2318e2168802b9afd1005e99499639e8835e71a1e188a3ddc77c7ccc3f04
+numpy==2.2.6 --hash=sha256:b0544343a702fa80c95ad5d3d608ea3599dd54d4632df855e4c8d24eb6ecfa1c
+opencv-python==4.12.0.88 --hash=sha256:d98edb20aa932fd8ebd276a72627dad9dc097695b3d435a4257557bbb49a79d2

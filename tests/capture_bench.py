@@ -1,6 +1,7 @@
 """Windows-only, local capture A/B on a moving test card owned by this process.
 Run python tests/capture_bench.py in a disposable environment with windows-capture 2.0.1.
-No files, network connections, global window discovery or input injection.
+No network connections, global window discovery or input injection. Add a size such as 1920x1080 for a
+bigger card, and a file name to add the same result lines, which hold numbers only, to that file.
 """
 import json
 import math
@@ -67,7 +68,12 @@ def main():
     import ctypes
     from ctypes import wintypes
     import os
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "senders"))
+    sizes = [a for a in sys.argv[1:] if a.replace("x", "", 1).isdigit()]
+    logs = [a for a in sys.argv[1:] if a not in sizes]
+    wide, high = map(int, (sizes or ["960x540"])[0].split("x"))
+    ctypes.windll.winmm.timeBeginPeriod(1)     # without this Windows wakes the card only 64 times a second or less
+    here = Path(__file__).resolve().parent     # the copy on the owner's PC has splicesend beside this file
+    sys.path.insert(0, str(here if (here / "splicesend").is_dir() else here.parent / "senders"))
     from splicesend.windows import ProgramWindow
     from splicesend.wgc import WindowCapture
 
@@ -84,7 +90,7 @@ def main():
     window = TestCard("", "test card")
     root = tk.Tk()
     root.title("Splice XR capture test")
-    root.geometry("960x540")
+    root.geometry(f"{wide}x{high}+0+0")
     root.resizable(False, False)
     canvas = tk.Canvas(root, highlightthickness=0, background="#253858")
     canvas.pack(fill="both", expand=True)
@@ -95,6 +101,7 @@ def main():
     if not hwnd or not window._usable(hwnd):
         raise SystemExit("Test window unavailable")
     window.key = (hwnd, os.getpid())
+    canvas_size = canvas.winfo_width(), canvas.winfo_height()
     times, failures = [], []
     cancel, finished = threading.Event(), threading.Event()
     root.protocol("WM_DELETE_WINDOW", cancel.set)
@@ -140,7 +147,11 @@ def main():
         if not cancel.is_set():
             stats = report(times.copy(), samples, start, end)
             stats.update(read_ms_p50=percentile(costs, .5), read_ms_p95=percentile(costs, .95))
-            print(json.dumps(dict(method=name, **stats)), flush=True)
+            line = json.dumps(dict(method=name, size=f"{canvas_size[0]}x{canvas_size[1]}", **stats))
+            print(line, flush=True)
+            for log in logs:
+                with open(log, "a", encoding="utf-8") as file:
+                    file.write(line + "\n")
             if not stats["unique_fps"]:
                 failures.append(name + " returned no valid frames")
 
