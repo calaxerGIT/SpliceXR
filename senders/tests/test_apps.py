@@ -35,3 +35,26 @@ class AppTest(unittest.TestCase):
         self.assertRaises(CaptureError, self.apps.focus, self.token)
         self.desktop.activate.return_value = True
         self.assertEqual(self.apps.focus(self.token), 0)
+        self.desktop.activate.assert_called_with(77, None)
+
+
+class ActivateTest(unittest.TestCase):
+    """Windows refuses a background program that did not make the latest input."""
+    def desktop(self, minds_input=True):
+        from splicesend.apps import Desktop
+        d, state = Desktop.__new__(Desktop), dict(front=1, ours=False)
+        d._u = Mock()
+        d._u.IsIconic.return_value = False
+        d._u.GetForegroundWindow.side_effect = lambda: state["front"]
+        d._u.SetForegroundWindow.side_effect = lambda h: state.update(front=h) if state["ours"] and minds_input else 0
+        return d, lambda: state.update(ours=True)
+
+    def test_needs_the_nudge(self):
+        d, nudge = self.desktop()
+        self.assertFalse(d.activate(77))
+        self.assertTrue(d.activate(77, nudge))
+
+    def test_says_so_when_refused(self):
+        d, nudge = self.desktop(minds_input=False)
+        self.assertFalse(d.activate(77, nudge))
+        self.assertEqual(d._u.SetForegroundWindow.call_count, 3)

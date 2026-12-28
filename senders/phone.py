@@ -279,7 +279,13 @@ class Phone(Handler):
                         return self.reply(status=204)
                     return self.reply(jpeg, 200, "image/jpeg", ETag=tag)
                 self.server.mouse.release()
-                return self.reply(json.dumps({"slot": self.server.apps.focus(token)}).encode())
+                try:
+                    slot = self.server.apps.focus(token)
+                except CaptureError as x:
+                    log and log.note("switch", f"NOT done: {x}")
+                    raise
+                log and log.note("switch", f"done, pc{slot + 1}")   # never the window's title
+                return self.reply(json.dumps({"slot": slot}).encode())
             slot = e["slot"]
             if type(slot) is not int:
                 raise ValueError
@@ -463,6 +469,7 @@ def share(argv=None):
         apps = Apps(found_ids, now_connected)
         apps.boost = {}
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
+        apps.nudge = mouse.nudge
     try:
         srv = server(share=True)
     except OSError as e:
