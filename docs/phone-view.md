@@ -167,3 +167,23 @@ Measured in Chrome with a simulated 30 fps window and network:
 | 200 ms | 30 Mbit/s | not measured | 24/s |
 
 These are simulated, not measured on the real iPhone. While somebody watches, the PC writes its real speeds to `senders/speed-log.txt`: numbers only, no names or pictures.
+
+## Layouts, hiding everything and the speed readout
+
+All three are in the shortcuts row.
+
+**Layouts.** A layout holds which screens are on, where they stand, how big they are and which apps are out. Until you save your own, the five names do this:
+
+| Name | What you get |
+| --- | --- |
+| Productivity | All PC monitors and Discord in their usual places. Apps that are out stay out |
+| Music | Ableton large, PC 1 beside it |
+| Entertainment | YouTube large, Discord beside it |
+| Travel | PC 1 only, with smaller pictures for a weak connection |
+| Focus | Only the screen you had selected |
+
+To keep your own arrangement, tap **Save**, then a name. The ✕ beside a saved name brings the standard one back. A layout never starts a program: it says which ones are not open. Apps that are not part of it go back to the PC's desktop. Layouts are stored on the phone only.
+
+**Hide everything** (the crossed-out eye) covers all screens, stops loading them, lets go of the mouse and ignores your hands. The live view for friends goes dark too. It stays on after a reload, until you tap **Show my screens**. The PC keeps capturing its own monitors in its memory, but nothing is sent to the phone or the live view.
+
+**Speed** shows, for the selected screen, how many new pictures arrive each second, how much data that is and the network delay, then how fast the PC takes and packs them. A still screen correctly shows 0 pictures a second.

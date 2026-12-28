@@ -38,11 +38,14 @@ button,input{font:inherit;color:inherit}
 #appTree span{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #cards .shut b,.device.shut b{opacity:.5}#cards .pick:not(.shut)::after{content:'';position:absolute;left:50%;bottom:1px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#ffffffb0}#cards .away::after{width:12px!important;margin-left:-6px!important;border-radius:3px!important}#cards.list .pick::after{display:none}
 #appTree .pin,#appTree .out{width:34px;height:42px;font-size:15px}
-#cards :is(.pin,.out)[aria-pressed=true]{color:var(--on)}#appTree [hidden]{display:none}#moreApps{width:40px;height:42px;display:grid;place-items:center}
+#cards :is(.pin,.out)[aria-pressed=true]{color:var(--on)}#appTree [hidden]{display:none}:is(#moreApps,.tool){width:40px;height:42px;display:grid;place-items:center}
 #appTree button:enabled:is(:active,:focus-visible){background:#ffffff26}@media(hover:hover){#appTree button:enabled:hover{background:#ffffff26}}
 #appTree,#appTree *{touch-action:none}#appTree b.own,#lifted b.own{background:none!important}#appTree b img{width:28px;height:28px;display:block;-webkit-user-drag:none}#lifted b img{width:38px;height:38px}
 .ghost canvas{box-shadow:0 0 0 4px #ffffffb0,0 20px 60px #000a!important;opacity:.92}.ghost.wait canvas{animation:wait 1.2s ease-in-out infinite}@keyframes wait{50%{opacity:.5}}
 #dock.lifting #appTree{opacity:.35}
+#shade{position:absolute;inset:0;z-index:30;background:#070c14;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--soft)}#shade[hidden],#stats[hidden]{display:none}#shade p{margin:0}#shade button{min-height:48px;padding:0 22px;border:1px solid #ffffff38;border-radius:99px;background:#ffffff14;color:#fff}
+#stats{position:absolute;z-index:11;left:50%;top:8px;transform:translateX(-50%);padding:5px 12px;border-radius:12px;background:#070c14c8;color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none}#stage:not(.wide):not(.bare) #stats{top:52px}
+#cards.plans .pick{display:flex;align-items:center;gap:7px;width:auto;padding:0 11px 0 7px;font-size:13px}#cards.plans b{background:#ffffff24!important;color:#fff!important}#cards.plans span{display:inline!important}#cards.plans>div{display:flex;align-items:center}#cards.plans .pick:not(.kept)::after{display:none}#cards.plans .on2 b{background:#fff!important;color:#0c1420!important}
 #dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
 #appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
 @keyframes unfold{from{opacity:0;transform:translateY(12px)}}
@@ -118,8 +121,9 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <div id="zoom"><button id="zout" aria-label="Zoom out"></button><button id="zin" aria-label="Zoom in"></button></div><button id="live" hidden aria-label="Stop camera"></button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
 <div id="modes" role="group" aria-label="Hand mode"><button id="tall" hidden aria-label="Fit the screens to an upright phone" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9h12M6 15h12"/></svg></button><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false"></button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false"></button></div>
 <div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
+<div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
 <canvas id="hands"></canvas><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
-<button id="moreApps"></button><div id="cards"></div>
+<button id="moreApps"></button><button id="layouts" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
 <button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
@@ -155,7 +159,9 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 {
 const $=i=>document.getElementById(i),R=1000,rad=Math.PI/180
 // The controls are icons. Each keeps a spoken name.
-const ICON={fit:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/>',stop:'<path d="M9 7h5v5M14 16v1H4V8M14 11l6-3v8l-3-1.5M4 4l16 16"/>',
+const ICON={layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect x="16.5" y="5" width="4" height="8" rx="1.3"/><rect x="3.5" y="15.5" width="6" height="4" rx="1.3"/><rect x="12" y="15.5" width="8.5" height="4" rx="1.3"/>',hide:'<path d="M4 4l16 16M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.3 4.2 9.3 6.7a12 12 0 0 1-2.7 3.8M6.3 7.6A12.4 12.4 0 0 0 2.7 12c1 2.5 4.3 6.7 9.3 6.7 1.6 0 3-.4 4.2-1M9.9 10a3 3 0 0 0 4.1 4.2"/>',
+ speed:'<path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-5"/>',save:'<path d="M7 4h10v16l-5-4-5 4z"/>',Productivity:'<rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V5.5h6V8M3.5 13h17"/>',Music:'<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="16.8" cy="15.5" r="2.3"/>',Entertainment:'<rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 8.8l5 2.7-5 2.7zM8 21h8"/>',
+ Travel:'<path d="M21 4L3 11l6.5 2.5L12 20z"/><path d="M9.5 13.5L21 4"/>',Focus:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',fit:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/>',stop:'<path d="M9 7h5v5M14 16v1H4V8M14 11l6-3v8l-3-1.5M4 4l16 16"/>',
  open:'<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>',back:'<path d="M14.5 5.5L8 12l6.5 6.5"/>',full:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',exit:'<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
  type:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/>',turn:'<rect x="9" y="8" width="9" height="13" rx="1.8"/><path d="M4 13V9a5 5 0 0 1 5-5h2M9 1.8L11.2 4 9 6.2"/>',
  into:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 7.5v6M9.5 11l2.5 2.5 2.5-2.5M9 20.5h6"/>',less:'<path d="M6 12h12"/>',more:'<path d="M6 12h12M12 6v12"/>',fresh:'<path d="M12 4v10M8 10.5l4 4 4-4M5 19.5h14"/>',
@@ -164,7 +170,7 @@ const ICON={fit:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="8.5"
  linux:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'}
 const svg=(n,z=18)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`
 function face(b,icon,name){if(b.dataset.icon===icon)return;b.dataset.icon=icon;b.innerHTML=svg(icon);if(name){b.setAttribute('aria-label',name);b.title=name}}
-for(const[i,n,name]of[['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
+for(const[i,n,name]of[['layouts','layouts','Layouts'],['hideall','hide','Hide everything'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
 for(const b of document.querySelectorAll('.device'))b.firstElementChild.innerHTML=svg(b.dataset.slot==='3'?'linux':b.dataset.slot==='4'?'phone':'pc',17)
 const S=[
  {n:'PC 1',c:'#66e3cb',y:-27,p:9.7},{n:'PC 2',c:'#92acff',y:6.5,p:9.7},{n:'PC 3',c:'#ffbb77',y:-27,p:-9.7},
@@ -186,6 +192,7 @@ function build(s){
  $('world').append(e);s.e=e;place(s);s.g=k.getContext('2d')
  const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(S.indexOf(s));$('go').append(b);s.b=b
 }
+let shade=false,light=false // shade: everything hidden. light: smaller pictures, for a weak connection
 let discord=null // its screen, also while it is not in the room
 const hid=s=>!!(s.paused||s.none||s.away) // switched off here, or a monitor this PC does not have
 // Per-viewer settings. Never change the shared sender or other viewers.
@@ -197,6 +204,7 @@ function streamSwitch(s,i){
  try{s.paused=!window.spliceWatch&&localStorage.getItem(key)==='off'}catch{}
  function sync(){
   box.checked=!s.paused
+  label.style.display=s.none?'none':''
   if(s.e){s.e.hidden=hid(s);s.b.hidden=hid(s)}
  }
  s.syncSwitch=sync
@@ -388,11 +396,11 @@ async function taken(s,res){ // draws the picture unless a newer one is already 
  const vid=s.vid,num=Number(res.headers.get('Frame')),t=performance.now(),blob=await res.blob(),took=performance.now()-t
  s.slow=(s.slow||0)*.9+took*.1;s.bytes=(s.bytes||0)+blob.size
  const pic=await createImageBitmap(blob)
- if(s.paused||s.gone||num&&(vid!==s.vid||num<=s.num)){pic.close();return false}
+ if(s.paused||shade||s.gone||num&&(vid!==s.vid||num<=s.num)){pic.close();return false}
  s.num=num;return pic}
 async function lane(s,i,q){ // one more request on its way, for as long as the picture keeps moving
  s.lanes=(s.lanes||0)+1;const c=new AbortController();s.extra.add(c)
- try{while(!s.gone&&!s.paused&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
+ try{while(!s.gone&&!s.paused&&!shade&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
   const vid=s.vid,t=setTimeout(()=>c.abort(),6000),began=performance.now()
   try{const res=await fetch('/frame/'+i,{...flowing(s,q,s.pinVisible),signal:c.signal});trip(s,res,began)
    if(res.status===304)continue
@@ -411,9 +419,9 @@ async function follow(s,i){
   const start=performance.now(),front=S[cur]===s,fast=!!s.pinVisible,still=start-s.moved>600
   // Video over a slow link is sent smaller, and sharp again once it stops.
   if(still||!front)s.swift=false;else if(!s.swift&&s.slow>55){s.swift=start;s.slow=20}else if(s.swift&&s.slow<9&&start-s.swift>12000)s.swift=false
-  const q=front?s.swift?'swift':'full':'preview',flows=front&&s.flow!==false
+  const q=front?s.swift||light?'swift':'full':'preview',flows=front&&s.flow!==false
   let wait=0
-  if(s.paused){mode=tag='';await sleep(60000);continue}
+  if(s.paused||shade){mode=tag='';await sleep(60000);continue}
   if(document.hidden){await sleep(500);continue}
   if(q!==mode){mode=s.mode=q;tag='';anew(s)}
   if(flows&&!still)while((s.lanes||0)<lanes(s)-1)lane(s,i,q)
@@ -423,13 +431,13 @@ async function follow(s,i){
    const res=await fetch('/frame/'+i,{...(flows?flowing(s,q,fast):{headers:{'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error'}),signal:controller.signal})
    if(flows&&res.ok&&!res.headers.get('Frame'))s.flow=false // an older sender
    if(flows)trip(s,res,start)
-   if(controller.signal.aborted||s.paused){tag='';continue}
+   if(controller.signal.aborted||s.paused||shade){tag='';continue}
    if(res.status===304)wait=0
    else if(res.ok&&res.headers.get('Mode')==='VIEW'){changed=performance.now();tag=res.headers.get('ETag')||'';const pic=await taken(s,res);if(!pic)continue;if(controller.signal.aborted){pic.close();tag='';continue}s.moved=changed;s.off=false;s.n0||=performance.now();if(s.none){s.none=false;s.syncSwitch();if(fit&&!solo)seeAll()}s.count=(s.count||0)+1;if(s.gone){pic.close();return}frame(s,pic);if(s.then){const f=s.then;s.then=null;f(s)}}
    else if(s.pop&&res.status===404){if(!s.gone)unpop(s);return}
    else{if(res.ok&&!s.side&&i>0&&!s.n0&&!s.none){s.none=true;s.syncSwitch();if(S[cur]===s)select(0);if(fit&&!solo)seeAll(true)}
     s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
-  }catch{tag='';anew(s);if(s.paused||s.gone)continue;s.off=true;frame(s,null);wait=1500}
+  }catch{tag='';anew(s);if(s.paused||shade||s.gone)continue;s.off=true;frame(s,null);wait=1500}
   finally{clearTimeout(timeout);s.request=null}
   // Measure from request start. Slow links never build a queue of frames.
   const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
@@ -508,6 +516,7 @@ function endLift(q){ // q: where it was let go, or nothing to give up
  for(const n of['pointerup','pointercancel'])addEventListener(n,e=>{if(!from||e.pointerId!==from.id)return;from=null;endLift(n==='pointerup'?{x:e.clientX,y:e.clientY}:null)})
  tree.addEventListener('click',e=>{if(performance.now()-lastDrop<350){e.stopPropagation();e.preventDefault()}},true)}
 // The same pin can be visible in a zoomed desktop or in a projected room panel.
+let handRuns=0
 let windowsNow=[],tracking=false
 function inFrame(i,bounds){
  if(!bounds||document.hidden||(solo&&cur!==i))return false
@@ -547,6 +556,71 @@ setInterval(async()=>{
  }catch{windowsNow=[]}
  finally{tracking=false}
 },1500)
+// One tap hides every screen, stops loading them and lets go of the mouse. The live view for friends goes dark too.
+function setShade(on){
+ if(on===shade)return;shade=on;$('shade').hidden=!on;try{on?sessionStorage.setItem('splice-shade','1'):sessionStorage.removeItem('splice-shade')}catch{}
+ if(on){
+  if(!WATCH){dismissApps();if(locked)lock(false);seen.forEach(dropMouse);seen=[];two=null;drawn=[];trace();closeOne()}
+  for(const s of new Set([...S,...pops.values(),discord])){if(!s)continue;s.request?.abort();s.extra?.forEach(c=>c.abort())
+   if(s.live){s.live.close?.();s.live=null}if(s.g)s.g.clearRect(0,0,s.g.canvas.width,s.g.canvas.height)}
+  big.getContext('2d').clearRect(0,0,big.width,big.height)
+ }else for(const s of new Set([...S,...pops.values(),discord]))if(s){if(s.g)draw(s);s.wake?.()}}
+$('unshade').onclick=()=>setShade(false)
+// Layouts: which screens are on, where they stand and which apps are out. Kept on this phone only.
+const PLANS=['Productivity','Music','Entertainment','Travel','Focus'],GROUP={YouTube:'youtube',Ableton:'ableton',Discord:'discord'}
+let kept={};try{kept=JSON.parse(localStorage.getItem('splice-layouts'))||{}}catch{}
+const keepPlans=()=>{try{localStorage.setItem('splice-layouts',JSON.stringify(kept))}catch{}}
+const spotOf=a=>a.map((v,i)=>Math.round((v??1)*(i<2?10:100))/(i<2?10:100))
+function snapPlan(n){
+ const at={};for(const s of S)at[s.n]=spotOf(s.wide||[s.y,s.p,s.k||1])
+ kept[n]={on:S.filter(s=>!hid(s)).map(s=>s.n),out:[...pops.values()].map(s=>s.n.replace(/ \d+$/,'')),at,tall:{...spotsTall},light};keepPlans()}
+function standard(n){ // what a layout does until something is saved under its name
+ const pcs=S.slice(0,3).filter(s=>!s.none).map(s=>s.n),here=S[cur],wide=k=>Math.atan(280*k/R)/rad
+ if(n==='Productivity')return{on:[...pcs,'Discord'],out:null,at:{},tidy:true}
+ if(n==='Travel')return{on:['PC 1'],out:[],at:{'PC 1':[0,0,1]},light:true}
+ if(n==='Focus')return{on:[here.n],out:here.pop?[here.n]:[],at:{[here.n]:[0,0,1.2]}}
+ const app=n==='Music'?'Ableton':'YouTube',side=n==='Music'?'PC 1':'Discord'
+ return{on:[side],out:[app],main:app,at:{[app]:[0,0,1.6],[side]:[wide(1.6)+(side==='Discord'?14:wide(.9)+2),0,side==='Discord'?1.1:.9]}}}
+let planning=null
+async function usePlan(n){
+ planning?.abort();const me=planning=new AbortController(),L=kept[n]||standard(n);let missing=[]
+ closeOne();hint(n+'…');light=!!L.light;try{localStorage.setItem('splice-light',light?'1':'')}catch{}
+ for(const k of Object.keys(L.at)){spots[k]=L.at[k]}
+ if(L.tidy)spots={};keepSpots();spotsTall=L.tall?{...L.tall}:{};try{localStorage.setItem('splice-spots-tall',JSON.stringify(spotsTall))}catch{}
+ if(L.out){
+  for(const s of [...pops.values()])if(!L.out.includes(s.n.replace(/ \d+$/,'')))await sendBack(s)
+  const want=L.out.filter(a=>![...pops.values()].some(s=>s.n===a))
+  if(want.length&&window.spliceApps)try{
+   const list=await appRequest('apps',null,me)
+   for(const a of want){const w=list.find(w=>!w.out&&(GROUP[a]?w.group===GROUP[a]:!w.group&&shortName(w.title)===a||shortName(w.title)===a))
+    if(!w){missing.push(a);continue}
+    const got=await appRequest('popout',w.id,me);if(me!==planning)return;popped(got,s=>{if(s.n===L.main)select(S.indexOf(s));if(fit)seeAll()})}
+  }catch(e){if(me!==planning)return;hint(e.message||'The PC did not answer');missing=missing.concat(want)}}
+ if(me!==planning)return
+ const on=new Set(L.on);if(L.main&&missing.includes(L.main))on.add('PC 1')
+ if(![...on].some(n=>S.some(s=>s.n===n&&!s.none))&&!pops.size)on.add('PC 1')
+ for(const s of [...S,...(discord&&!S.includes(discord)?[discord]:[])])if(!s.pop&&!s.none)s.enable?.(on.has(s.n))
+ stacked=false;for(const s of S){s.wide=null;const a=L.tidy?s.home&&[...s.home,1]:L.at[s.n];if(a&&!(L.tidy&&s.side)){[s.y,s.p,s.k]=a;place(s)}}
+ if(L.tidy)for(const s of S)if(s.side&&!hid(s)){s.k=1;[s.y,s.p]=beside(s);place(s)}
+ const main=S.findIndex(s=>s.n===(L.main||L.on[0])&&!hid(s));if(main>=0)select(main)
+ seeAll();hint(missing.length?n+'. Not open on your PC: '+missing.join(', '):n+(light?', with smaller pictures':''))}
+try{light=!WATCH&&!!localStorage.getItem('splice-light')}catch{}
+// Speed: what arrives here, and what the PC manages.
+let gauge=0
+function setStats(on){
+ clearInterval(gauge);gauge=0;$('stats').hidden=!on;try{localStorage.setItem('splice-stats',on?'1':'')}catch{}
+ if(!on)return
+ let last=null,pc=null,busy=false
+ const read=async()=>{
+  const s=S[cur],t=performance.now(),now={s,t,n:s.count||0,b:s.bytes||0,h:handRuns},slot=s.pop?s.slot:s===discord?5:cur
+  if(REAL&&!busy&&!shade&&!document.hidden){busy=true;fetch('/speed',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3000)}).then(r=>r.ok?r.json():null).then(j=>{const v=j?.[slot];if(!v)return;v.t=performance.now();v.slot=slot
+    if(pc?.slot===slot&&v.taken>=pc.taken){const d=(v.t-pc.t)/1000,k=v.taken-pc.taken,m=v.made-pc.made;v.say=`PC takes ${(k/d).toFixed(0)}/s in ${k?((v.grab-pc.grab)/k*1000).toFixed(0):'-'} ms, packs in ${m?((v.encode-pc.encode)/m*1000).toFixed(0):'-'} ms`}
+    pc=v}).catch(()=>{}).finally(()=>busy=false)}
+  if(last?.s===s){const d=(t-last.t)/1000
+   $('stats').textContent=`${s.n}  ${((now.n-last.n)/d).toFixed(0)}/s  ${((now.b-last.b)/d/1024).toFixed(0)} KB/s  delay ${s.trip?s.trip.toFixed(0)+' ms':'-'}${s.mode==='swift'?'  smaller':''}${finder&&wanted?`  hands ${((now.h-last.h)/d).toFixed(0)}/s`:''}${pc?.slot===slot&&pc.say?'\n'+pc.say:''}`}
+  else $('stats').textContent=s.n+'  measuring…'
+  last=now}
+ read();gauge=setInterval(read,1000)}
 function canBrowse(){return !!window.spliceApps}
 function dismissApps(){
  endLift()
@@ -573,7 +647,7 @@ function browseApps(){
  const owner=session=new AbortController()
  room.inert=true;$('tip').hidden=true;tree.hidden=false;tree.scrollLeft=0;$('dock').classList.add('open')
  $('apps').setAttribute('aria-expanded','true');$('moreApps').focus({preventScroll:true})
- let more=false,items=[],choosing=false
+ let more=false,plans=false,saving=false,items=[],choosing=false
  const note=t=>$('appNote').textContent=t
  note('Finding windows…')
  async function choose(id,room){
@@ -640,7 +714,16 @@ function browseApps(){
   browser:'M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20 M2 12h20 M12 2q-9 10 0 20q9-10 0-20',
   explorer:'M2 6h7l2 2h11v12H2z M2 11h20'
  }
+ function renderPlans(){
+  cards.replaceChildren();cards.className='plans';for(const b of tree.querySelectorAll('.device,.tool'))b.hidden=true
+  face($('moreApps'),'back','Back to shortcuts')
+  const tile=(icon,name,act,label)=>{const line=document.createElement('div'),b=document.createElement('button'),i=document.createElement('b'),t=document.createElement('span');b.className='pick';i.innerHTML=svg(icon,17);t.textContent=name;b.append(i,t);if(label)b.setAttribute('aria-label',label);b.onclick=act;line.append(b);cards.append(line);return b}
+  for(const n of PLANS){const b=tile(n,n,()=>{if(saving){snapPlan(n);dismissApps();hint('Saved as '+n)}else{dismissApps();usePlan(n)}},saving?'Save as '+n:n);if(kept[n])b.classList.add('kept')
+   if(saving&&kept[n]){const x=document.createElement('button');x.className='out';x.textContent='✕';x.setAttribute('aria-label','Forget what was saved as '+n);x.onclick=()=>{delete kept[n];keepPlans();renderPlans();note(n+' is back to standard')};b.parentNode.append(x)}}
+  if(!saving){tile('save','Save',()=>{saving=true;renderPlans();tree.scrollLeft=0;note('Pick a name for the layout you have now')},'Save this layout');const g=tile('speed','Speed',()=>{setStats(!gauge);g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)});g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)}
+ }
  function render(){
+  if(plans)return
   const defaults=[['youtube','YouTube','▶','#ff8585'],['discord','Discord','D','#a5adff'],
    ['ableton','Ableton','|||','#e2e6eb'],['browser','Browser','◎','#87cfff'],['explorer','File Explorer','▰','#ffd179']]
   const row=(title,icon,color,item,key)=>{
@@ -678,7 +761,7 @@ function browseApps(){
    update();line.append(star)
   }
   cards.replaceChildren()
-  cards.classList.toggle('list',more)
+  cards.className=more?'list':'';for(const b of tree.querySelectorAll('.tool'))b.hidden=more
   for(const b of tree.querySelectorAll('.device')){const s=S[b.dataset.slot];b.hidden=more||b.dataset.slot<3&&(!s.paused||s.none);b.classList.toggle('shut',!!s.paused)}
   face($('moreApps'),more?'back':'all',more?'Back to shortcuts':'All windows')
   const used=new Set()
@@ -690,7 +773,9 @@ function browseApps(){
   }
   for(const w of items)if(more||(!used.has(w.id)&&pinned.has(w.id)))row(w.title,(w.title.split(/ [-—–] /).pop().trim()[0]||'•').toUpperCase(),'#66e3cb',w)
  }
- $('moreApps').onclick=()=>{more=!more;render();tree.scrollLeft=0}
+ $('moreApps').onclick=()=>{if(saving){saving=false;renderPlans();note('')}else{if(plans)plans=false;else more=!more;render()}tree.scrollLeft=0}
+ $('layouts').onclick=()=>{plans=true;renderPlans();tree.scrollLeft=0;note('')}
+ $('hideall').onclick=()=>setShade(true)
  async function refresh(){
   if(session!==owner)return
   if(!document.hidden&&!choosing&&!lifted){
@@ -1190,6 +1275,7 @@ function openAim(h,now){
  return total?{x:x/total,y:y/total}:h
 }
 function readHands(list,now){
+ handRuns++;if(shade)return
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
  if(list.length===2&&twice(list[0],list[1],asp)){ // the tracker sometimes finds the same hand two times
@@ -1365,7 +1451,7 @@ const near2=n=>Math.round(n*100)/100
 async function mirror(){
  for(let wait=0;;){
   await new Promise(f=>setTimeout(f,wait));if(document.hidden){wait=1000;continue}
-  const v={w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
+  const v=shade?{w:room.clientWidth,h:room.clientHeight,hide:1}:{w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
    s:S.map(s=>[s.n,near2(s.y),near2(s.p),s.pop?s.slot:0,near2(s.k||1),hid(s)?1:0]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on})),
    spot:$('spot').hidden?null:[$('spot').style.transform.match(/-?[\d.]+/g).map(n=>Math.round(n)),$('spot').className]}
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
@@ -1384,7 +1470,8 @@ async function watchPhone(){
  for(;;){
   try{
    const r=await fetch('/mirror',{cache:'no-store',signal:AbortSignal.timeout(3000)});if(!r.ok)throw 0
-   const v=await r.json(),first=!to;to=v;root.classList.remove('lost')
+   const v=await r.json();if(v.hide){root.classList.remove('lost');setShade(true);await new Promise(f=>setTimeout(f,250));continue}
+   setShade(false);const first=!to;to=v;root.classList.remove('lost')
    if(size!==v.w+'x'+v.h){size=v.w+'x'+v.h;stage.style.width=v.w+'px';stage.style.height=room.style.height=v.h+'px';fill()}
    for(const[n,,,k]of v.s)if(k&&pops.get(k)?.n!==n){if(pops.has(k))unpop(pops.get(k));popped({slot:k,label:n})}
    for(const[k,s]of pops)if(!v.s.some(a=>a[3]===k))unpop(s)
@@ -1398,6 +1485,7 @@ async function watchPhone(){
 window.claude?.hot?.snapshot(()=>({cur,yaw,pitch,fov,byLook,fit,zoom,s:S.map(s=>[s.text,s.sent,s.y,s.p])}))
 const start=d=>{if(d?.s){d.s.forEach((a,i)=>{S[i].text=a[0];S[i].sent=a[1];if(a.length>2){[,,S[i].y,S[i].p]=a;place(S[i])}});({yaw,pitch,fov}=d);zoom=d.zoom||1;mode(d.byLook)}fit=d?.fit??true;view();select(d?.cur??1);if(fit)seeAll(true);requestAnimationFrame(tick)}
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{})
+if(!WATCH)try{if(sessionStorage.getItem('splice-shade'))setShade(true);if(localStorage.getItem('splice-stats'))setStats(true)}catch{}
 if(WATCH)watchPhone();else if(window.spliceMirror)mirror()
 }
 </script></body></html>
