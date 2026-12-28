@@ -235,7 +235,7 @@ function closeOne(){
  layout()
 }
 let leaving=false
-function hint(t){$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,2200)}
+function hint(t){$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,Math.max(2200,t.length*45))}
 function paint(){ // the opened screen, fitted to the space
  if(!solo)return
  const c=S[cur].g.canvas,k=Math.min(room.clientWidth/c.width,(room.clientHeight-(bare?0:56))/c.height)
@@ -265,22 +265,19 @@ function apply(p,m){const k=m.d/p.d,[dx,dy]=local(m.x-p.x,m.y-p.y)
 // for a right click, pinch and move to drag, pinch with both hands and move them together to scroll.
 const handMouse=()=>solo&&active&&!locked&&!!S[cur].live&&!!window.spliceControl
 let pointer=null,hover={x:-9,y:-9},lostAt=-1e9
-function aimed(h,p=h){ // reach a little further than the hand, since the camera loses hands near its edges
- if(!handMouse())return{clientX:p.x,clientY:p.y}
- const b=room.getBoundingClientRect(),cx=(b.left+b.right)/2,cy=(b.top+b.bottom)/2
- return{clientX:Math.max(b.left,Math.min(b.right,cx+(p.x-cx)*1.35)),clientY:Math.max(b.top,Math.min(b.bottom,cy+(p.y-cy)*1.35))}}
+const aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}) // exactly where the thumb and finger meet
 function dropMouse(h){if(h.mouse?.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
 function pointing(){ // the open hand moves the PC's pointer
  if(!handMouse())return
  if(!seen.includes(pointer))pointer=seen.find(h=>!h.wait)||null
  const h=pointer;if(!h||h.pin||h.wait||h.little)return
  const e=aimed(h),at=where(e);if(!inside(at)){$('spot').hidden=true;return}
- spot(e);if(Math.hypot(at.x-hover.x,at.y-hover.y)>.003){hover=at;tell('move',at)}}
+ if(Math.hypot(at.x-hover.x,at.y-hover.y)>.003){hover=at;tell('move',at)}}
 // Locked: the view stays put and touches work the PC's mouse. Tap to click, hold for a right click,
 // drag to drag, two fingers to scroll. The PC only listens if 'control' was chosen there.
 let locked=false,firm=false,resume=false,touch=null,sending=false
 const line=[],fingers=new Map()
-let again={t:-1e9}
+let again={t:-1e9},told=-1e9
 function lock(v,button){ // the button also shuts out every hand gesture. The middle finger only swaps hands for touch.
  if(v&&!window.spliceControl){hint('View only. On the PC, close Splice XR, start it again and type control.');return}
  if(v&&!S[cur].live){hint('No picture from this screen');return}
@@ -314,7 +311,9 @@ async function pump(){
  while(line.length){const e=line.shift()
   for(const k of['dx','dy'])if(k in e)e[k]=Math.max(-2400,Math.min(2400,Math.round(e[k])))
   try{const r=await fetch('/mouse',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(e),redirect:'error',signal:AbortSignal.timeout(4000)})
-   if(r.status===409)hint('Windows did not accept that here')
+   if(r.status===409){const why=(await r.json().catch(()=>({}))).why
+    if(e.kind!=='move'||why==='admin'&&performance.now()-told>8000){told=performance.now()
+     hint(why==='admin'?'That window runs as administrator, so Windows blocks the mouse there. Start Splice XR as administrator to use it.':'Windows did not accept that here')}}
    else if(!r.ok)throw Error(r.status)}
   catch{line.length=0;lostAt=performance.now();if(!locked)hint('Lost the mouse. Reload the page if it does not come back.');if(locked){lock(false);hint('Lost the mouse. Reload the page if it does not come back.')}}}
  sending=false}
@@ -659,7 +658,7 @@ function press(h,now){
  Object.assign(h,{pin:true,spent:false,moved:false,t0:now,x0:h.x,y0:h.y,yaw,pitch,sx,sy})
  h.button=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.matches?.('#lock,#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
  h.screen=h.button||solo?-1:at(e)
- if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p};spot(e,true)}else h.spent=true}
+ if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p}}else h.spent=true}
  if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
 }
 function carry(h){
@@ -667,7 +666,7 @@ function carry(h){
  if(h.mouse){const m=h.mouse,far=Math.hypot(h.x-h.x0,h.y-h.y0);busy='solo'
   if(m.kind==='tap'&&far>18){m.kind='drag';tell('down',m.at)}
   else if(m.kind==='tap'&&performance.now()-h.t0>750){m.kind='done';tell('right',m.at)}
-  if(m.kind==='drag'){const e=aimed(h);m.at=where(e);tell('move',m.at);spot(e,true)}
+  if(m.kind==='drag'){const e=aimed(h);m.at=where(e);tell('move',m.at)}
   return}
  const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=1/(scale*rad)
  if(!h.moved&&Math.hypot(dx,dy)<16&&!(h.screen>=0&&Math.hypot(yaw-h.yaw,pitch-h.pitch)>5))return // turning the phone while holding a screen carries it too

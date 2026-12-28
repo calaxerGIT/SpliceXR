@@ -31,6 +31,52 @@ class WindowsPointer:
         self._user.GetSystemMetrics.argtypes = [ctypes.c_int]
         self._user.GetSystemMetrics.restype = ctypes.c_int
 
+        self._kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+        self._user.WindowFromPoint.argtypes, self._user.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+        self._user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        self._kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        self._kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        self._kernel.OpenProcess.restype = wintypes.HANDLE
+        self._kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+        self._advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                     wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+        self._wintypes = wintypes
+        self.admin = bool(self._elevated(self._kernel.GetCurrentProcess()))
+        self._known = {}
+
+    def _elevated(self, process):
+        """True, False, or None if Windows will not say."""
+        c, w = self._c, self._wintypes
+        token, value, size = w.HANDLE(), w.DWORD(), w.DWORD()
+        if not self._advapi.OpenProcessToken(process, 8, c.byref(token)):
+            return True if c.get_last_error() == 5 else None   # refused: it outranks us
+        try:
+            ok = self._advapi.GetTokenInformation(token, 20, c.byref(value), 4, c.byref(size))
+            return bool(value.value) if ok else None
+        finally:
+            self._kernel.CloseHandle(token)
+
+    def refused(self, x, y):
+        """Windows drops our clicks on administrator windows without telling us, so look first."""
+        if self.admin:
+            return False
+        w, c = self._wintypes, self._c
+        window, pid = self._user.WindowFromPoint(w.POINT(x, y)), w.DWORD()
+        if not window or not self._user.GetWindowThreadProcessId(window, c.byref(pid)):
+            return False
+        now = time.monotonic()
+        answer, when = self._known.get(pid.value, (None, -1e9))
+        if now - when > 5:
+            process = self._kernel.OpenProcess(0x1000, False, pid.value)
+            answer = self._elevated(process) if process else c.get_last_error() == 5
+            if process:
+                self._kernel.CloseHandle(process)
+            self._known = {k: v for k, v in self._known.items() if now - v[1] < 60}
+            self._known[pid.value] = answer, now
+        return bool(answer)
+
     def _send(self, *events):
         made = (self._input * len(events))(*[self._input(0, self._mi(x, y, data & 0xffffffff, flags, 0, 0))
                                              for flags, x, y, data in events])
@@ -62,6 +108,7 @@ class Mouse:
             pointer = WindowsPointer()
         self._screens, self._monitors, self._pointer = dict(screens), monitors, pointer
         self._lock = threading.Lock()
+        self.admin = getattr(pointer, "admin", False)
         self._held, self._news, self._found, self._at = False, 0, {}, -1e9
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -75,7 +122,7 @@ class Mouse:
         return m.left + min(m.width - 1, int(x * m.width)), m.top + min(m.height - 1, int(y * m.height))
 
     def act(self, slot, kind, x, y, dx=0, dy=0):
-        """True if Windows took it."""
+        """True if Windows took it, False if not, or "admin" if that window outranks us."""
         if kind not in KINDS or not all(type(v) in (int, float) and 0 <= v <= 1 for v in (x, y)):
             raise ValueError
         if not all(type(v) is int and abs(v) <= 2400 for v in (dx, dy)):
@@ -86,6 +133,8 @@ class Mouse:
                 self._let_go()
                 return False
             self._news = time.monotonic()
+            if not self._held and self._pointer.refused(*spot):
+                return "admin"
             ok = self._pointer.move(*spot)
             if not ok:
                 self._let_go()

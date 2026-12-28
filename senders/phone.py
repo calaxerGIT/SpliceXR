@@ -90,6 +90,8 @@ class Phone(Handler):
             return self.reply(status=409)
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.reply(status=400)
+        if done == "admin":
+            return self.reply(b'{"why":"admin"}', 409)
         self.reply(b"{}", 200 if done else 409)
 
 
@@ -178,7 +180,10 @@ def main():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
     link = None if args.local else phone_link(srv.desk, mouse)
-    webbrowser.open("http://127.0.0.1:8765/")
+    if mouse and mouse.admin:
+        print("Running as administrator, so your phone can also use administrator windows.")
+    else:   # never start a browser with administrator rights
+        webbrowser.open("http://127.0.0.1:8765/")
     try:
         return cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", *maps]),
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")

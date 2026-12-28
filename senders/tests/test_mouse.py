@@ -10,7 +10,10 @@ MAIN = Monitor("mon-main", "M", 0, 0, 1920, 1080)
 
 class Pointer:
     def __init__(self):
-        self.log, self.accept = [], True
+        self.log, self.accept, self.above = [], True, False
+
+    def refused(self, x, y):
+        return self.above
 
     def move(self, x, y):
         self.log.append(("move", x, y))
@@ -65,6 +68,16 @@ class MouseTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.m.act(1, kind, x, y, dx)
         self.assertEqual(self.p.log, [])
+
+    def test_administrator_window(self):
+        self.p.above = True
+        self.assertEqual(self.m.act(1, "click", 0, 0), "admin")
+        self.assertEqual(self.p.log, [])
+        self.p.above = False
+        self.m.act(1, "down", 0, 0)
+        self.p.above = True   # a drag that crosses one must still be let go
+        self.assertIs(self.m.act(1, "up", 0, 0), True)
+        self.assertEqual(self.p.log[-1], ("left", False))
 
     def test_windows_refusing(self):
         self.p.accept = False
