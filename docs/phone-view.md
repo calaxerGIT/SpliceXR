@@ -134,3 +134,11 @@ Drag any corner of a screen in the room to make it bigger or smaller, from 0.4 t
 ## Hidden thumb
 
 When the hand turns so that the index finger hides the thumb, the tracker tends to put the two fingertips together, which used to click. A pinch is now ignored if the hand turned a lot in the last 0.45 s, or turned a little in the last 1.5 s while the index finger stayed straight, until the fingers open again. With a simple simulated hand whose hidden thumb snaps to the finger, false clicks fell from 100% of twists to 10% or less, and all simulated real pinches still clicked. It has not been measured with a real hand.
+
+## Closing screens
+
+Bring a hand near the top right corner of a screen in the room, or touch there, and a small ✕ appears. Hold a finger or a pinch on it for one second to close the screen. A shorter press does nothing, and moving off it cancels. An app window goes back to the PC's desktop, and any other screen is switched off on that phone. A closed monitor, Linux or iPhone screen waits, dimmed, in the shortcuts row. Tap it there to bring it back. The coloured outline shows briefly when a screen is chosen and while it is being resized.
+
+## Vertical
+
+With the phone upright, the button above 1h stacks the screens in one column that fills the phone, and opened screens stay upright instead of turning on their side. Tap it again to go back. The page remembers the choice, and keeps separate places and sizes for each layout. Turning the phone sideways uses the usual layout. Checked in Chrome with simulated touches and hands, not on an iPhone.

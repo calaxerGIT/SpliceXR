@@ -6,7 +6,7 @@ const code=section('const HAND=', 'function readHands')+section('function press(
 const events=[]
 const {press,carry,release,euro,openAim,mode}=Function('assert','events',`
 const S=[1,2,3].map(()=>({e:{classList:{remove(){}}}}))
-const cornerAt=()=>null
+const cornerAt=()=>null,xNear=()=>null,holdX=()=>{},showX=()=>{},shut=()=>{},hint=()=>{}
 let session=null,handed=1,busy=false,solo=true,yaw=0,pitch=0,sx=0,sy=0
 const document={elementsFromPoint:()=>[]},$=()=>({}),handMouse=()=>true,inside=()=>true
 const aimed=(h,p=h)=>p,where=p=>({x:p.x,y:p.y}),tell=(kind,p)=>events.push([kind,p.x])
