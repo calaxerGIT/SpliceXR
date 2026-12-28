@@ -4,6 +4,20 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 driver = """
+window.checkReach=()=>{
+ const b=room.getBoundingClientRect()
+ const point=(x,y)=>({x:b.left+x*b.width,y:b.top+y*b.height})
+ const check=(x,y,tx,ty)=>{
+  const p=handCursor(point(x,y)),target=point(tx,ty)
+  if(Math.hypot(p.x-target.x,p.y-target.y)>3)throw Error(JSON.stringify([p,target]))
+ }
+ facing='user'
+ for(const x of [0,1])for(const y of [0,1])check(.16+.68*x,.16+.68*y,x,y)
+ check(.5,.5,.5,.5);check(.35,.6,.35,.6)
+ facing='environment';check(.16,.84,.16,.84)
+ facing='user';reachSlider.value='0';reachSlider.oninput();reachSlider.onchange()
+ check(.16,.84,.16,.84)
+}
 window.testPair=(mode)=>{
  window.spliceControl='synthetic'
  handed=2;active=true;facing='user'
@@ -83,4 +97,13 @@ with sync_playwright() as pw:
         if mode == "shade":
             assert state["hidden"]
         page.close()
+    for width, height in [(852,393),(393,852)]:
+        page = browser.new_page(viewport={"width": width, "height": height})
+        page.route("**/*", intercept)
+        page.goto(base)
+        page.evaluate("checkReach()")
+        page.reload()
+        assert page.locator("#handReach").input_value() == "0"
+        page.close()
+        print("Reach, direct mode and persistence passed", width, height)
     browser.close()
