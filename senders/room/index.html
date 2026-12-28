@@ -11,21 +11,45 @@ html{scroll-padding-top:62svh}
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--on);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-#apps{position:absolute;top:5px;left:52px;z-index:4;background:#203454ed;border-radius:20px;height:38px}
-#appTree{position:absolute;inset:0;z-index:12;padding:8px 14px;background:#07111ff7;overflow:auto;touch-action:pan-y}
-#appTree nav{display:flex;align-items:center;gap:8px}
-#appCount{flex:1;color:var(--on)}
-#appNote{font-size:13px;line-height:20px;min-height:20px}
-#cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-#cards>div{position:relative}
-#cards .pin{position:absolute;right:4px;top:4px;font-size:13px;min-height:34px;background:#11233aeb;padding:4px 10px;border-radius:14px}
-#cards .pin[aria-pressed=true]{background:var(--on);color:#07111f}
-#cards .pick{width:100%;border-radius:12px;overflow:hidden;padding:0;background:#17273f;border:1px solid #374c68;text-align:left;animation:branch .22s ease-out}
-#cards canvas{display:block;width:100%;height:clamp(66px,calc((var(--vh) - 162px)/2),240px);object-fit:contain;background:#091322}
-#stage.turn #cards canvas{height:clamp(66px,calc((100vw - 162px)/2),240px)}
-#cards span{display:block;padding:5px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
-#cards button:is(:focus-visible,:active){border-color:var(--on)}
-@keyframes branch{from{transform:translateY(-10px) scale(.93);opacity:.3}}
+#streams{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:6px}
+#streams label{display:flex;align-items:center;justify-content:space-between;padding:9px 10px;background:#182842;border-radius:12px;min-height:46px;cursor:pointer;font-size:14px}
+#streams input{appearance:none;margin:0;width:40px;min-width:40px;height:24px;border:0;border-radius:20px;background:#53657f;padding:3px;cursor:pointer}
+#streams input:checked{background:var(--on)}
+#streams input:before{content:'';display:block;background:white;width:18px;height:18px;border-radius:50%}
+#streams input:checked:before{transform:translateX(16px);background:#102131}
+#dock{position:absolute;z-index:12;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:8px 12px max(5px,env(safe-area-inset-bottom))}
+#dock[hidden],#appTree[hidden]{display:none}
+#stage:not(.bare):not(.turn) #dock{bottom:66px}
+#dock.open{pointer-events:auto;background:#02091640}
+#apps{pointer-events:auto;flex:none;width:58px;height:44px;display:grid;place-items:center;padding:0;border:none;background:none}
+#apps svg{padding:7px 15px;border-radius:20px;background:#16263bea;border:1px solid #ffffff45;box-shadow:0 3px 16px #0006;transition:transform .18s}
+#apps[aria-expanded=true] svg{transform:rotate(180deg);color:var(--on)}
+#appTree{pointer-events:auto;width:min(386px,100%);min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;border-radius:20px;padding:8px;background:#101d31f7;border:1px solid #ffffff29;box-shadow:0 8px 32px #0008;animation:unfold .16s ease-out}
+#appTree nav,#cards>div,#cards .pick{display:flex;align-items:center;gap:8px}
+#appTree nav{justify-content:space-between;padding-left:10px}
+#appTree button{border:0;background:transparent;padding:6px 10px;font-size:14px;min-height:44px;border-radius:11px}
+#appTree button:enabled:is(:hover,:active,:focus-visible){background:#30415d}
+#appTree button:disabled{opacity:.62}
+#cards .pick{flex:1;text-align:left}
+#cards .pick b{width:28px;flex:none;line-height:28px;text-align:center;color:#07111f;border-radius:9px}
+#cards .pick span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cards small,#appNote{font-size:12px;color:var(--soft)}
+#cards .pin{font-size:20px;min-width:44px}
+#cards .pin[aria-pressed=true],#moreApps{color:var(--on)}
+#appNote:not(:empty){padding:6px 10px}
+#cards b svg{width:22px;height:22px;vertical-align:middle}
+#appTree summary{cursor:pointer;padding:11px 10px;border-top:1px solid #ffffff1a;font-weight:600}
+#appTree summary::marker{color:var(--on)}
+#appTree summary small{float:right;color:var(--soft);font-weight:400;padding-top:3px}
+#cards:not(.list){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:4px 2px 10px}
+#cards:not(.list)>div{position:relative;border-radius:14px;background:#ffffff09}
+#cards:not(.list) .pick{flex-direction:column;gap:3px;padding:10px 1px;width:100%}
+#cards:not(.list) .pick b{width:36px;line-height:36px;font-size:18px;border-radius:12px}
+#cards:not(.list) .pick span{max-width:100%;font-size:13px}
+#cards:not(.list) .pin{position:absolute;top:-3px;right:-3px;min-width:30px;min-height:32px;padding:0;font-size:17px}
+#cards .launch small{color:var(--on)}
+#appTree .device{width:100%;color:var(--on);text-align:left}
+@keyframes unfold{from{opacity:0;transform:translateY(12px)}}
 @media(prefers-reduced-motion:reduce){#cards button{animation:none}}
 </style></head><body>
 <style>
@@ -86,11 +110,18 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
-<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="apps" hidden>Apps</button><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit">Fit</button><button id="fresh" hidden>Update ready</button><div id="now" aria-live="polite">PC 2</div>
+<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit">Fit</button><button id="fresh" hidden>Update ready</button><div id="now" aria-live="polite">PC 2</div>
 <canvas id="hands"></canvas><div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><button id="live" hidden aria-label="Stop camera">Stop</button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
 <div id="modes" role="group" aria-label="Hand mode"><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false">1h</button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false">2h</button></div>
 <div id="tools"><button id="open">Open</button><button id="typeb" hidden>Type</button><button id="turn" aria-pressed="false">Rotate</button><button id="full">Full screen</button></div></div>
-<section hidden id="appTree" aria-label="PC windows"><nav><button id="monitors">All screens</button><button id="desktop">Desktop</button><strong id="appCount">Apps</strong><button id="prevApps" aria-label="Previous apps">‹</button><button id="nextApps" aria-label="Next apps">›</button></nav><div id="appNote" role="status"></div><div id="cards"></div></section>
+<div id="dock" hidden><section hidden id="appTree" aria-label="Windows shortcuts">
+<nav><strong id="dockTitle">Shortcuts</strong><button id="moreApps">All windows</button></nav>
+<details id="pcGroup" open><summary>Windows PC <small>Shared monitors</small></summary>
+<div id="appNote" role="status"></div><div id="cards"></div></details>
+<details><summary>Linux <small>Simulated</small></summary><button class="device" data-slot="3">▣　Linux desktop</button></details>
+<details><summary>iPhone <small>Simulated</small></summary><button class="device" data-slot="4">▯　iPhone screen</button></details>
+</section>
+<button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
 <div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
 <style>
 main{max-width:1240px;margin:auto;padding:14px 16px 40px;display:grid;gap:18px}
@@ -102,6 +133,7 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 .hint{margin:8px 0 0;color:var(--soft);font-size:15px;max-width:68ch}
 </style>
 <main>
+<div><span class="name">Screen streams</span><div id="streams"></div><p class="hint">Switch off a screen to stop loading it here. Opening a shortcut turns its screen back on.</p></div>
 <div><span class="name">Open a screen</span><div class="row" id="go"></div></div>
 <div><span class="name">Background</span><div class="row"><button id="bgroom" aria-pressed="true">Dark room</button><button id="bgcam" aria-pressed="false">Back camera</button><button id="bgfront" aria-pressed="false">Front camera</button></div>
 <p class="hint" id="ch" aria-live="polite">Shows the screens over what your camera sees. The picture stays on your phone and is not saved.</p></div>
@@ -137,7 +169,36 @@ function build(s){
  e.append(k);$('world').append(e);s.e=e;place(s);s.g=k.getContext('2d')
  const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(S.indexOf(s));$('go').append(b);s.b=b
 }
+// Per-viewer settings. Never change the shared sender or other viewers.
+function streamSwitch(s,i){
+ const key='splice-screen-'+i
+ const label=document.createElement('label'),box=document.createElement('input')
+ box.type='checkbox';box.setAttribute('role','switch')
+ label.append(document.createTextNode(s.n),box);$('streams').append(label)
+ try{s.paused=!window.spliceWatch&&localStorage.getItem(key)==='off'}catch{}
+ function sync(){
+  box.checked=!s.paused
+  if(s.e){s.e.hidden=!!s.paused;s.b.hidden=!!s.paused}
+ }
+ s.syncSwitch=sync
+ s.enable=on=>{
+  if(on===!s.paused)return
+  s.paused=!on;sync()
+  try{localStorage.setItem(key,on?'on':'off')}catch{}
+  s.request?.abort();s.wake?.()
+  if(!on){
+   if(s===S[cur]&&solo)closeOne()
+   s.live?.close?.();s.live=null;s.pinVisible=false
+   if(s.g)s.g.clearRect(0,0,s.g.canvas.width,s.g.canvas.height)
+  }else if(s.e)draw(s)
+  if(S[cur].paused||on&&S.filter(w=>!w.paused).length===1)select(S.findIndex(w=>!w.paused))
+  if(fit&&!solo)seeAll(true)
+ }
+ box.onchange=()=>s.enable(box.checked)
+ sync()
+}
 S.forEach(build)
+S.forEach(streamSwitch)
 {const b=document.createElement('button');b.textContent='See all';b.onclick=()=>{closeOne();seeAll()};b.id='all';$('go').prepend(b)}
 FOV.forEach((f,i)=>{const b=document.createElement('button');b.textContent=f[0];b.onclick=()=>{fov=i;zoom=1;fit=false;view()};$('fov').append(b)})
 
@@ -155,6 +216,11 @@ function aim(s){fit=false;aiming=performance.now()+450;const y0=yaw,p0=pitch,z0=
  const step=t=>{const k=Math.min(1,(t-t0)/ms),q=k*(2-k);yaw=y0+(s.y-y0)*q;pitch=p0+(s.p-p0)*q;zoom=z0+(z1-z0)*q;view();if(k<1)requestAnimationFrame(step)}
  requestAnimationFrame(step)}
 function select(i){
+ if(!S[i]||S[i].paused)i=S.findIndex(w=>!w.paused)
+ $('open').disabled=i<0
+ if(i<0){
+  $('now').textContent='All screens off';$('text').disabled=true;return
+ }
  if(i!==cur){sz=1;sx=sy=0}
  if(S[cur])S[cur].recent=performance.now()+12000
  cur=want=i;S[i].boost=performance.now()+1200;sharp()
@@ -164,7 +230,9 @@ function select(i){
 }
 function fitted(){ // the view that holds every screen, wherever they have been moved
  const wide=stage.classList.contains('wide'),w=room.clientWidth/2-(wide?$('tools').offsetWidth+14:6),h=room.clientHeight/2-(wide?8:54),P=lens/Math.max(1,zoom)
- const ys=S.map(s=>s.y),ps=S.map(s=>s.p),corners=(y,p,back)=>S.flatMap(s=>[-1,1].flatMap(a=>[-1,1].map(b=>{
+ const visible=S.filter(s=>!s.paused)
+ if(!visible.length)return {y:yaw,p:pitch,z:zoom}
+ const ys=visible.map(s=>s.y),ps=visible.map(s=>s.p),corners=(y,p,back)=>visible.flatMap(s=>[-1,1].flatMap(a=>[-1,1].map(b=>{
   const u=(s.y-y)*rad,v=s.p*rad,hw=(s.w?s.w/2+4:s.tall?98:284)*a,hh=(s.h?s.h/2+4:s.tall?190:162)*b // turn each corner into the view's own directions
   const Y=R*Math.sin(v)+hh*Math.cos(v),n=R*Math.cos(v)-hh*Math.sin(v),X=n*Math.sin(u)+hw*Math.cos(u),D=n*Math.cos(u)-hw*Math.sin(u)
   const q=p*rad,y2=Y*Math.cos(q)-D*Math.sin(q),d=D*Math.cos(q)+Y*Math.sin(q)+back
@@ -192,16 +260,19 @@ function frame(s,pic){
  if(!had)typebox()
  if(solo&&s===S[cur])paint()
 }
-function typebox(){const v=!!S[cur].live;$('text').disabled=v;$('text').placeholder=v?'No typing on real screens yet':'Type here'}
+function typebox(){const v=S[cur].paused||!!S[cur].live;$('text').disabled=v;$('text').placeholder=v?'No typing on real screens yet':'Type here'}
 // A program's window on the PC, such as Discord, is a sixth screen to the left. It is only there while it is open.
 function arrive(s,pic){
  const w=Math.min(560,372*pic.width/pic.height)
  Object.assign(s,{w:Math.round(w),h:Math.round(w*pic.height/pic.width),tall:pic.height>=pic.width?1:0})
  s.p=0;s.y=Math.max(-75,Math.min(...S.map(o=>o.y))-17.5-Math.atan(w/2/R)/rad)
- S.push(s);build(s);if(fit&&!solo)seeAll();hint(s.n+' opened')}
+ S.push(s);build(s);s.syncSwitch?.();if(fit&&!solo)seeAll();hint(s.n+' opened')}
 function leave(s){
- const i=S.indexOf(s);if(cur===i){if(solo)closeOne();select(0)}
- S.splice(i,1);s.e.remove();s.b.remove();if(fit&&!solo)seeAll();hint(s.n+' closed')}
+ const i=S.indexOf(s),selected=cur===i
+ if(selected&&solo)closeOne()
+ S.splice(i,1);s.e.remove();s.b.remove()
+ if(selected){cur=0;select(0)}
+ if(fit&&!solo)seeAll();hint(s.n+' closed')}
 async function follow(s,i){
  const sleep=ms=>new Promise(resolve=>{
   const t=setTimeout(done,ms)
@@ -211,14 +282,19 @@ async function follow(s,i){
  for(let tag='',mode='',changed=0;;){
   const start=performance.now(),front=S[cur]===s,fast=!!s.pinVisible,q=front?'full':'preview'
   let wait=0
-  if(document.hidden||!$('appTree').hidden){await sleep(500);continue}
+  if(s.paused){mode=tag='';await sleep(60000);continue}
+  if(document.hidden){await sleep(500);continue}
   if(q!==mode){mode=q;tag=''}
+  const controller=s.request=new AbortController()
+  const timeout=setTimeout(()=>controller.abort(),6000)
   try{
-   const res=await fetch('/frame/'+i,{headers:{'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)})
+   const res=await fetch('/frame/'+i,{headers:{'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error',signal:controller.signal})
+   if(controller.signal.aborted||s.paused){tag='';continue}
    if(res.status===304)wait=0
-   else if(res.ok&&res.headers.get('Mode')==='VIEW'){changed=performance.now();tag=res.headers.get('ETag')||'';const pic=await createImageBitmap(await res.blob());s.off=false;s.n0||=performance.now();s.count=(s.count||0)+1;frame(s,pic)}
+   else if(res.ok&&res.headers.get('Mode')==='VIEW'){changed=performance.now();tag=res.headers.get('ETag')||'';const pic=await createImageBitmap(await res.blob());if(controller.signal.aborted||s.paused){pic.close();tag='';continue}s.off=false;s.n0||=performance.now();s.count=(s.count||0)+1;frame(s,pic)}
    else{s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
-  }catch{s.off=true;tag='';frame(s,null);wait=1500}
+  }catch{tag='';if(s.paused)continue;s.off=true;frame(s,null);wait=1500}
+  finally{clearTimeout(timeout);s.request=null}
   // Measure from request start. Slow links never build a queue of frames.
   const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
   const period=fast?28:front?(hot?33:250):solo?1200:hot||now<(s.recent||0)?200:1000
@@ -230,23 +306,23 @@ if(REAL){
  document.querySelector('header p').textContent='PC screens are live from your computer. Linux and iPhone are simulated.'
  $('real').textContent='Connected to your PC. Anyone holding this phone can see the shared screens while the page is open.'
  S.slice(0,3).forEach((s,i)=>follow(s,i))
- if(window.spliceSide)follow({n:window.spliceSide,c:'#a9b4ff',side:1},5)
+ if(window.spliceSide){const extra={n:window.spliceSide,c:'#a9b4ff',side:1};streamSwitch(extra,5);follow(extra,5)}
 }
 function sharp(){ // draw the opened screen at double detail so it stays clear when zoomed
  S.forEach((s,i)=>{if(s.live)return;const q=solo&&i===cur?2:1;if(s.q!==q){s.q=q;s.g.canvas.width=(s.tall?380:1120)*q;s.g.canvas.height=(s.tall?744:630)*q;s.g.scale(q,q);draw(s)}})}
 function under(){ // the screen whose edges contain the centre of view, else none
- return S.findIndex(s=>Math.abs(s.y-yaw)<(s.side?s.w/36:s.tall?6:16)&&Math.abs(s.p-pitch)<(s.tall?11:9.2))}
+ return S.findIndex(s=>!s.paused&&Math.abs(s.y-yaw)<(s.side?s.w/36:s.tall?6:16)&&Math.abs(s.p-pitch)<(s.tall?11:9.2))}
 let busy=false,drag=null,bare=false,full=false,turn=0,hold=0
 const room=$('room'),stage=$('stage'),big=$('solo').firstChild
-const at=e=>S.findIndex(s=>{const b=s.e.getBoundingClientRect();return e.clientX>b.left&&e.clientX<b.right&&e.clientY>b.top&&e.clientY<b.bottom})
+const at=e=>S.findIndex(s=>{if(s.paused)return false;const b=s.e.getBoundingClientRect();return e.clientX>b.left&&e.clientX<b.right&&e.clientY>b.top&&e.clientY<b.bottom})
 const lying=matchMedia('(orientation:landscape) and (max-height:560px)')
 const tree=$('appTree'),cards=$('cards')
-const pinned=new Set(),recent=new Map()
-let session=null,appTap=0
+const pinned=new Set()
+let session=null
 // The same pin can be visible in a zoomed desktop or in a projected room panel.
 let windowsNow=[],tracking=false
 function inFrame(i,bounds){
- if(!bounds||document.hidden||!tree.hidden||(solo&&cur!==i))return false
+ if(!bounds||document.hidden||(solo&&cur!==i))return false
  const [x,y,r,b]=bounds
  if(r<=x||b<=y)return false
  let rect
@@ -270,7 +346,7 @@ function inFrame(i,bounds){
 setInterval(()=>{
  if(!window.spliceApps)return
  for(let i=0;i<3;i++){
-  const visible=windowsNow.some(w=>pinned.has(w.id)&&!w.minimized&&w.slot===i&&inFrame(i,w.bounds))
+  const visible=!S[i].paused&&windowsNow.some(w=>pinned.has(w.id)&&!w.minimized&&w.slot===i&&inFrame(i,w.bounds))
   if(visible!==!!S[i].pinVisible){S[i].pinVisible=visible;S[i].wake?.()}
  }
 },100)
@@ -283,23 +359,22 @@ setInterval(async()=>{
  }catch{windowsNow=[]}
  finally{tracking=false}
 },1500)
-function canBrowse(){return window.spliceApps&&solo&&cur<3&&S[cur].live}
+function canBrowse(){return !!window.spliceApps}
 function dismissApps(){
- clearTimeout(appTap)
+ $('dock').classList.remove('open');$('apps').setAttribute('aria-expanded','false')
  if(!session)return
  session.abort();session=null;tree.hidden=true;S[cur].wake?.();room.inert=false;cards.replaceChildren()
  $('apps').focus({preventScroll:true})
 }
-async function appRequest(path,id,owner,tag=''){
+async function appRequest(path,id,owner){
  const abort=new AbortController(),cancel=()=>abort.abort(),timer=setTimeout(cancel,5000)
  owner.signal.addEventListener('abort',cancel)
  try{
   const response=await fetch('/'+path,{method:'POST',redirect:'error',cache:'no-store',signal:abort.signal,
-   headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(tag?{id,tag}:{id})})
+   headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(path==='launch'?{id,device:'pc'}:{id})})
+  if(!response.ok&&path==='launch')throw Error((await response.json().catch(()=>({}))).why||'Launch unavailable. Update the Windows sender.')
   if(!response.ok)throw Error(response.status===403?'Reload to reconnect':'Window unavailable')
-  if(path!=='preview')return await response.json()
-  if(response.status===204)return null
-  return {blob:await response.blob(),tag:response.headers.get('ETag')||''}
+  return await response.json()
  }finally{clearTimeout(timer);owner.signal.removeEventListener('abort',cancel)}
 }
 function browseApps(){
@@ -307,8 +382,9 @@ function browseApps(){
  if(touch||fingers.size){hint('Lift your fingers first');return}
  seen.forEach(dropMouse);seen=[];two=null;busy=false
  const owner=session=new AbortController()
- room.inert=true;tree.hidden=false;$('desktop').focus()
- let page=0,items=[],choosing=false
+ room.inert=true;tree.hidden=false;tree.scrollTop=0;$('dock').classList.add('open')
+ $('apps').setAttribute('aria-expanded','true');$('moreApps').focus({preventScroll:true})
+ let more=false,items=[],choosing=false
  const note=t=>$('appNote').textContent=t
  note('Finding windows…')
  async function choose(id){
@@ -317,121 +393,114 @@ function browseApps(){
   try{
    const {slot}=await appRequest('focus',id,owner)
    if(session!==owner)return
-   recent.set(id,performance.now()+20000)
    dismissApps();sz=1;sx=sy=0;openOne(slot);hint('Switched to PC '+(slot+1))
   }catch{if(session===owner)note('Windows could not switch. Try again.')}
   finally{choosing=false}
  }
- function render(){
-  const pages=Math.max(1,Math.ceil(items.length/6))
-  page=Math.min(page,pages-1)
-  $('prevApps').disabled=!page;$('nextApps').disabled=page===pages-1
-  $('appCount').textContent=items.length?'Apps · '+(page+1)+' / '+pages:'Apps'
-  const slice=items.slice(page*6,page*6+6)
-  const key=JSON.stringify(slice.map(item=>[item.id,item.minimized]))
-  if(cards.dataset.key!==key||cards.childElementCount!==slice.length){
-   cards.dataset.key=key;cards.replaceChildren()
-   for(const item of slice)cards.append(makeCard(item))
-  }
-  slice.forEach((item,i)=>cards.children[i].querySelector('span').textContent='PC '+(item.slot+1)+' · '+item.title)
- }
- function makeCard(item){
-  const tile=document.createElement('div'),button=document.createElement('button'),pic=document.createElement('canvas')
-  const label=document.createElement('span'),pin=document.createElement('button')
-  button.className='pick';pin.className='pin'
-  pin.textContent='Pin';pin.disabled=item.minimized
-  function updatePin(){
-   const on=pinned.has(item.id)
-   pin.textContent=on?'Pinned':'Pin';pin.setAttribute('aria-pressed',on)
-   tile.due=0;tile.pinned=on
-  }
-  pin.onclick=()=>{if(pinned.has(item.id))pinned.delete(item.id);else pinned.add(item.id);updatePin()}
-  updatePin()
-  pic.width=400;pic.height=240
-  const ctx=pic.getContext('2d')
-  const status=t=>{ctx.clearRect(0,0,400,240);ctx.fillStyle='#acbed9';ctx.font='22px system-ui';ctx.fillText(t,18,132)}
-  status(item.minimized?'Tap to restore':'Connecting…')
-  button.onclick=()=>choose(item.id);button.append(pic,label);tile.append(button,pin)
-  if(item.minimized)return tile
-
-  // Detect sustained movement across the picture. A blinking caret alone should stay cheap.
-  const sample=document.createElement('canvas')
-  sample.width=24;sample.height=14
-  const small=sample.getContext('2d',{willReadFrequently:true})
-  let last=null,tag='',streak=0,movingUntil=0
-  tile.refresh=async()=>{
-   const start=performance.now()
-   let interval=1500
-   try{
-    const result=await appRequest('preview',item.id,owner,tag)
-    let moving=false
-    if(result){
-     const bitmap=await createImageBitmap(result.blob)
-     const k=Math.min(400/bitmap.width,240/bitmap.height)
-     ctx.clearRect(0,0,400,240);ctx.drawImage(bitmap,(400-k*bitmap.width)/2,(240-k*bitmap.height)/2,k*bitmap.width,k*bitmap.height)
-     small.drawImage(bitmap,0,0,24,14);bitmap.close()
-     const pixels=small.getImageData(0,0,24,14).data
-     let changed=0
-     if(last)for(let i=0;i<pixels.length;i+=4){
-      if(Math.abs(pixels[i]-last[i])+Math.abs(pixels[i+1]-last[i+1])+Math.abs(pixels[i+2]-last[i+2])>54)changed++
-     }
-     moving=changed>=20;last=pixels;tag=result.tag
+ async function launch(key,title){
+  if(choosing||sending)return
+  choosing=true;note('Opening '+title+' on Windows…')
+  try{
+   await appRequest('launch',key,owner)
+   const deadline=performance.now()+30000
+   while(session===owner&&performance.now()<deadline){
+    await new Promise(done=>setTimeout(done,500))
+    if(session!==owner)return
+    const list=await appRequest('apps',null,owner)
+    const found=list.find(w=>w.group===key||(key==='browser'&&w.browser))
+    if(session!==owner)return
+    if(found){
+     choosing=false
+     return choose(found.id)
     }
-    streak=moving?streak+1:0
-    if(streak>=2)movingUntil=start+2000
-    interval=tile.pinned?1000/36:start<movingUntil?84:start<(recent.get(item.id)||0)?125:moving?160:1000
-   }catch{tag='';status('Preview unavailable')}
-   tile.due=tile.pinned&&interval<1000?tile.deadline:start+interval
-  }
-  return tile
+   }
+   if(session===owner)note('No matching window yet. Check the PC or All windows.')
+  }catch(err){
+   if(session===owner)note(err.message||'Could not start '+title)
+  }finally{choosing=false}
  }
- $('prevApps').onclick=()=>{page--;render()}
- $('nextApps').onclick=()=>{page++;render()}
+ const glyphs={
+  youtube:'M3 5h18v14H3z M10 9l5 3-5 3z',
+  discord:'M4 5h16v12H9l-5 4z M9 10v2 M15 10v2',
+  ableton:'M3 5v14 M6 5v14 M9 5v14 M13 6h8 M13 10h8 M13 14h8 M13 18h8',
+  browser:'M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20 M2 12h20 M12 2q-9 10 0 20q9-10 0-20',
+  explorer:'M2 6h7l2 2h11v12H2z M2 11h20'
+ }
+ function render(){
+  const defaults=[['youtube','YouTube','▶','#ff8585'],['discord','Discord','D','#a5adff'],
+   ['ableton','Ableton','|||','#e2e6eb'],['browser','Browser','◎','#87cfff'],['explorer','File Explorer','▰','#ffd179']]
+  const row=(title,icon,color,item,key)=>{
+   const line=document.createElement('div'),button=document.createElement('button')
+   const badge=document.createElement('b'),name=document.createElement('span'),detail=document.createElement('small')
+   button.className='pick';if(!item)button.classList.add('launch')
+   if(key){
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
+    path.setAttribute('d',glyphs[key]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor')
+    path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linejoin','round')
+    svg.append(path);badge.append(svg)
+   }else badge.textContent=icon
+   badge.style.background=color;name.textContent=title
+   detail.textContent=item?(item.minimized?'Restore':'PC '+(item.slot+1)):'Open'
+   button.append(badge,name,detail);line.append(button);cards.append(line)
+   if(!item){button.onclick=()=>launch(key,title);return}
+   button.title=item.title;button.onclick=()=>choose(item.id)
+   const star=document.createElement('button')
+   star.className='pin'
+   const update=()=>{
+    const on=pinned.has(item.id)
+    star.setAttribute('aria-pressed',on);star.textContent=on?'★':'☆'
+    star.setAttribute('aria-label',(on?'Unpin ':'Pin ')+title)
+   }
+   star.onclick=()=>{
+    if(pinned.has(item.id))pinned.delete(item.id);else pinned.add(item.id)
+    update();if(!more)render()
+   }
+   update();line.append(star)
+  }
+  cards.replaceChildren()
+  cards.classList.toggle('list',more)
+  $('moreApps').textContent=more?'Back':'All windows'
+  $('dockTitle').textContent=more?'All windows':'Shortcuts'
+  const used=new Set()
+  if(!more)for(const [key,label,icon,color] of defaults){
+   const matches=items.filter(w=>w.group===key||(key==='browser'&&w.browser))
+   const item=matches.find(w=>pinned.has(w.id)&&!used.has(w.id))||matches.find(w=>!used.has(w.id))||matches[0]
+   if(item)used.add(item.id)
+   row(label,icon,color,item,key)
+  }
+  for(const w of items)if(more||(!used.has(w.id)&&pinned.has(w.id)))row(w.title,'◆','#66e3cb',w)
+ }
+ $('moreApps').onclick=()=>{more=!more;$('pcGroup').open=true;render();tree.scrollTop=0}
  async function refresh(){
   if(session!==owner)return
   if(!document.hidden&&!choosing){
    try{
     const list=await appRequest('apps',null,owner)
     if(session!==owner)return
-    const alive=new Set(list.map(i=>i.id))
-    for(const id of pinned)if(!alive.has(id))pinned.delete(id)
-    for(const [id,until] of recent)if(!alive.has(id)||until<performance.now())recent.delete(id)
-    windowsNow=items=list;render()
-    if(!choosing)note(items.length?'':'No open windows on shared screens')
+    windowsNow=list
+    const ids=new Set(list.map(w=>w.id))
+    for(const id of pinned)if(!ids.has(id))pinned.delete(id)
+    if(JSON.stringify(items)!==JSON.stringify(list)||!cards.childElementCount){items=list;render()}
+    if(!choosing&&['Finding windows…','Reconnecting to PC…'].includes($('appNote').textContent))note('')
    }catch{if(session===owner){cards.replaceChildren();note('Reconnecting to PC…')}}
   }
-  if(session===owner)setTimeout(refresh,1500)
+  if(session===owner)setTimeout(refresh,1800)
  }
- // Visible pins get first choice of the two capture slots. Skip missed frames.
- let inFlight=0
- function tick(now){
-  if(session!==owner)return
-  if(!document.hidden&&!choosing&&inFlight<2){
-   const view=tree.getBoundingClientRect()
-   const queue=[...cards.children].filter(t=>{
-    if(!t.refresh||t.pending||t.due>now+1)return false
-    const r=t.querySelector('canvas').getBoundingClientRect()
-    return r.right>Math.max(0,view.left)&&r.left<Math.min(innerWidth,view.right)&&
-           r.bottom>Math.max(0,view.top)&&r.top<Math.min(innerHeight,view.bottom)
-   }).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||a.due-b.due)
-   for(const tile of queue){
-    if(inFlight>=2)break
-    tile.deadline=Math.max(tile.due,now-16)+1000/36
-    tile.pending=true;inFlight++
-    tile.refresh().finally(()=>{tile.pending=false;inFlight--})
-   }
-  }
-  requestAnimationFrame(tick)
- }
- requestAnimationFrame(tick)
  refresh()
 }
-$('monitors').onclick=()=>{dismissApps();closeOne();seeAll();S.forEach(s=>s.wake?.())}
-$('apps').onclick=browseApps
-$('desktop').onclick=()=>{dismissApps();if(!locked){bare=false;layout()}}
+for(const button of tree.querySelectorAll('.device'))button.onclick=()=>{
+ if(!session)return
+ dismissApps()
+ if(locked)lock(false)
+ openOne(Number(button.dataset.slot))
+}
+$('apps').onclick=()=>session?dismissApps():browseApps()
+$('dock').onclick=e=>{if(e.target===$('dock'))dismissApps()}
+$('dock').hidden=!window.spliceApps
 function layout(){
- $('apps').hidden=!(window.spliceApps&&solo&&cur<3)
- if(!solo)dismissApps()
+ $('dock').hidden=!canBrowse()
+ if(!canBrowse())dismissApps()
  if(!solo){bare=false;sz=1;sx=sy=0}
  sharp()
  stage.classList.toggle('bare',bare)
@@ -455,14 +524,17 @@ const side=matchMedia('(orientation:landscape)')
 let before=null,upright=false
 const facingUp=()=>upright||S[cur].tall||side.matches?0:1
 function openOne(i){
+ if(!S[i])return
+ if(S[i].paused)S[i].enable(true)
  if(!solo)before={full,turn,native:!document.fullscreenElement}
  fit=fit||zoom<.7;select(i);solo=bare=full=true;turn=facingUp();sharp();layout()
  if(before.native)document.documentElement.requestFullscreen?.().catch(()=>{})
- hint(canBrowse()?'Tap for apps. Lock to click. Pinch in to go back.':'Tap for buttons. Pinch in to go back.')
+ hint(canBrowse()?'Tap the arrow for shortcuts. Lock to click.':'Tap for buttons. Pinch in to go back.')
 }
 let tipping=0
 function closeOne(){
  if(!solo)return
+ dismissApps()
  if(locked)lock(false)
  seen.forEach(dropMouse);$('spot').hidden=true
  solo=false;full=before.full;turn=side.matches?0:before.turn;$('tip').hidden=true
@@ -514,7 +586,7 @@ function pointing(){ // the open hand moves the PC's pointer
 let locked=false,firm=false,resume=false,touch=null,sending=false
 const line=[],fingers=new Map()
 let again={t:-1e9},told=-1e9
-function lock(v,button){clearTimeout(appTap); // the button also shuts out every hand gesture. The middle finger only swaps hands for touch.
+function lock(v,button){ // the button also shuts out every hand gesture. The middle finger only swaps hands for touch.
  if(v&&!window.spliceControl){hint('View only. On the PC, close Splice XR, start it again and type control.');return}
  if(v&&!S[cur].live){hint('No picture from this screen');return}
  if(!v&&touch?.kind==='drag')tell('up',touch.at)
@@ -609,9 +681,7 @@ room.onpointermove=e=>{if(pts.has(e.pointerId))pts.set(e.pointerId,{x:e.clientX,
 const lift=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null}
 room.onpointerup=e=>{clearTimeout(hold);lift(e);if(!drag)return
  if(solo){if(drag.far<10){
-   clearTimeout(appTap)
-   if(canBrowse()&&e.timeStamp-tapped>=320)appTap=setTimeout(browseApps,325)
-   else{bare=!bare;layout()}
+   bare=!bare;layout()
    if(e.timeStamp-tapped<320){tapped=0;const p=grab({x:e.clientX,y:e.clientY,d:1});apply(p,{...p,d:sz>1?.01:2.5})}else tapped=e.timeStamp}}
  else if(drag.far<10){const i=at(e);if(i>=0)openOne(i)}
  drag=null}
@@ -625,7 +695,7 @@ $('open').onclick=()=>solo?closeOne():openOne(cur)
 $('full').onclick=()=>setFull(!full,true)
 $('turn').onclick=()=>{turn=turn===1?-1:turn===-1?0:1;if(solo)upright=!turn;full=true;layout()} // one way, the other way, upright
 $('typeb').onclick=()=>{turn=0;bare=false;layout();$('text').focus()}
-addEventListener('keydown',e=>{if(e.key==='Escape'&&full){if(session){dismissApps();return}solo?closeOne():setFull(false)}})
+addEventListener('keydown',e=>{if(e.key==='Escape'&&(full||session)){if(session){dismissApps();return}solo?closeOne():setFull(false)}})
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)return;if(leaving){leaving=false;return}if(solo)closeOne();else if(full)setFull(false)})
 // When the phone itself is turned, the page is already the right way up, so drop our own turn.
 // Ask which way up the page is (side), not its size: iPhones report the new size late.
@@ -645,6 +715,7 @@ $('text').onkeydown=e=>{const s=S[cur];if(e.key==='Enter'&&!e.isComposing&&s.tex
 
 const mono='ui-monospace,Menlo,Consolas,monospace',sans='Geist,system-ui,sans-serif'
 function draw(s){
+ if(s.paused)return
  if(s.live)return // frame() has drawn it
  const g=s.g,W=g.canvas.width/s.q,H=g.canvas.height/s.q,i=S.indexOf(s),on=i===cur,t=Date.now()/1000,blink=on&&t%1<.5?'▏':''
  const T=(x,y,m,z=26,c='#dfe7f7',f=sans)=>{g.font=z+'px '+f;g.fillStyle=c;g.fillText(m,x,y)}

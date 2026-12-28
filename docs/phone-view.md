@@ -32,6 +32,10 @@ phone hands or touch -> POST /mouse -> mouse.py -> Windows
 
 Restart by running it again: it replaces the running copy. While it runs, it restarts itself when its own `.py` files change and still parse. This is off when run as administrator, since anything able to write to the folder would gain those rights.
 
+## Screen streams
+
+Below the phone room, switch each monitor, Linux, iPhone or the optional Discord feed on or off. Disabled screens are hidden and this viewer stops fetching their frames. The camera, other viewers and PC capture remain independent. Linux and iPhone are simulated here. Switching off the selected panel moves selection to another enabled panel. You can disable every panel. Opening a shortcut explicitly re-enables its destination. The browser remembers these preferences on this device when local storage is available.
+
 ## Who may do what
 
 - Every server listens on 127.0.0.1. Tailscale Serve adds HTTPS and the `Tailscale-User-Login` header, which must be the PC owner's. Funnel requests are refused.
@@ -74,19 +78,31 @@ Hand control starts off. A raised middle finger turns it on and off. On an opene
 
 Start the Windows phone sender with **control**. This permission (including remembered **always**) lets your signed-in phone see app titles and covered windows on the shared monitors. Use **share** for view only. The local friends viewer has no access to the picker, although it will see the resulting desktop when you switch.
 
-Open a live PC monitor, then tap once on the unlocked full view or press **Apps** beside the lock. A double tap still zooms. While locked, tap **Apps** to browse and tap the picture to click the PC. Use the arrows for more windows. **Desktop** dismisses the grid without switching. Select a card to restore and focus its window and follow it to its monitor. The lock state stays the same. Use touch for the cards. Hand mouse events pause during selection.
+Tap the bottom-centre chevron in the room or on a full PC monitor. The floating shortcuts list keeps the desktop live and requests no app previews. Tap the chevron again, tap outside or press Escape to close it. Ordinary taps in an unlocked desktop still toggle controls. Mouse lock still lets taps work the PC.
 
-The owner phone page uses POST /apps, /preview and /focus with the same origin, account and control token as /mouse. Window IDs expire when a refresh drops the window or the sender restarts. These routes are separate from the relay. No additional port or service is needed.
+Expand **Windows PC** to see the icon grid for all three monitors. The **Linux** and **iPhone** groups open those simulated screens locally. They have no remote launcher. The PC group shows the monitor number for an open window, **Restore** for a minimized one and **Open** for a closed preset. Tap an icon once. Splice checks for a matching window for up to 30 seconds and follows it to its monitor. If an app opens slowly, check All windows before retrying.
 
-Press **Pin** on a card to keep it responsive while visible. Pins persist for this page session until the window disappears. **All screens** returns to the multi-monitor room, stops all app preview requests (including pinned windows) and resumes the complete desktops. No app selection is required.
+| Preset | When closed |
+| --- | --- |
+| YouTube | Opens youtube.com in the default browser. An inactive tab may result in a second tab. |
+| Discord | Uses the standard per-user Discord updater or installed Discord URI handler. |
+| Ableton | Starts the most recently modified Live executable in a standard Ableton installation under ProgramData or Program Files. |
+| Browser | Opens google.com with the Windows default browser. |
+| File Explorer | Opens the Windows user's home folder. |
 
-Only six visible previews refresh, with at most two concurrent captures. The scheduler targets 36 polls/s for each visible pin to leave headroom for 30 fps, 12 for sustained motion, 8 for the last 20 seconds after a selection, and 1 for idle apps. It samples changes across the picture, so animation can count as video and a tiny video may go undetected. Pins get first priority even on still pictures. Offscreen cards stop polling until they return to view. Two concurrent captures are shared across cards, so multiple pins or a slow network can reduce the achieved rate. Unchanged JPEGs return an empty 204 response. Windows still performs capture and compression for these checks. Desktop polling pauses in the grid.
+Use **All windows** for other programs or multiple windows. A star pins an existing window and prioritizes its visible desktop. Custom stars last while the window remains available in this session. Only the five named presets can start closed apps.
+
+POST /launch requires the same owner, origin and control token as /mouse, plus the PC device ID and a preset ID. No remote paths, commands, arguments or URLs are accepted. The sender suppresses duplicate starts for eight seconds. Use a non-administrator sender for launching. Elevated senders still support switching to existing windows. Windows may refuse focus or open a window on an unshared monitor.
 
 A pin follows its window in two independent views. In full desktop view the visible area is the selected monitor after zoom, pan and rotation. In the spatial phone room the window's projected area must intersect the room viewport, even when another monitor has focus. Either case requests up to 36 polls/s for the containing desktop with a 30 fps capture target, without starting another app stream. The sender temporarily lifts its background and idle capture limits for that monitor. This hint never changes input focus.
 
 The phone samples visibility every 100 ms and refreshes window positions roughly every 1.5 seconds. The sender hint expires after 500 ms. The projection uses a bounding rectangle on the primary containing monitor and cannot detect another window covering the video. A minimized window loses priority. This is a best-effort target, limited by source cadence, Windows, network and decoding. The native XR test panel does not use these phone view controls.
 
 Without a visible pin, the selected desktop targets 30 polls/s while changing and 4 when still. Input wakes it immediately. Other desktops target 5 while changing or recently selected and 1 while idle. These are polling ceilings. Actual frame rate depends on PC capture, the link and browser decoding. No extra frames queue up behind a slow response.
+
+**Checks.** From senders run `python tools/check_apps.py` with Playwright Chromium. On Windows and iPhone, verify real window recognition, switching across monitors, minimizing and restoring, and locked mouse taps after a switch.
+
+**Older preview-grid clients only**
 
 Windows can refuse foreground changes, particularly across privilege levels. Minimized windows have a restore card. Small, protected or GPU-rendered windows may return no preview or black pixels. Background processes, hidden desktops and tool windows are excluded. Verify on Windows with two windows from the same app, a minimized window, and windows on different displays. Close a window during preview and verify its card disappears.
 

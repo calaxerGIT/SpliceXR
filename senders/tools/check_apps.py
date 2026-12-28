@@ -8,6 +8,7 @@ import io
 preview = io.BytesIO()
 Image.new("RGB", (500, 270), "blue").save(preview, "JPEG")
 events = []
+started = []
 errors = []
 counts = [0] * 7
 desktops = [0] * 3
@@ -56,17 +57,25 @@ def intercept(route):
             content_type="image/jpeg",
             body=preview.getvalue(),
         )
+    if key == "launch":
+        started.append(route.request.post_data_json)
+        return route.fulfill(json={}, status=202)
     if key == "apps":
         return route.fulfill(
             json=[
                 dict(
-                    title=f"Editor <b>{i}",
                     id=str(i),
+                    title="Editor <b>1",
                     slot=2,
+                    group=group,
+                    browser=group in ("youtube", "browser"),
+                    minimized=i == 1,
                     bounds=[0.2, 0.2, 0.8, 0.8],
-                    minimized=i == 6 or (minimized and i == 0),
                 )
-                for i in range(7)
+                for i, group in enumerate(
+                    ("youtube", "discord", "ableton", "browser", "explorer", None)
+                )
+                if i != 2 or started
             ]
         )
     if key in ("focus", "mouse"):
@@ -86,86 +95,96 @@ with sync_playwright() as p:
     )
     page.goto("http://localhost/")
     page.wait_for_timeout(600)
-    page.locator("#go button").nth(1).tap()
-    page.wait_for_timeout(600)
-    page.touchscreen.tap(425, 185)
-    page.wait_for_selector("#cards .pick")
-    assert page.locator("#cards .pick").count() == 6
+    switches = page.locator("#streams input")
+    assert switches.count() == 5
+    switches.nth(1).uncheck()
+    page.wait_for_timeout(250)
+    before = desktops.copy()
+    page.wait_for_timeout(1300)
+    assert desktops[1] == before[1] and desktops[0] > before[0], (before, desktops)
+    page.reload()
     page.wait_for_timeout(500)
+    assert not switches.nth(1).is_checked() and desktops[1] == before[1]
+    for switch in switches.all():
+        switch.uncheck()
+    assert page.locator("#world .panel:visible").count() == 0
+    assert page.locator("#open").is_disabled()
+    for switch in switches.all():
+        switch.check()
+    page.wait_for_timeout(700)
     assert (
-        page.locator("#cards canvas").nth(1).evaluate(
-            "c=>c.getContext('2d').getImageData(200,120,1,1).data[2]"
-        )
-        > 200
+        desktops[1] > before[1] and page.locator("#world .panel:visible").count() == 5
     )
-    page.locator("#cards .pin").first.tap()
-    initial = counts[0]
-    page.wait_for_timeout(3700)
-    print("Pinned requests/s", (counts[0] - initial) / 3.7)
-    assert counts[0] - initial >= 95, counts
-    print("Polls per card", counts)
-    assert counts[0] > counts[1] * 2 and counts[2] > counts[1] * 2, counts
-    assert min(counts[3:6]) >= 3 and counts[6] == 0, counts
-    page.locator("#cards canvas").first.evaluate(
-        "c=>c.style.transform='translateX(-200vw)'"
+    print(
+        "Paused screen polls stopped independently, reload and all-off recovery passed"
     )
-    page.wait_for_timeout(200)
-    stopped = counts[0]
-    page.wait_for_timeout(450)
-    assert counts[0] == stopped
-    page.locator("#cards canvas").first.evaluate("c=>c.style.transform=''")
-    page.wait_for_timeout(350)
-    assert counts[0] > stopped
-    page.tap("#nextApps")
-    page.tap("#cards .pick")
+    page.tap("#apps")
+    page.wait_for_selector("#cards .pick")
+    assert page.locator("#cards span").all_text_contents() == [
+        "YouTube",
+        "Discord",
+        "Ableton",
+        "Browser",
+        "File Explorer",
+    ]
+    assert page.locator("#cards canvas").count() == 0
+    page.tap("#moreApps")
+    page.locator(".pin").last.tap()
+    page.tap("#moreApps")
+    assert page.locator("#cards span").last.text_content() == "Editor <b>1"
+    page.locator(".pin").first.tap()
+    page.tap("#apps")
+    page.wait_for_timeout(650)
+    assert boosted and set(boosted) == {2}
+    page.tap("#apps")
+    page.locator(".pick").nth(1).tap()
     page.wait_for_selector("#appTree", state="hidden")
     assert page.locator("#now").text_content() == "PC 3"
-    page.wait_for_timeout(650)
-    assert len(boosted) > 8 and set(boosted) == {2}, boosted
-    print("Full view priority", len(boosted))
+    page.wait_for_timeout(500)
+    page.touchscreen.tap(400, 190)
+    page.wait_for_timeout(500)
+    assert page.locator("#appTree").is_hidden()
+    page.touchscreen.tap(400, 190)
+    page.wait_for_timeout(450)
     page.tap("#lock")
     page.tap("#apps")
     page.wait_for_selector("#cards .pick")
-    page.tap("#desktop")
-    assert events == [("focus", {"id": "6"})], events
+    baseline = desktops[2]
+    page.wait_for_timeout(500)
+    assert desktops[2] > baseline
+    page.tap("#apps")
+    assert events == [("focus", {"id": "1"})], events
     page.touchscreen.tap(400, 200)
     page.wait_for_timeout(400)
-    assert not errors, errors
     assert events[-1][0] == "mouse" and events[-1][1]["slot"] == 2
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_timeout(500)
     page.tap("#apps")
     page.wait_for_selector("#cards .pick")
-    page.tap("#monitors")
-    page.wait_for_timeout(1500)
-    boosted.clear()
-    page.wait_for_timeout(700)
-    print("Room priority", len(boosted))
-    assert len(boosted) > 8 and set(boosted) == {2}, boosted
-    monitor = page.locator("#world .panel").nth(2)
-    monitor.evaluate("e=>e.style.left='10000px'")
-    page.wait_for_timeout(300)
-    boosted.clear()
-    page.wait_for_timeout(600)
-    assert not boosted, boosted
-    monitor.evaluate("e=>e.style.left=''")
-    page.wait_for_timeout(550)
-    assert len(boosted) > 6, boosted
-    minimized = True
-    page.wait_for_timeout(2300)
-    boosted.clear()
-    before = counts.copy()
-    baseline = desktops.copy()
-    page.wait_for_timeout(1600)
-    idle = [n - k for n, k in zip(desktops, baseline)]
-    assert counts == before and all(n > 0 for n in idle), (before, counts, idle)
-    assert not boosted, boosted
-    playing = True
-    baseline = desktops.copy()
-    page.wait_for_timeout(1600)
-    active = [n - k for n, k in zip(desktops, baseline)]
-    print("Desktop polls over 1.6s idle vs changing", idle, active)
-    assert max(active) > max(idle) * 2 and counts == before
-    assert len(events) == 2 and not errors, (events, errors)
+    page.locator(".pick").last.tap()
+    page.wait_for_selector("#appTree", state="hidden")
+    assert events[-1] == ("focus", {"id": "5"})
+    page.tap("#apps")
+    page.tap("#pcGroup summary")
+    assert page.locator("#cards").is_hidden()
+    page.locator("details summary").nth(1).tap()
+    page.tap('[data-slot="3"]')
+    assert page.locator("#now").text_content() == "Linux"
+    assert not started
+    page.tap("#apps")
+    page.locator("details summary").nth(2).tap()
+    page.tap('[data-slot="4"]')
+    assert page.locator("#now").text_content() == "iPhone"
+    assert not started
+    page.tap("#apps")
+    page.tap("#pcGroup summary")
+    page.tap("#cards .launch")
+    page.wait_for_selector("#appTree", state="hidden")
+    assert started == [{"id": "ableton", "device": "pc"}], started
+    assert events[-1] == ("focus", {"id": "2"})
+    assert page.locator("#now").text_content() == "PC 3"
+    assert not any(counts) and not errors, (counts, errors)
+    print(
+        "Shortcuts, live desktop, pins, locked mouse, rotation and zero preview requests passed"
+    )
     b.close()
-    print("Window picker passed in landscape and portrait")

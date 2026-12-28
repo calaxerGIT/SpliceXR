@@ -29,6 +29,7 @@ sys.path.insert(0, str(HERE))
 
 from server import Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
+from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
 from splicesend.priority import Priority  # noqa: E402
@@ -250,7 +251,7 @@ class Phone(Handler):
         if not self.allowed():
             why = "not your Tailscale account"
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
-                (self.server.apps and self.path in ("/apps", "/preview", "/focus"))):
+                (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch"))):
             why = "mouse control was not chosen on this PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -266,6 +267,16 @@ class Phone(Handler):
             if not 0 < size <= 512:
                 raise ValueError
             e = json.loads(self.rfile.read(size))
+            if self.path == "/launch":
+                if type(e) is not dict or set(e) != {"device", "id"} or e["device"] != "pc":
+                    raise ValueError
+                if self.server.mouse.admin or is_admin():
+                    return self.reply(b'{"why":"Run the PC sender without administrator rights to launch apps."}', 403)
+                try:
+                    self.server.launcher.request(e["id"], self.server.apps)
+                except (OSError, KeyError):
+                    return self.reply(b'{"why":"Could not open this app. Check its installation on the PC."}', 409)
+                return self.reply(b"{}", 202)
             if self.path == "/apps":
                 return self.reply(json.dumps(self.server.apps.listing()).encode())
             if self.path in ("/preview", "/focus"):
@@ -349,6 +360,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT):
 
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
+    srv.launcher = Launcher()
     srv.apps = None
     srv.desk, srv.login, srv.share = desk, login, False
     srv.side, srv.mirror = side, mirror
@@ -426,7 +438,7 @@ def share(argv=None):
         print(f"  pc{i}  {m.label}, {m.width} x {m.height}")
     windows = sys.platform.startswith("win") and not args.local
     if windows:
-        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps.")
+        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps and launch the five preset shortcuts.")
     if windows and not args.no_discord:
         print(f"  {PROGRAM[1]}, on a screen of its own, whenever its window is open. It is made tall and narrow once.")
     if not args.run:
