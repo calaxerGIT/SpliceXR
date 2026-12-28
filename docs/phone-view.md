@@ -126,3 +126,11 @@ Tap a shortcut, or any window under **All**, to give that program a screen of it
 The shortcuts are one row that slides sideways. With hand control on, pinch a shortcut to use it, hold a pinch and move to slide the row, and pinch outside to close it. The typing bar appears only after tapping **Type**, on the simulated screens.
 
 **Checked:** unit tests, a simulated run in Chrome with simulated hands, and choosing and clicking a covered window under Wine. **Not checked:** window pictures from real programs, and any of this on an iPhone.
+
+## Screen sizes
+
+Drag any corner of a screen in the room to make it bigger or smaller, from 0.4 to 3 times its usual size. It works with a finger or a pinch, and the opposite corner stays where it is. The corner a pinch would take lights up. Places and sizes are remembered on that phone, and **Put screens back** resets them. This changes only the view in the room, never the window or the resolution on the PC. Checked in Chrome with simulated touches and hands, not on an iPhone.
+
+## Hidden thumb
+
+When the hand turns so that the index finger hides the thumb, the tracker tends to put the two fingertips together, which used to click. A pinch is now ignored if the hand turned a lot in the last 0.45 s, or turned a little in the last 1.5 s while the index finger stayed straight, until the fingers open again. With a simple simulated hand whose hidden thumb snaps to the finger, false clicks fell from 100% of twists to 10% or less, and all simulated real pinches still clicked. It has not been measured with a real hand.
