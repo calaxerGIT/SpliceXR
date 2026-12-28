@@ -27,7 +27,9 @@ class PhoneLink(unittest.TestCase):
             self.assertEqual(self.ask(path)[0], 403)
             self.assertEqual(self.ask(path, Tailscale_User_Login="other@example.com")[0], 403)
             self.assertEqual(self.ask(path, Tailscale_User_Login="me@example.com", Tailscale_Funnel_Request="?1")[0], 403)
-            self.assertEqual(self.ask(path, Tailscale_User_Login="Me@example.com")[0], 200)
+            # The hand files are downloaded separately, so a fresh copy does not have them.
+            absent = path.startswith("/hands/") and not (phone.ROOM / path[1:]).exists()
+            self.assertEqual(self.ask(path, Tailscale_User_Login="Me@example.com")[0], 404 if absent else 200)
 
     def test_view_only(self):
         for path in ("/input", "/share/0"):
