@@ -1,0 +1,24 @@
+plugins {
+    id("com.android.application") version "9.2.0"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.3.10"
+}
+android {
+    namespace = "dev.five"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
+    defaultConfig {
+        applicationId = "dev.five"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 5
+        versionName = "0.5"
+    }
+    buildFeatures { compose = true }
+}
+dependencies {
+    implementation("androidx.xr.compose:compose:1.0.0-rc02")
+    implementation("androidx.xr.scenecore:scenecore:1.0.1")
+    implementation("androidx.xr.runtime:runtime:1.0.0")
+    implementation("androidx.activity:activity-compose:1.12.4")
+    implementation("androidx.compose.foundation:foundation:1.10.5")
+}

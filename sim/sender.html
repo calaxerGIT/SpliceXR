@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Splice XR • Share a display</title>
+<style>body{background:#101925;color:white;font:18px system-ui;max-width:640px;margin:10vh auto}button,select{font:inherit;padding:10px;border-radius:8px;background:#66e3cb}</style>
+<h1>Share a display</h1>
+<p>View only. Anyone with access to this local relay can see the selected surface. Choose a non-sensitive window first. Use one tab per source.</p>
+<select id="source"><option>PC 1</option><option>PC 2</option><option>PC 3</option><option>Linux</option><option>iPhone mirror window</option></select>
+<button id="capture">Start sharing</button><button id="stopBtn" disabled>Stop</button>
+<p id="statusLine">Idle</p>
+<video muted playsinline style="width:100%"></video>
+<script>
+const video=document.querySelector('video'),canvas=document.createElement('canvas')
+let stream
+function finish(message){
+ if(stream)stream.getTracks().forEach(t=>t.stop())
+ stream=null; video.srcObject=null; capture.disabled=source.disabled=false
+ stopBtn.disabled=true;statusLine.textContent=message
+}
+stopBtn.onclick=()=>finish('Stopped')
+capture.onclick=async()=>{
+ source.disabled=capture.disabled=true
+ try{
+  const media=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false})
+  stream=media;video.srcObject=media
+  media.getVideoTracks()[0].onended=()=>{if(stream===media)finish('Stopped')}
+  await video.play()
+  stopBtn.disabled=false
+  const url='/share/'+source.selectedIndex
+  while(stream===media){
+   const scale=Math.min(1,1280/Math.max(video.videoWidth,video.videoHeight))
+   canvas.width=video.videoWidth*scale;canvas.height=video.videoHeight*scale
+   canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height)
+   const body=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.8))
+   if(stream!==media)return
+   const r=await fetch(url,{method:'POST',body,signal:AbortSignal.timeout(2000)})
+   if(!r.ok)throw Error('Relay rejected frame')
+   statusLine.textContent='Sharing '+source.selectedOptions[0].text
+   await new Promise(resolve=>setTimeout(resolve,90))
+  }
+ }catch(e){finish(e.message)}
+}
+</script></html>

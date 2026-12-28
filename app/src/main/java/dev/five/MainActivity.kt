@@ -1,0 +1,431 @@
+package dev.five
+
+import android.content.Context
+import androidx.xr.runtime.math.Quaternion
+import androidx.compose.ui.platform.LocalDensity
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.graphics.*
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.xr.compose.spatial.Subspace
+import androidx.xr.compose.subspace.SpatialPanel
+import androidx.xr.compose.subspace.layout.*
+import java.io.File
+import android.os.Build
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import kotlin.math.min
+
+private val names = listOf("PC 1", "PC 2", "PC 3", "Linux", "iPhone")
+
+class MainActivity : ComponentActivity() {
+    private lateinit var router: Router
+    private var callback: ConnectivityManager.NetworkCallback? = null
+
+    private fun watchNetwork() {
+        val listener = object : ConnectivityManager.NetworkCallback() {
+            private var active: Network? = null
+            private var portal = false
+            private fun update(status: String?) = runOnUiThread {
+                if (!isDestroyed && callback === this) router.transition(status)
+            }
+            override fun onAvailable(network: Network) {
+                active = network
+                portal = false
+                update(null)
+            }
+            override fun onLost(network: Network) {
+                if (active == network) {
+                    active = null
+                    update("Offline")
+                }
+            }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (active != network) return
+                val blocked = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                if (portal != blocked) {
+                    portal = blocked
+                    update(if (blocked) "Wi-Fi sign-in" else null)
+                }
+            }
+        }
+        callback = listener
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(listener)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val profile = File(filesDir, "relay")
+        val emulator = Build.HARDWARE in listOf("ranchu", "goldfish") ||
+            Build.MODEL.contains("Emulator", ignoreCase = true) || Build.PRODUCT.startsWith("sdk_")
+        val relay = runCatching {
+            Relay(if (profile.exists()) profile.readText() else if (emulator) "EMU" else "USB")
+        }.getOrNull()
+        if (relay == null) {
+            setContentView(android.widget.TextView(this).apply {
+                text = "Pairing expired or invalid. Run headset.py on your computer."
+                textSize = 24f
+                gravity = android.view.Gravity.CENTER
+            })
+            return
+        }
+        router = Router(relay)
+        if (relay.remote) watchNetwork()
+        val prefs = getSharedPreferences("layout", MODE_PRIVATE)
+        if (intent.getBooleanExtra("resetLayout",false)) {
+            prefs.edit().clear().apply()
+            intent.removeExtra("resetLayout")
+        }
+        val saved = Array(5) { Placement.restore(it,prefs.getString("panel$it",null)) }
+        val initial = saved.copyOf()
+        fun persist(id:Int, value:Placement) {
+            saved[id] = value
+            prefs.edit().putString("panel$id",value.encoded()).apply()
+        }
+        setContent {
+            val density = LocalDensity.current.density
+            Subspace {
+                for (id in 0..4) {
+                    val a = initial[id]
+                    SpatialPanel(
+                        SubspaceModifier.offset(a.x.dp,a.y.dp,a.z.dp)
+                            .rotate(Quaternion(a.qx,a.qy,a.qz,a.qw))
+                            .width(a.w.dp).height(a.h.dp)
+                            .movable(movePolicy = MovePolicy.system(scaleWithDistance=false) { e ->
+                                if (e.type == SpatialMoveEventType.End) {
+                                    val t = e.pose.translation
+                                    val q = e.pose.rotation
+                                    persist(id,saved[id].copy(x=t.x/density,y=t.y/density,z=t.z/density,
+                                        qx=q.x,qy=q.y,qz=q.z,qw=q.w))
+                                }
+                            })
+                            .resizable(resizePolicy = ResizePolicy.system { e ->
+                                if (e.type == SpatialResizeEventType.End) {
+                                    persist(id,saved[id].copy(w=e.size.width/density,h=e.size.height/density))
+                                }
+                            })
+                    ) {
+                        AndroidView(
+                            factory = { Feed(it, id, router) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        (::router.isInitialized && router.key(event)) || super.dispatchKeyEvent(event)
+
+    override fun onPause() {
+        if (::router.isInitialized) router.clear()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        callback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
+        callback = null
+        if (::router.isInitialized) router.worker.shutdownNow()
+        super.onDestroy()
+    }
+}
+
+// Identity distinguishes two consecutive selections of the same panel.
+private class Selection(val view: Feed, var token: String = "")
+
+private class Router(val relay: Relay) {
+    @Volatile var priority = 0
+    fun promote(id:Int) {
+        priority = id
+        feeds.forEach { it.invalidate() }
+    }
+    val feeds = mutableSetOf<Feed>()
+    @Volatile var generation = 0L
+    var unavailable: String? = null
+
+    fun transition(status: String?) {
+        generation++
+        unavailable = status
+        clear()
+        feeds.forEach { it.restart() }
+    }
+
+    val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var current: Selection? = null
+
+    fun clear() {
+        val old = current
+        current = null
+        old?.view?.invalidate()
+    }
+
+    fun active(view: Feed) = current?.view === view
+
+    fun click(view: Feed, x: Float, y: Float) {
+        clear()
+        val session = Selection(view)
+        current = session
+        view.invalidate()
+        send(session, "focus")
+        send(session, "click", "$x,$y")
+    }
+
+    fun scroll(view: Feed, amount: Int) {
+        current?.takeIf { it.view === view }?.let { send(it, "scroll", amount.toString()) }
+    }
+
+    fun drop(view: Feed) {
+        if (active(view)) clear()
+        send(Selection(view), "drop")
+    }
+
+    fun key(e: KeyEvent): Boolean {
+        val session = current ?: return false
+        if (e.isCtrlPressed || e.isMetaPressed || e.isAltPressed) return false
+        val erase = e.keyCode == KeyEvent.KEYCODE_DEL
+        if (!erase && e.unicodeChar !in 32..126) return false
+        if (e.action == KeyEvent.ACTION_DOWN) {
+            if (erase) send(session, "backspace")
+            else send(session, "type", e.unicodeChar.toChar().toString())
+        }
+        return true
+    }
+
+    private fun send(session: Selection, kind: String, value: String = "") {
+        if (worker.isShutdown) return
+        val epoch = generation
+        if (unavailable != null) return
+        worker.execute {
+            if (generation != epoch) return@execute
+            if (kind != "drop" && current !== session) return@execute
+            val c = relay.connection("/input")
+            try {
+                c.doOutput = true
+                c.requestMethod = "POST"
+                c.setRequestProperty("Content-Type", "application/json")
+                val body = JSONObject().put("id", session.view.idNumber).put("kind", kind)
+                    .put("token", session.token).put("value", value)
+                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                val response = c.inputStream.bufferedReader().use { it.readText() }
+                if (kind == "focus") session.token = JSONObject(response).getString("token")
+            } catch (_: Exception) {
+                session.view.post { if (current === session) clear() }
+            } finally {
+                c.disconnect()
+            }
+        }
+    }
+}
+
+private class Feed(context: Context, val idNumber: Int, val router: Router) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val area = RectF()
+    private val unit = resources.displayMetrics.density
+    private var loop: java.util.concurrent.ScheduledExecutorService? = null
+    private var frame: Bitmap? = null
+    private var viewOnly = false
+    private var detail = ""
+    private var stats = "Connecting"
+    private var started = SystemClock.elapsedRealtime()
+    private var count = 0
+    private var fps = 0
+    private var lastStamp = -1L
+
+    init {
+        isFocusableInTouchMode = true
+        isFocusable = true
+        isClickable = true
+        setBackgroundColor(Color.rgb(16,25,37))
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        router.feeds.add(this)
+        restart()
+    }
+
+    fun restart() {
+        loop?.shutdownNow()
+        loop = null
+        frame = null
+        count = 0
+        fps = 0
+        lastStamp = -1L
+        started = SystemClock.elapsedRealtime()
+        stats = router.unavailable ?: "Connecting…"
+        invalidate()
+        if (router.unavailable != null) return
+        val pool = Executors.newSingleThreadScheduledExecutor()
+        loop = pool
+        val policy = StreamPolicy()
+        var failures = 0
+        var tag: String? = null
+        fun fetch() {
+            val requested = SystemClock.elapsedRealtime()
+            val c = router.relay.connection("/frame/$idNumber")
+            val plan = policy.plan(router.priority == idNumber,router.relay.remote)
+            c.setRequestProperty("X-Five-Quality",plan.quality)
+            tag?.let { c.setRequestProperty("If-None-Match",it) }
+            var delay = plan.interval
+            var status = 0
+            try {
+                status = c.responseCode
+                if (status == 304 && tag != null) {
+                    post {
+                        if (loop !== pool) return@post
+                        count = 0
+                        started = SystemClock.elapsedRealtime()
+                        stats = "VIEW • Static  ${started-requested} ms"
+                        invalidate()
+                        pool.schedule({ fetch() }, delay, TimeUnit.MILLISECONDS)
+                    }
+                    return
+                }
+                check(status == 200)
+                val stamp = c.getHeaderField("Stamp").toLong()
+                val bytes = c.contentLength
+                val real = c.getHeaderField("Mode") == "VIEW"
+                val image = c.inputStream.use { requireNotNull(BitmapFactory.decodeStream(it)) }
+                tag = if (real) c.getHeaderField("ETag") else null
+                failures = 0
+                policy.record(SystemClock.elapsedRealtime()-requested)
+                post {
+                    if (loop !== pool) return@post
+                    frame = image
+                    viewOnly = real
+                    if (real && router.active(this)) router.clear()
+                    val now = SystemClock.elapsedRealtime()
+                    if (stamp != lastStamp) count++
+                    lastStamp = stamp
+                    if (now - started >= 1000) {
+                        fps = (count * 1000L / (now - started)).toInt()
+                        started = now
+                        count = 0
+                    }
+                    detail = "${router.relay.label}  •  ${image.width}×${image.height}  •  ${bytes.coerceAtLeast(0)/1024} KiB"
+                    stats = (if (real) "VIEW " else "") + "$fps fps   ${now-requested} ms"
+                    invalidate()
+                }
+            } catch (_: Exception) {
+                tag = null
+                policy.record(1000)
+                failures = minOf(failures+1,5)
+                val blocked = status in listOf(301,302,401,403)
+                delay = if (blocked) 15000L else minOf(5000L,250L shl failures)
+                val reason = when {
+                    blocked -> "Check access"
+                    status == 503 -> "Source offline"
+                    status == 0 -> "Unreachable"
+                    else -> "HTTP $status"
+                }
+                post {
+                    if (loop !== pool) return@post
+                    if (router.active(this)) router.clear()
+                    frame = null
+                    count = 0
+                    fps = 0
+                    started = SystemClock.elapsedRealtime()
+                    stats = "$reason • Retry"
+                    invalidate()
+                }
+            } finally {
+                c.disconnect()
+            }
+            post {
+                if (loop === pool) pool.schedule({ fetch() }, delay, TimeUnit.MILLISECONDS)
+            }
+        }
+        pool.execute { fetch() }
+    }
+
+    override fun onDetachedFromWindow() {
+        router.feeds.remove(this)
+        loop?.shutdownNow()
+        loop = null
+        if (router.active(this)) router.clear()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val bar = 57f * unit
+        val w = width.toFloat()
+        val h = height - bar
+        if (frame == null) {
+            paint.color = Color.rgb(153,181,203)
+            paint.textSize = min(17f * unit, w / 27)
+            canvas.drawText("Waiting for the relay", 16*unit, height/2f, paint)
+            val hint = when (router.unavailable) {
+                "Wi-Fi sign-in" -> "Sign in to guest Wi-Fi"
+                "Offline" -> "Connect Wi-Fi or hotspot"
+                else -> if (router.relay.remote) "Check internet and home PC" else "Check home relay or USB"
+            }
+            canvas.drawText(hint, 16*unit, height/2f+26*unit, paint)
+        }
+        frame?.let {
+            val scale = min(w / it.width, h / it.height)
+            val dx = (w - it.width * scale) / 2
+            val dy = (h - it.height * scale) / 2
+            area.set(dx, bar + dy, w - dx, height - dy)
+            canvas.drawBitmap(it, null, area, paint)
+        }
+        paint.color = Color.rgb(153,181,203)
+        paint.textSize = min(13f * unit,w/31)
+        if(frame != null) canvas.drawText(detail,9*unit,46*unit,paint)
+        paint.color = if (router.priority == idNumber) Color.rgb(102,227,203) else Color.WHITE
+        paint.textSize = min(16f * unit, w / 25)
+        canvas.drawText("${names[idNumber]}   $stats", 9*unit, 26*unit, paint)
+        canvas.drawText("Drop", w-50*unit, 26*unit, paint)
+        if (router.active(this)) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 5*unit
+            canvas.drawRect(0f,0f,w,height.toFloat(),paint)
+            paint.style = Paint.Style.FILL
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_UP) {
+            if (e.y < 40*unit && e.x > width-60*unit) router.drop(this)
+            else if (frame == null) router.clear()
+            else if (viewOnly) {
+                router.clear()
+                router.promote(idNumber)
+            }
+            else if (frame != null && area.contains(e.x,e.y)) {
+                router.promote(idNumber)
+                requestFocus()
+                router.click(this,(e.x-area.left)/area.width(),(e.y-area.top)/area.height())
+            }
+            performClick()
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean = super.performClick()
+
+    override fun onKeyDown(code: Int, e: KeyEvent): Boolean =
+        (router.active(this) && router.key(e)) || super.onKeyDown(code,e)
+
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_SCROLL) {
+            val delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (delta != 0f) router.scroll(this, if (delta > 0) -1 else 1)
+            return true
+        }
+        return super.onGenericMotionEvent(e)
+    }
+}
