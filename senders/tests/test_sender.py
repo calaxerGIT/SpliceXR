@@ -226,6 +226,25 @@ class Units(unittest.TestCase):
         desk.animate = False
         self.assertTrue(wait(lambda: not soft(), 2))
 
+    def test_screens_nobody_sees_are_left_alone(self):
+        class Hint:
+            slot, asked = 0, {}
+        one, two = (Stream(n, "mon-0", None, None, fps=40, background_fps=10, priority=Hint) for n in (0, 1))
+        now = time.monotonic()
+        self.assertEqual(one._pace(), 1/40)                       # selected
+        self.assertEqual(two._pace(), stream.UNSEEN)              # never asked for
+        Hint.asked[1] = now, .1
+        self.assertAlmostEqual(two._pace(), .1)                   # visible beside it
+        Hint.asked[1] = now, .01
+        self.assertAlmostEqual(two._pace(), .1)
+        Hint.asked[1] = now, 1.2
+        self.assertEqual(two._pace(), stream.UNSEEN)              # asked for now and then
+        Hint.asked[1] = now-9, .1
+        self.assertEqual(two._pace(), stream.UNSEEN)              # no longer
+        Hint.slot = None
+        self.assertEqual(one._pace(), stream.UNSEEN)              # nobody is watching at all
+        self.assertLess(stream.UNSEEN + .3, 1.5)                  # the relay must not think that it stopped
+
     def test_old_pictures_are_dropped_before_encoding(self):
         from unittest.mock import patch
         s = Stream(0, "mon-0", None, None)

@@ -87,7 +87,7 @@ class Backend:
 
 
 class Popouts:
-    def __init__(self, apps, mouse, priority=None, window=OneWindow, fps=30):
+    def __init__(self, apps, mouse, priority=None, window=OneWindow, fps=45):
         self._apps, self._mouse, self._priority, self._window, self._fps = apps, mouse, priority, window, fps
         self._lock, self._out = threading.RLock(), {}
 

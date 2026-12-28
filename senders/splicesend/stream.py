@@ -15,6 +15,7 @@ IDLE_AFTER = 2.0     # seconds without a change before slowing down
 SETTLED = .25        # seconds without a change before a moving picture is sent again, sharp
 MOVES = 5            # this many changes within MOVING_FOR seconds count as video, not typing
 MOVING_FOR = .6
+UNSEEN = .45         # seconds between pictures of a screen nobody asks for: just enough to keep it alive
 
 
 @dataclass
@@ -141,7 +142,12 @@ class Stream:
     def _pace(self):
         """Seconds per frame while the picture is changing."""
         chosen = self.priority.slot if self.priority else None
-        return self.interval if chosen in (None, self.slot) else self.background_interval
+        asked = getattr(self.priority, "asked", None)
+        if asked is None or chosen == self.slot:     # without news about viewers, assume that somebody looks
+            return self.interval if chosen in (None, self.slot) else self.background_interval
+        when, gap = asked.get(self.slot, (-1e9, 1e9))
+        # Taking a picture holds up Windows for 20 to 40 ms, so others do not get more than they are asked for.
+        return UNSEEN if time.monotonic()-when > 3 else min(UNSEEN, max(self.background_interval, gap))
 
     def _capture(self):
         backend = last = None

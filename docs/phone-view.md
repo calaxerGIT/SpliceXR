@@ -197,3 +197,10 @@ The clipboard button in the shortcuts row moves text between the PC and the phon
 - Text only, up to 100,000 characters.
 - What a password manager marks as private stays on the PC. Not every program marks its passwords, so look at what you copied last before you tap.
 - It needs a finger. Phones do not let a page use the clipboard for a tracked hand.
+
+## What the first real measurements showed
+
+On December 28, 2026 the owner's PC logged its first real viewing. Taking a picture of a window or monitor took about 30 ms, whatever its size, and the selected window reached at most 17 pictures a second. Meanwhile the PC went on taking about 10 pictures a second of every other shared screen, watched or not.
+
+Since then the PC takes pictures of a screen only as often as somebody asks for it. A screen nobody sees gets about two a second, just enough to keep it alive. The selected one may use the time this frees, up to 45 a second. How much that helps on the real PC is not measured yet. The log now also has a line from the phone: pictures drawn, and the reply and load times it measured itself.
+
