@@ -1,0 +1,121 @@
+"""Move this Windows PC's mouse for an already authorized viewer.
+
+Nothing here decides who may use it. phone.py does that, and only creates a Mouse after the person
+at the PC has typed 'control'. There is no keyboard input and nothing runs programs directly.
+"""
+import sys
+import threading
+import time
+
+HOLD = 1.5            # seconds without news before a held button is let go
+KINDS = ("move", "down", "up", "click", "right", "scroll")
+_MOVE, _DOWN, _UP, _RDOWN, _RUP, _WHEEL, _HWHEEL = 0x1, 0x2, 0x4, 0x8, 0x10, 0x800, 0x1000
+
+
+class WindowsPointer:
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self._c = ctypes
+
+        class MouseInput(ctypes.Structure):
+            _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD),
+                        ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+        class Input(ctypes.Structure):   # MOUSEINPUT is the largest member of the real union
+            _fields_ = [("type", wintypes.DWORD), ("mi", MouseInput)]
+        self._mi, self._input = MouseInput, Input
+        self._user = ctypes.WinDLL("user32", use_last_error=True)
+        self._user.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]
+        self._user.SendInput.restype = wintypes.UINT
+        self._user.GetSystemMetrics.argtypes = [ctypes.c_int]
+        self._user.GetSystemMetrics.restype = ctypes.c_int
+
+    def _send(self, *events):
+        made = (self._input * len(events))(*[self._input(0, self._mi(x, y, data & 0xffffffff, flags, 0, 0))
+                                             for flags, x, y, data in events])
+        # Fewer accepted than sent means Windows refused, for example on the lock screen.
+        return self._user.SendInput(len(events), made, self._c.sizeof(self._input)) == len(events)
+
+    def move(self, x, y):
+        left, top, width, height = [self._user.GetSystemMetrics(i) for i in (76, 77, 78, 79)]
+        scaled = [int(((v - o) * 65536 + 32768) // max(1, n)) for v, o, n in ((x, left, width), (y, top, height))]
+        return self._send((_MOVE | 0x8000 | 0x4000, *scaled, 0))   # absolute, whole desktop
+
+    def button(self, down, right=False):
+        right ^= bool(self._user.GetSystemMetrics(23))   # buttons swapped for a left-handed mouse
+        return self._send(((_RDOWN if down else _RUP) if right else (_DOWN if down else _UP), 0, 0, 0))
+
+    def wheel(self, dx, dy):
+        events = [(f, 0, 0, v) for f, v in ((_WHEEL, dy), (_HWHEEL, dx)) if v]
+        return self._send(*events) if events else True
+
+
+class Mouse:
+    """Points are fractions of one shared monitor, so nothing outside it can be reached."""
+
+    def __init__(self, screens, monitors, pointer=None):
+        """screens: {slot: monitor id}. monitors: function returning the current Monitors."""
+        if pointer is None:
+            if not sys.platform.startswith("win"):
+                raise OSError("Mouse control works on Windows only.")
+            pointer = WindowsPointer()
+        self._screens, self._monitors, self._pointer = dict(screens), monitors, pointer
+        self._lock = threading.Lock()
+        self._held, self._news, self._found, self._at = False, 0, {}, -1e9
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _place(self, slot, x, y):
+        now = time.monotonic()
+        if now - self._at > 1:   # monitors can move or be unplugged
+            self._found, self._at = {m.id: m for m in self._monitors()}, now
+        m = self._found.get(self._screens.get(slot))
+        if m is None:
+            return None
+        return m.left + min(m.width - 1, int(x * m.width)), m.top + min(m.height - 1, int(y * m.height))
+
+    def act(self, slot, kind, x, y, dx=0, dy=0):
+        """True if Windows took it."""
+        if kind not in KINDS or not all(type(v) in (int, float) and 0 <= v <= 1 for v in (x, y)):
+            raise ValueError
+        if not all(type(v) is int and abs(v) <= 2400 for v in (dx, dy)):
+            raise ValueError
+        with self._lock:
+            spot = self._place(slot, x, y)
+            if spot is None:
+                self._let_go()
+                return False
+            self._news = time.monotonic()
+            ok = self._pointer.move(*spot)
+            if not ok:
+                self._let_go()
+                return False
+            if kind == "down" and not self._held:
+                self._held = ok = self._pointer.button(True)
+            elif kind == "up":
+                ok = self._let_go()
+            elif kind in ("click", "right"):
+                self._let_go()
+                right = kind == "right"
+                ok = self._pointer.button(True, right)
+                ok = self._pointer.button(False, right) and ok
+            elif kind == "scroll":
+                ok = self._pointer.wheel(dx, dy)
+            return ok
+
+    def _let_go(self):
+        if not self._held:
+            return True
+        self._held = False
+        return self._pointer.button(False)
+
+    def release(self):
+        with self._lock:
+            self._let_go()
+
+    def _watch(self):   # a phone that drops off mid-drag must not leave the button down
+        while True:
+            time.sleep(.2)
+            with self._lock:
+                if self._held and time.monotonic() - self._news > HOLD:
+                    self._let_go()

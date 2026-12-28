@@ -1,4 +1,7 @@
-"""Share this PC's monitors and watch them from your own phone. View only.
+"""Share this PC's monitors and watch them from your own phone.
+
+View only unless you type 'control' at the start, which also lets your phone use this PC's mouse
+until this window closes. There is no keyboard control.
 
     python phone.py            share up to three monitors, left to right
     python phone.py --local    this PC only, no phone link
@@ -23,6 +26,7 @@ sys.path.insert(0, str(HERE))
 
 from server import Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
+from splicesend.mouse import Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
 
 PHONE_PORT = 8767
@@ -47,7 +51,8 @@ class Phone(Handler):
             return self.reply(status=403)
         if self.path == "/":  # the five screens in space, with this PC's real pictures
             page = (ROOM / "index.html").read_text(encoding="utf-8")
-            page = page.replace("<style>", "<script>window.spliceLive=true</script><style>", 1)
+            token = json.dumps(self.server.token) if self.server.mouse else "null"
+            page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
         if self.path.startswith("/hands/") and self.path[7:] in TYPES:
             file = ROOM / "hands" / self.path[7:]
@@ -66,12 +71,32 @@ class Phone(Handler):
         self.reply(status=404)
 
     def do_POST(self):
-        self.reply(status=403)  # view only
+        """Mouse only, and only after 'control' was typed on this PC. The token comes from our own
+        page and the origin must be ours, so another site open on the phone cannot send clicks."""
+        if not self.allowed() or not self.server.mouse or self.path != "/mouse" or \
+                self.headers.get("Origin") != self.server.origin or not secrets.compare_digest(
+                    self.headers.get("X-Splice-Control", "").encode(), self.server.token.encode()):
+            return self.reply(status=403)
+        try:
+            size = int(self.headers["Content-Length"])
+            if not 0 < size <= 512:
+                raise ValueError
+            e = json.loads(self.rfile.read(size))
+            slot = e["slot"]
+            if type(slot) is not int:
+                raise ValueError
+            done = self.server.mouse.act(slot, e["kind"], e["x"], e["y"], e.get("dx", 0), e.get("dy", 0))
+        except CaptureError:
+            return self.reply(status=409)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return self.reply(status=400)
+        self.reply(b"{}", 200 if done else 409)
 
 
-def phone_server(desk, login, port=PHONE_PORT):
+def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin=""):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.desk, srv.login, srv.share = desk, login, False
+    srv.mouse, srv.origin, srv.token = mouse, origin, secrets.token_urlsafe(24)
     return srv
 
 
@@ -90,7 +115,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk):
+def phone_link(desk, mouse=None):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -103,7 +128,7 @@ def phone_link(desk):
     except (OSError, ValueError, subprocess.SubprocessError):
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
-    srv = phone_server(desk, login)
+    srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"\nPhone link: https://{name}/  (only for {login})\n"
           "If Tailscale prints a link below, open it once to switch on HTTPS.", flush=True)
@@ -112,7 +137,7 @@ def phone_link(desk):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Share this PC's monitors with your own phone. View only.")
+    p = argparse.ArgumentParser(description="Share this PC's monitors with your own phone.")
     p.add_argument("--local", action="store_true", help="no phone link")
     args = p.parse_args()
     reason = unsupported_reason()
@@ -125,20 +150,44 @@ def main():
         raise SystemExit(f"Error: {e}") from e
     finally:
         backend.close()
+    found_ids = {i: m.id for i, m in enumerate(found)}
     maps = [x for i, m in enumerate(found, 1) for x in ("--map", f"pc{i}={m.id}")]
-    if not cli.confirm(cli.parse_mapping(maps[1::2]), found, False):
+    print("\nThese screens will be visible to your phone, and to anyone holding it:")
+    for i, m in enumerate(found, 1):
+        print(f"  pc{i}  {m.label}, {m.width} x {m.height}")
+    windows = sys.platform.startswith("win") and not args.local
+    print("\n  share    view only" + ("\n  control  view, and let your phone use this PC's mouse" if windows else ""))
+    if not sys.stdin.isatty():
+        raise SystemExit("Nothing was shared: nobody is here to confirm.")
+    answer = input("Type one of these to start: ").strip().lower()
+    if answer != "share" and not (windows and answer == "control"):
         raise SystemExit("Nothing was shared.")
+    mouse = None
+    if answer == "control":
+        def now_connected():
+            with_backend = ScreenBackend()
+            try:
+                return with_backend.monitors()
+            finally:
+                with_backend.close()
+        mouse = Mouse(found_ids, now_connected)
     try:
         srv = server(share=True)
     except OSError as e:
         raise SystemExit("Port 8765 is busy. Close the other Splice XR window first.") from e
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
-    link = None if args.local else phone_link(srv.desk)
+    link = None if args.local else phone_link(srv.desk, mouse)
     webbrowser.open("http://127.0.0.1:8765/")
     try:
-        return cli.main(["run", "--yes", "--fps", "30", *maps])
+        return cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", *maps]),
+                       banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
+                       + " Press Ctrl+C to stop.")
+    except (cli.UsageError, CaptureError) as e:
+        raise SystemExit(f"Error: {e}") from e
     finally:
+        if mouse:
+            mouse.release()
         if link:
             link.terminate()
 

@@ -13,9 +13,9 @@ class PhoneLink(unittest.TestCase):
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
 
-    def ask(self, path, method="GET", **headers):
+    def ask(self, path, method="GET", body=None, **headers):
         c = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=5)
-        c.request(method, path, headers={k.replace("_", "-"): v for k, v in headers.items()})
+        c.request(method, path, body, headers={k.replace("_", "-"): v for k, v in headers.items()})
         r = c.getresponse()
         body = r.read()
         c.close()
@@ -43,6 +43,29 @@ class PhoneLink(unittest.TestCase):
         page = self.ask("/lab", Tailscale_User_Login="me@example.com")[1]
         self.assertIn(b"const remote=true", page)
         self.assertIn(b"unlock.requestSubmit()", page)
+
+    def test_mouse_needs_everything(self):
+        class Fake:
+            log = []
+
+            def act(self, *a):
+                self.log.append(a)
+                return True
+        good = {"Tailscale_User_Login": "me@example.com", "Origin": "https://pc.tail1.ts.net",
+                "X_Splice_Control": self.srv.token}
+        body = b'{"slot":0,"kind":"click","x":0.5,"y":0.25}'
+        self.assertIn(b"window.spliceControl=null", self.ask("/", **good)[1])
+        self.assertEqual(self.ask("/mouse", "POST", body, **good)[0], 403)   # off unless chosen on the PC
+        self.srv.mouse, self.srv.origin = Fake(), "https://pc.tail1.ts.net"
+        self.assertIn(self.srv.token.encode(), self.ask("/", **good)[1])
+        for bad in ({"Tailscale_User_Login": "other@example.com"}, {"Origin": "https://evil.example"},
+                    {"X_Splice_Control": "x"}, {"Tailscale_Funnel_Request": "?1"}):
+            self.assertEqual(self.ask("/mouse", "POST", body, **{**good, **bad})[0], 403)
+        for wrong in (b"[]", b"{}", b"no", b'{"slot":"0","kind":"click","x":0,"y":0}', b"x" * 600):
+            self.assertEqual(self.ask("/mouse", "POST", wrong, **good)[0], 400)
+        self.assertEqual(Fake.log, [])
+        self.assertEqual(self.ask("/mouse", "POST", body, **good)[0], 200)
+        self.assertEqual(Fake.log, [(0, "click", .5, .25, 0, 0)])
 
     def test_account(self):
         s = {"BackendState": "Running", "Self": {"UserID": 7, "DNSName": "pc.tail1.ts.net."},

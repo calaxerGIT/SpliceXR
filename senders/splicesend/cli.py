@@ -81,7 +81,7 @@ def positive(kind, low, high):
     return check
 
 
-def run(args, factory=ScreenBackend):
+def run(args, factory=ScreenBackend, banner="SHARING. View only. Press Ctrl+C to stop."):
     mapping = load_config(args.config) if args.config else parse_mapping(args.map or [])
     if args.save:
         Path(args.save).write_text(json.dumps(
@@ -110,7 +110,7 @@ def run(args, factory=ScreenBackend):
     streams = [Stream(slot, ident, factory, Relay(args.port), args.fps, args.idle_fps, args.max_edge,
                       args.background_fps, priority)
                for slot, ident in sorted(mapping.items())]
-    print("SHARING. View only. Press Ctrl+C to stop.", flush=True)
+    print(banner, flush=True)
     for s in streams:
         s.start()
     began = time.monotonic()
