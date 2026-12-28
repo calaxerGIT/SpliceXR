@@ -850,6 +850,23 @@ function clapped(now){
  const speed=(way[0].d-last.d)/Math.max(.03,(last.t-way[0].t)/1000)
  if(speed<2.5||!(last.d<.95||pair.length<2&&last.d<1.75))return false
  quiet=now+1200;paths=[];return true}
+const HAND={history:400,drag:250,right:750,lost:250,flash:120,one:60,two:22}
+function euro(prev,value,now){
+ const dt=prev&&(now-prev.time)/1000
+ if(!dt||dt<0||dt>HAND.lost/1000)return {time:now,raw:value,pos:value,speed:0}
+ const alpha=hz=>1/(1+1/(2*Math.PI*hz*dt))
+ const speed=prev.speed+alpha(1)*((value-prev.raw)/dt-prev.speed)
+ return {time:now,raw:value,speed,pos:prev.pos+alpha(1.15+.022*Math.abs(speed))*(value-prev.pos)}
+}
+function openAim(h,now){
+ let x=0,y=0,total=0
+ for(const p of h.history||[]){
+  const weight=Math.max(0,1-(now-p.t)/HAND.history)**2
+  x+=weight*p.x;y+=weight*p.y;total+=weight
+ }
+ h.history=[]
+ return total?{x:x/total,y:y/total}:h
+}
 function readHands(list,now){
  if(session||firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
@@ -864,8 +881,9 @@ function readHands(list,now){
   const root=toPage(m[9]);let h=null,best=160
   for(const o of left){const d=Math.hypot(o.root.x-root.x,o.root.y-root.y);if(d<best){best=d;h=o}}
   if(h)left.splice(left.indexOf(h),1);else h={pin:false,x:null}
-  const tip=toPage({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2}),f=h.x===null?1:.55
-  h.x=h.x===null?tip.x:h.x+(tip.x-h.x)*f;h.y=f===1?tip.y:h.y+(tip.y-h.y)*f
+  const tip=toPage({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2})
+  h.fx=euro(h.fx,tip.x,now);h.fy=euro(h.fy,tip.y,now)
+  h.x=h.fx.pos;h.y=h.fy.pos;h.tip=tip;h.gap=gap
   h.root=root;h.m=m;h.at=now;seen.push(h)
   const mid=middleUp(q);up=up||mid
   if(mid){h.spent=true;release(h,now);h.wait=true} // the finger itself never clicks, nor does the hand closing after it
@@ -882,15 +900,18 @@ function readHands(list,now){
   if(little<.32&&gap>.48&&reach(q,8,5)>1.35&&reach(q,12,9)>1.35){h.little||=now;h.spent=true;release(h,now)
    if(active&&!h.wait&&!h.sent&&now-h.little>=110){
     h.sent=true
-    if(h.vote>1&&handMouse()){const at=where(aimed(h));h.tab={x:h.x,y:h.y,n:0,at:{x:held(at.x),y:held(at.y)}};h.open=null;tell('tabstart',h.tab.at);hint('Move left or right to choose, let go to switch')}
+    if(h.vote>1&&handMouse()){const at=where(aimed(h));h.tab={x:h.x,y:h.y,n:0,at:{x:held(at.x),y:held(at.y)}};h.history=[];tell('tabstart',h.tab.at);hint('Move left or right to choose, let go to switch')}
     else all=true}
    continue}
   if(little>.45){h.little=0;h.sent=false}
   if(!active||h.wait||h.little){dropTab(h);continue}
-  if(!h.pin&&gap>.5)h.open={x:h.x,y:h.y,t:now}
+  if(!h.pin&&gap>.55){
+   h.history=(h.history||[]).filter(p=>now-p.t<HAND.history)
+   h.history.push({x:h.x,y:h.y,t:now})
+  }
   if(!h.pin&&gap<.3)press(h,now);else if(h.pin&&gap>.48)release(h,now)
  }
- for(const o of left)if(now-o.at<250)seen.push(o);else{o.spent=true;release(o,now)} // forgive a few missed frames
+ for(const o of left)if(now-o.at<HAND.lost)seen.push(o);else{o.spent=true;release(o,now)} // forgive a few missed frames
  if(flipped(up,now)){control(!active);show();return}
  if(!active){show();return}
  const clap=clapped(now)
@@ -908,13 +929,13 @@ function readHands(list,now){
    if(!two.kind){if(Math.abs(m.d/two.d-1)>.18)two.kind='zoom';else if(Math.hypot(m.x-two.x,m.y-two.y)>18)two.kind='scroll'}
    if(two.kind==='zoom')apply(two,m,true)
    else if(two.kind){const[dx,dy]=local(m.x-two.last.x,m.y-two.last.y);tell('scroll',two.at,{dx:-dx*5,dy:dy*5});two.last=m}}}
- else{two=null;if(pins[0])carry(pins[0]);else busy=false}
+ else{two=null;if(pins[0]&&pins[0].at===now)carry(pins[0],now);else busy=false}
  pointing()
  show()
 }
 function press(h,now){
- const pc=handMouse(),from=pc&&h.open&&now-h.open.t<250&&Math.hypot(h.open.x-h.x,h.open.y-h.y)<(handed===1?90:45)?h.open:h // closing the fingers shifts the hand
- const e=aimed(h,from)
+ const pc=handMouse(),from=openAim(h,now)
+ const e=aimed(h,pc?from:h)
  h.mouse=null
  Object.assign(h,{pin:true,spent:false,moved:false,t0:now,x0:h.x,y0:h.y,yaw,pitch,sx,sy})
  h.button=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.matches?.('#apps,#lock,#fresh,#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
@@ -922,11 +943,11 @@ function press(h,now){
  if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p}}else h.spent=true}
  if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
 }
-function carry(h){
+function carry(h,now){
  if(h.spent||h.button)return
  if(h.mouse){const m=h.mouse,far=Math.hypot(h.x-h.x0,h.y-h.y0);busy='solo'
-  if(m.kind==='tap'&&far>(handed===1?60:22)){m.kind='drag';tell('down',m.at)}
-  else if(m.kind==='tap'&&performance.now()-h.t0>750){m.kind='done';tell('right',m.at)}
+  if(m.kind==='tap'&&now-h.t0>HAND.drag&&far>(handed===1?HAND.one:HAND.two)){m.kind='drag';tell('down',m.at)}
+  else if(m.kind==='tap'&&now-h.t0>=HAND.right){m.kind='done';h.flash=now+HAND.flash;tell('right',m.at)}
   if(m.kind==='drag'){const e=aimed(h);m.at=where(e);tell('move',m.at)}
   return}
  const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=1/(scale*rad)
@@ -943,7 +964,7 @@ function release(h,now){
  h.pin=false;busy=false;$('spot').className=''
  const m=h.mouse;dropMouse(h)
  if(h.spent)return
- if(m){if(m.kind==='tap')tell('click',m.at);return}
+ if(m){if(m.kind==='tap'){h.flash=now+HAND.flash;tell('click',m.at)};return}
  if(h.moved)return
  if(h.button)h.button.click()
  else if(solo)closeOne()
@@ -954,14 +975,14 @@ let drawn=[] // the hands as last drawn, also sent to the live view window on th
 function show(){
  const W=room.clientWidth,H=room.clientHeight,b=room.getBoundingClientRect()
  const loc=p=>{const[x,y]=local(p.x-b.left-b.width/2,p.y-b.top-b.height/2);return[x+W/2,y+H/2]}
- drawn=seen.map(h=>({pt:h.m.map(p=>loc(toPage(p))),at:loc(h),pin:h.pin,on:active}));trace()
+ drawn=seen.map(h=>({pt:h.m.map(p=>loc(toPage(p))),at:loc(h.tip||h),radius:8+7*Math.min(1,Math.max(0,(h.gap-.3)/.5)),flash:h.flash>performance.now(),pin:h.pin,on:active}));trace()
 }
 function trace(){
  const W=room.clientWidth,H=room.clientHeight,q=WATCH?3:Math.min(2,devicePixelRatio||1)
  ink.canvas.width=W*q;ink.canvas.height=H*q;ink.scale(q,q);ink.lineCap=ink.lineJoin='round'
  for(const h of drawn){
   for(const[c,w]of[['#0c1420aa',8],[h.pin?'#66e3cb':h.on?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...h.pt[i]):ink.moveTo(...h.pt[i]));ink.stroke()}}
-  const[x,y]=h.at;ink.beginPath();ink.arc(x,y,h.pin?9:15,0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();h.pin?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
+  const[x,y]=h.at;ink.beginPath();ink.arc(x,y,h.radius??(h.pin?9:15),0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();(h.flash??h.pin)?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
  }
 }
 function watch(now){

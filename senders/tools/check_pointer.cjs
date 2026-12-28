@@ -1,0 +1,47 @@
+// From senders run node tools/check_pointer.cjs. Exercise the actual page functions.
+const assert=require('node:assert/strict')
+const html=require('node:fs').readFileSync('room/index.html','utf8')
+const section=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
+const code=section('const HAND=', 'function readHands')+section('function press(h,now)','const BONES')
+const events=[]
+const {press,carry,release,euro,mode}=Function('assert','events',`
+let handed=1,busy=false,solo=true,yaw=0,pitch=0,sx=0,sy=0
+const document={elementsFromPoint:()=>[]},$=()=>({}),handMouse=()=>true,inside=()=>true
+const aimed=(h,p=h)=>p,where=p=>({x:p.x,y:p.y}),tell=(kind,p)=>events.push([kind,p.x])
+const dropMouse=h=>{if(h.mouse.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
+${code}
+return {press,carry,release,euro,mode:n=>handed=n}
+`)(assert,events)
+for(const n of [1,2]){
+ mode(n)
+ function gesture(distance,ms){
+  events.length=0
+  const h={x:150,y:80,history:[{x:0,y:80,t:1},{x:90,y:80,t:500},{x:110,y:80,t:700}]}
+  press(h,800)
+  h.x+=distance
+  carry(h,800+ms)
+  release(h,800+ms)
+  assert.equal(events[0][1],108)
+  return events.map(e=>e[0])
+ }
+ assert.deepEqual(gesture(150,250),['click'])
+ assert.deepEqual(gesture(n===1?60:22,300),['click'])
+ assert.deepEqual(gesture(n===1?61:23,300),['down','move','up'])
+ assert.deepEqual(gesture(0,750),['right'])
+}
+let prev,old=0,time=0
+const rows=[]
+for(let i=0;i<160;i++){
+ time+=i%2?46:54
+ const goal=i<100?0:(i-100)*25
+ const raw=goal+3*Math.sin(i*2.1)
+ old+=.55*(raw-old)
+ prev=euro(prev,raw,time)
+ rows.push([Math.abs(old-goal),Math.abs(prev.pos-goal)])
+}
+for(const [label,samples] of [['still',rows.slice(10,100)],['moving',rows.slice(110)]]){
+ const mean=[0,1].map(k=>samples.reduce((s,row)=>s+row[k],0)/samples.length)
+ console.log(label,'mean absolute error in px, old/new',mean)
+ assert(mean[1]<mean[0])
+}
+assert.equal(euro(prev,42,time+500).pos,42)
