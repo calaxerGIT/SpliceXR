@@ -45,7 +45,7 @@ ROOM = HERE / "room"
 SIDE = 5                                  # the slot after the relay's own five
 POPS = {f"/frame/{i}": i for i in range(6, 11)}   # windows pulled out of the desktop
 PROGRAM = ("Discord.exe", "Discord")      # gets a tall screen of its own while its window is open
-TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
+TYPES = {"face_landmarker.task": "application/octet-stream", "vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
          "vision_wasm_internal.wasm": "application/wasm", "hand_landmarker.bin": "application/octet-stream",
          "LICENSE.txt": "text/plain; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8"}
 
