@@ -34,6 +34,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 .turn #cam{inset:auto;left:50%;top:50%;width:100cqh;height:100cqw;transform:translate(-50%,-50%) rotate(-90deg)}
 #stage.cam #solo{background:#070c1480}
 #live{position:absolute;left:8px;bottom:8px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#c4304a;color:#fff;font-size:15px;font-weight:600}
+#cam.unseen{opacity:0}
 #flip{position:absolute;right:8px;top:58px;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#263a5acc}#flip svg{display:block;margin:auto}#flip::after{content:'';position:absolute;inset:-4px}#flip:disabled{opacity:.5}#flip[hidden]{display:none}#stage.wide:not(.bare) #flip{right:122px;top:8px}#stage.bare #flip{right:4px;top:4px;z-index:3}#stage.bare #live,#stage.bare #zoom{display:none}
 #zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}#zoom button{width:52px;height:48px;border:0;border-radius:10px;background:#263a5a;font-size:26px;line-height:1}
 #nocam{margin:0 16px 12px;padding:14px;border-radius:12px;background:#f0c36a;color:#201804}#nocam[hidden]{display:none}#nocam p{margin:0 0 10px;font-size:15px}
@@ -84,6 +85,8 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 <div><span class="name">Open a screen</span><div class="row" id="go"></div></div>
 <div><span class="name">Background</span><div class="row"><button id="bgroom" aria-pressed="true">Dark room</button><button id="bgcam" aria-pressed="false">Back camera</button><button id="bgfront" aria-pressed="false">Front camera</button></div>
 <p class="hint" id="ch" aria-live="polite">Shows the screens over what your camera sees. The picture stays on your phone and is not saved.</p></div>
+<div><span class="name">Camera picture</span><div class="row"><button id="seeyes" aria-pressed="true">Show</button><button id="seeno" aria-pressed="false">Hide</button></div>
+<p class="hint" id="ph" aria-live="polite">Applies to the back camera. When hidden, the camera still follows your hands and draws them, but its picture is not shown.</p></div>
 <div><span class="name">Hands</span><div class="row"><button id="handoff" aria-pressed="true">Off</button><button id="handon" aria-pressed="false">Use my hands</button><button id="handact" aria-pressed="false" hidden>Control</button></div>
 <p class="hint" id="hh" aria-live="polite">Raise your middle finger to the camera to turn hand control on or off. Downloads about 23 MB the first time.</p></div>
 <div><span class="name">Looking around</span><div class="row"><button id="bydrag" aria-pressed="true">Drag</button><button id="bymove" aria-pressed="false">Move my phone</button></div>
@@ -453,7 +456,16 @@ $('copy').onclick=async()=>{const u='https://claude.ai/artifact/UiGgiLTVAXn1yKyc
 $('photo').onchange=e=>{const f=e.target.files[0];if(!f)return;const o=$('pic').src;$('pic').src=URL.createObjectURL(f);if(o)URL.revokeObjectURL(o)
  $('pic').hidden=false;stage.classList.add('cam');$('bgroom').setAttribute('aria-pressed',false);$('ch').textContent='Showing your photo. It stays on this device.'}
 function camOff(){handsOff();stream?.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;camUI()}
-function camUI(){const on=!!stream;$('pic').hidden=true;$('cam').hidden=$('live').hidden=$('flip').hidden=!on;stage.classList.toggle('cam',on);$('cam').classList.toggle('mirror',facing==='user')
+// Whether each camera's picture is shown behind the screens. Hands are followed and drawn either way.
+const passing={user:false,environment:true}
+try{Object.assign(passing,JSON.parse(localStorage.getItem('splice-passthrough')||'{}'))}catch{}
+const seeing=()=>!!passing[facing||'environment']
+function pass(v){
+ passing[facing||'environment']=v;try{localStorage.setItem('splice-passthrough',JSON.stringify(passing))}catch{}
+ camUI();$('ph').textContent=passText()}
+const passText=()=>'Applies to the '+(facing==='user'?'front':'back')+' camera. When hidden, the camera still follows your hands and draws them, but its picture is not shown.'
+$('seeyes').onclick=()=>pass(true);$('seeno').onclick=()=>pass(false)
+function camUI(){$('ph').textContent=passText();const on=!!stream;$('pic').hidden=true;$('cam').hidden=$('live').hidden=$('flip').hidden=!on;stage.classList.toggle('cam',on&&seeing());$('cam').classList.toggle('unseen',!seeing());pair('seeno','seeyes',seeing());$('cam').classList.toggle('mirror',facing==='user')
  for(const[i,v]of[['bgroom',!on],['bgcam',on&&facing!=='user'],['bgfront',on&&facing==='user']])$(i).setAttribute('aria-pressed',v)}
 $('bgroom').onclick=$('live').onclick=camOff
 $('bgcam').onclick=()=>camOn('environment');$('bgfront').onclick=()=>camOn('user');$('flip').onclick=async()=>{const b=$('flip');b.disabled=true;hint(facing==='user'?'Back camera':'Front camera');try{await camOn(facing==='user'?'environment':'user')}finally{b.disabled=false}}
