@@ -50,6 +50,8 @@ button,input{font:inherit;color:inherit}
 #appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
 @keyframes unfold{from{opacity:0;transform:translateY(12px)}}
 @media(prefers-reduced-motion:reduce){#cards button{animation:none}}
+#eyeDot{position:fixed;pointer-events:none;z-index:100;width:22px;height:22px;border:4px solid white;box-shadow:0 0 0 4px #07111f;border-radius:50%;background:#ffb457;transform:translate(-50%,-50%)}
+.panel.eyeOutline canvas{outline:6px solid #ffb457;outline-offset:10px}
 </style></head><body>
 <style>
 header{padding:14px 16px 10px;max-width:1240px;margin:auto}
@@ -114,6 +116,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference}
 #now{position:absolute;left:54px;top:14px;padding:3px 11px;border-radius:99px;background:#0c1420b0;border:1px solid #ffffff26;color:#fff;font-size:13px;pointer-events:none}
 </style>
+<i hidden id="eyeDot" aria-hidden="true"></i>
 <header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
@@ -149,6 +152,8 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 <div><span class="name">Looking around</span><div class="row"><button id="bydrag" aria-pressed="true">Drag</button><button id="bymove" aria-pressed="false">Move my phone</button></div>
 <p class="hint" id="mh" aria-live="polite">Moving your phone turns your view, and the screens stay where they are.</p></div>
 <div><span class="name">Width of view</span><div class="row" id="fov"></div><p class="hint" id="fh"></p></div>
+<div><button id="eyeToggle" aria-pressed="false">Eye highlight · experiment</button>
+<p class="hint" id="eyeStatus" role="status">Off. Sideways with the front camera. Look at 9 dots and 4 checks. Only outlines screens.</p></div>
 <div><span class="name">Choosing a screen</span><div class="row" id="how"><button id="look" aria-pressed="true">By looking</button><button id="tap" aria-pressed="false">By tapping</button></div>
 <p class="hint">Looking switches after a short pause, so a quick glance does not move your typing.  This stands in for head direction on the glasses.</p></div>
 <div class="row"><button id="tidy">Put screens back</button></div>
@@ -559,6 +564,7 @@ setInterval(async()=>{
 // One tap hides every screen, stops loading them and lets go of the mouse. The live view for friends goes dark too.
 function setShade(on){
  if(on===shade)return;shade=on;$('shade').hidden=!on;try{on?sessionStorage.setItem('splice-shade','1'):sessionStorage.removeItem('splice-shade')}catch{}
+ if(on&&gaze)stopEye('Eye highlighting stopped. Turn it on again to recalibrate.')
  if(on){
   if(!WATCH){dismissApps();if(locked)lock(false);seen.forEach(dropMouse);seen=[];two=null;drawn=[];trace();closeOne()}
   for(const s of new Set([...S,...pops.values(),discord])){if(!s)continue;s.request?.abort();s.extra?.forEach(c=>c.abort())
@@ -1455,13 +1461,179 @@ function trace(){
   const[x,y]=h.at;ink.beginPath();ink.arc(x,y,h.radius??(h.pin?9:15),0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();(h.flash??h.pin)?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
  }
 }
+// Local-only gaze experiment. Its only outputs are the calibration UI and a CSS outline.
+const eyeButton=$('eyeToggle'),dot=$('eyeDot')
+const targets=[.14,.5,.86].flatMap(y=>[.14,.5,.86].map(x=>[x,y]))
+targets.push([.29,.29],[.71,.71],[.29,.71],[.71,.29])
+let gaze=null
+function eyeStatus(text){
+ if($('eyeStatus').textContent!==text){
+  $('eyeStatus').textContent=text
+  if(full&&!solo&&!session&&!locked)hint(text)
+ }
+}
+function clearEye(g){
+ g.candidate=g.outlined=null
+ for(const s of S)s.e.classList.remove('eyeOutline')
+}
+function stopEye(text){
+ if(gaze){
+  clearEye(gaze)
+  gaze.abort?.abort()
+  gaze.model?.close()
+ }
+ gaze=null;dot.hidden=true;eyeButton.setAttribute('aria-pressed','false')
+ eyeStatus(text)
+}
+function turnEye(){
+ if(gaze)stopEye('Phone turned. Turn on eye highlighting again to recalibrate.')
+}
+side.addEventListener('change',turnEye)
+screen.orientation?.addEventListener('change',turnEye)
+window.addEventListener('orientationchange',turnEye)
+eyeButton.onclick=()=>{
+ if(gaze)return stopEye('Eye highlighting off.')
+ gaze={rows:[],samples:[],last:-Infinity,frame:-1,handTimes:[],start:0}
+ eyeButton.setAttribute('aria-pressed','true')
+ eyeStatus('Turn sideways and use the front camera in the room.')
+}
+function eyeReady(){
+ return !shade&&!WATCH&&side.matches&&!turn&&!document.hidden&&stream&&facing==='user'&&!solo&&!locked&&!session&&!firm
+}
+async function loadEye(g){
+ g.loading=true;g.abort=new AbortController()
+ eyeStatus('Loading the local face model…')
+ try{
+  const res=await fetch('hands/face_landmarker.task',{signal:g.abort.signal})
+  if(!res.ok)throw Error()
+  const modelAssetBuffer=new Uint8Array(await res.arrayBuffer())
+  if(gaze!==g)return
+  const lib=await import('./hands/vision.js')
+  if(gaze!==g||!eyeReady()){g.loading=false;return}
+  const files={wasmLoaderPath:new URL('hands/vision_wasm_internal.js',location.href).href,
+   wasmBinaryPath:new URL('hands/vision_wasm_internal.wasm',location.href).href}
+  const model=await lib.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetBuffer,delegate:'CPU'},
+   runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true})
+  if(gaze!==g){model.close();return}
+  g.model=model
+ }catch{
+  if(gaze===g)stopEye('Face model missing or unavailable. Run python get_hands.py --face on the PC. Hands still work.')
+ }
+}
+function features(result){
+ const m=result.facialTransformationMatrixes?.[0]?.data,c=result.faceBlendshapes?.[0]?.categories
+ if(!m||!c||result.faceLandmarks?.length!==1)return null
+ const scores=Object.fromEntries(c.map(v=>[v.categoryName,v.score]))
+ if(scores.eyeBlinkLeft>.45||scores.eyeBlinkRight>.45)return null
+ const a=[m[8],m[9],m[12]/30,m[13]/30]
+ for(const side of ['Left','Right']){
+  for(const dir of ['In','Out','Up','Down'])a.push(scores['eyeLook'+dir+side])
+ }
+ return a.every(Number.isFinite)?a:null
+}
+const average=rows=>rows[0].map((_,i)=>rows.reduce((sum,row)=>sum+row[i],0)/rows.length)
+// Fit both coordinates together. Centre features and leave the intercept unpenalized.
+function fitEyes(rows){
+ const center=average(rows),n=center.length
+ const data=rows.map((row,i)=>row.map((v,j)=>v-center[j]).concat(targets[i].map(t=>t-.5)))
+ const matrix=center.map((_,i)=>data[0].map((_,j)=>data.reduce((v,r)=>v+r[i]*r[j],i===j ? .003 : 0)))
+ for(let i=0;i<n;i++){
+  const pivot=matrix[i][i]
+  matrix[i]=matrix[i].map(v=>v/pivot)
+  matrix.forEach((row,j)=>{
+   if(i!==j)matrix[j]=row.map((v,k)=>v-row[i]*matrix[i][k])
+  })
+ }
+ return row=>[0,1].map(k=>row.reduce((v,x,i)=>v+(x-center[i])*matrix[i][n+k],.5))
+}
+function eyePanels(){
+ const clip=room.getBoundingClientRect()
+ return S.map(s=>{
+  const b=s.e.getBoundingClientRect()
+  return {s,x:b.left+b.width/2,y:b.top+b.height/2,w:b.width,h:b.height}
+ }).filter(p=>p.x>Math.max(0,clip.left)&&p.x<Math.min(innerWidth,clip.right)&&p.y>Math.max(0,clip.top)&&p.y<Math.min(innerHeight,clip.bottom))
+}
+function checkEyes(g){
+ const errors=g.rows.slice(9).map((row,i)=>g.predict(row).map((v,j)=>Math.abs(v-targets[9+i][j])*(j?innerHeight:innerWidth)))
+ const [dx,dy]=[0,1].map(j=>Math.max(...errors.map(e=>e[j])))
+ const panels=eyePanels()
+ const gap=axis=>Math.min(...panels.map(p=>axis==='x'?p.w:p.h),...panels.flatMap(p=>panels.map(q=>Math.abs(p[axis]-q[axis])).filter(d=>d>20)))
+ const report='Largest miss on four checks was '+Math.round(dx)+' px sideways and '+Math.round(dy)+' px vertically. '
+ if(panels.length<2||!Number.isFinite(dx+dy)||dx>=gap('x')/2){
+  stopEye(report+'Cannot distinguish columns reliably. Eye highlighting is off.');return
+ }
+ g.vertical=dy<gap('y')/2
+ g.report=report+(g.vertical?'Both directions enabled.':'Columns only. Stacked screens stay unmarked.')
+ g.rows=[];g.samples=[];dot.hidden=true
+ eyeStatus(g.report)
+}
+function calibrateEye(g,row,now){
+ const i=g.rows.length
+ if(!g.start){
+  g.start=now
+  const [x,y]=targets[i]
+  dot.style.left=x*100+'vw';dot.style.top=y*100+'vh';dot.hidden=false
+  eyeStatus(i<9?'Look at the dot · '+(i+1)+' of 9':'Checking accuracy · '+(i-8)+' of 4')
+ }
+ if(now-g.start<500)return
+ g.samples.push(row)
+ if(g.samples.length<5)return
+ g.rows.push(average(g.samples));g.samples=[];g.start=0
+ if(g.rows.length===9)g.predict=fitEyes(g.rows)
+ if(g.rows.length===13)checkEyes(g)
+}
+function outlineEye(g,point,now){
+ const [x,y]=point
+ const matches=eyePanels().filter(p=>{
+  const band=g.outlined===p.s ? .47 : .38
+  return Math.abs(x-p.x)<p.w*band
+ })
+ const rows=g.vertical?matches.filter(p=>Math.abs(y-p.y)<p.h*(g.outlined===p.s ? .47 : .38)):matches
+ if(rows.length!==1)return clearEye(g)
+ const s=rows[0].s
+ if(g.candidate!==s){clearEye(g);g.candidate=s;g.since=now;return}
+ if(now-g.since>=300){g.outlined=s;s.e.classList.add('eyeOutline')}
+}
+function eyeFrame(now,v,handFrame){
+ const g=gaze
+ if(!g)return
+ if(!eyeReady()){
+  clearEye(g);dot.hidden=true;g.start=0;g.samples=[];g.handTimes=[];g.sinceCheck=0
+  eyeStatus('Paused. Use the unlocked room sideways with the front camera.');return
+ }
+ if(!g.model){if(!g.loading)loadEye(g);return}
+ if(wanted&&finder){
+  if(!g.sinceCheck)g.sinceCheck=now
+  if(handFrame)g.handTimes.push(now)
+  if(now-g.sinceCheck>=2000){
+   const fps=g.handTimes.length*1000/(now-g.sinceCheck)
+   if(g.baseline&&fps<g.baseline*.8)return stopEye('Eye highlighting stopped because hand tracking slowed down.')
+   if(!g.baseline&&fps>0)g.baseline=fps
+   g.handTimes=[];g.sinceCheck=now
+  }
+  if(!g.baseline){eyeStatus('Checking hand speed…');return}
+ }
+ if(now-g.last>350)clearEye(g)
+ if(handFrame||now-g.last<100||v.readyState<2||!v.videoWidth||g.frame===v.currentTime)return
+ g.last=now;g.frame=v.currentTime
+ try{
+  const row=features(g.model.detectForVideo(v,now))
+  if(!row){clearEye(g);g.samples=[];g.start=0;dot.hidden=true;eyeStatus('Face or eyes unclear. Look toward the camera.');return}
+  if(!g.report)return calibrateEye(g,row,now)
+  eyeStatus(g.report)
+  if(busy||seen.some(h=>h.pin)){clearEye(g);return}
+  outlineEye(g,g.predict(row).map((v,i)=>v*(i?innerHeight:innerWidth)),now)
+ }catch{stopEye('Eye highlighting unavailable. Hands still work.')}
+}
 function watch(now){
  const v=$('cam')
+ let handFrame=false
  if(wanted&&finder&&stream&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&now-lastRun>45){
-  lastRun=now;lastFrame=v.currentTime
+  handFrame=true;lastRun=now;lastFrame=v.currentTime
   try{const r=finder.detectForVideo(v,now),side=r.handedness||r.handednesses||[]
    r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
  }
+ if(gaze)eyeFrame(now,v,handFrame)
 }
 $('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;s.k=1;s.wide=null;place(s)});spots={};spotsTall={};keepSpots();try{localStorage.removeItem('splice-spots-tall')}catch{};closeOne();seeAll()}
 {const a=keep('splice-ask');keep('splice-ask',null)
