@@ -137,7 +137,8 @@ class Stream:
         changed = offered = 0.0
         while not self._halt.is_set():
             began = time.monotonic()
-            pause = self._pace()
+            pinned = getattr(self.priority, "boost", {}).get(self.slot, 0) > began
+            pause = self.interval if pinned else self._pace()
             try:
                 if backend is None:
                     backend = self.backend_factory()
@@ -157,7 +158,7 @@ class Stream:
                 if fresh:
                     self.stats.replaced += self.box.put((began, jpeg))
                     offered = began
-                if began - changed > IDLE_AFTER:
+                if not pinned and began - changed > IDLE_AFTER:
                     pause = max(pause, self.idle_interval)
             except CaptureError as e:
                 # Publish nothing. The relay drops the feed 1.5 s after the last frame.

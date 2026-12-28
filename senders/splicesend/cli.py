@@ -89,7 +89,7 @@ def halt():
     _halt.set()
 
 
-def run(args, factory=ScreenBackend, banner="SHARING. View only. Press Ctrl+C to stop."):
+def run(args, factory=ScreenBackend, banner="SHARING. View only. Press Ctrl+C to stop.", boost=None):
     mapping = load_config(args.config) if args.config else parse_mapping(args.map or [])
     if args.save:
         Path(args.save).write_text(json.dumps(
@@ -116,6 +116,8 @@ def run(args, factory=ScreenBackend, banner="SHARING. View only. Press Ctrl+C to
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda *_: halt.set())
     priority = Priority(args.port).start()
+    if boost is not None:
+        priority.boost = boost
     streams = [Stream(slot, ident, factory, Relay(args.port), args.fps, args.idle_fps, args.max_edge,
                       args.background_fps, priority)
                for slot, ident in sorted(mapping.items())]

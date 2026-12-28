@@ -53,7 +53,14 @@ class Desktop(ProgramWindow):
         r = info.monitor
         slot = screens.get((r.left, r.top, r.right - r.left, r.bottom - r.top))
         if slot is not None:
-            return (hwnd, pid.value), dict(title=title.value, slot=slot, minimized=bool(u.IsIconic(hwnd)))
+            minimized = bool(u.IsIconic(hwnd))
+            rect = wintypes.RECT()
+            bounds = None
+            if not minimized and u.GetWindowRect(hwnd, ctypes.byref(rect)):
+                w, h = r.right - r.left, r.bottom - r.top
+                bounds = [max(0, (rect.left-r.left)/w), max(0, (rect.top-r.top)/h),
+                          min(1, (rect.right-r.left)/w), min(1, (rect.bottom-r.top)/h)]
+            return (hwnd, pid.value), dict(title=title.value, slot=slot, minimized=minimized, bounds=bounds)
 
     def picture(self, hwnd):
         bounds = self._usable(hwnd)

@@ -209,20 +209,20 @@ async function follow(s,i){
   s.wake=done
  })
  for(let tag='',mode='',changed=0;;){
-  const start=performance.now(),front=S[cur]===s,q=front?'full':'preview'
+  const start=performance.now(),front=S[cur]===s,fast=!!s.pinVisible,q=front?'full':'preview'
   let wait=0
   if(document.hidden||!$('appTree').hidden){await sleep(500);continue}
   if(q!==mode){mode=q;tag=''}
   try{
-   const res=await fetch('/frame/'+i,{headers:{'X-Five-Quality':q,...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)})
+   const res=await fetch('/frame/'+i,{headers:{'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)})
    if(res.status===304)wait=0
    else if(res.ok&&res.headers.get('Mode')==='VIEW'){changed=performance.now();tag=res.headers.get('ETag')||'';const pic=await createImageBitmap(await res.blob());s.off=false;s.n0||=performance.now();s.count=(s.count||0)+1;frame(s,pic)}
    else{s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
   }catch{s.off=true;tag='';frame(s,null);wait=1500}
   // Measure from request start. Slow links never build a queue of frames.
   const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
-  const period=front?(hot?33:250):solo?1200:hot||now<(s.recent||0)?200:1000
-  if(front!==(S[cur]===s))continue
+  const period=fast?28:front?(hot?33:250):solo?1200:hot||now<(s.recent||0)?200:1000
+  if(fast!==!!s.pinVisible||front!==(S[cur]===s))continue
   await sleep(wait||Math.max(8,period-(now-start)))
  }}
 if(REAL){
@@ -243,6 +243,46 @@ const lying=matchMedia('(orientation:landscape) and (max-height:560px)')
 const tree=$('appTree'),cards=$('cards')
 const pinned=new Set(),recent=new Map()
 let session=null,appTap=0
+// The same pin can be visible in a zoomed desktop or in a projected room panel.
+let windowsNow=[],tracking=false
+function inFrame(i,bounds){
+ if(!bounds||document.hidden||!tree.hidden||(solo&&cur!==i))return false
+ const [x,y,r,b]=bounds
+ if(r<=x||b<=y)return false
+ let rect
+ if(solo){
+  const v=big.getBoundingClientRect()
+  const [l,t,h,k]=!turn?[x,y,r,b]:turn>0?[1-b,x,1-y,r]:[y,1-r,b,1-x]
+  rect={left:v.left+l*v.width,right:v.left+h*v.width,top:v.top+t*v.height,bottom:v.top+k*v.height}
+ }else{
+  const panel=S[i]
+  if(!panel.probe){
+   panel.probe=document.createElement('i')
+   panel.e.append(panel.probe)
+  }
+  panel.probe.style.cssText='position:absolute;pointer-events:none;inset:'+y*100+'% '+(1-r)*100+'% '+(1-b)*100+'% '+x*100+'%'
+  rect=panel.probe.getBoundingClientRect()
+ }
+ const clip=room.getBoundingClientRect()
+ return rect.right>Math.max(0,clip.left)&&rect.left<Math.min(innerWidth,clip.right)&&
+        rect.bottom>Math.max(0,clip.top)&&rect.top<Math.min(innerHeight,clip.bottom)
+}
+setInterval(()=>{
+ if(!window.spliceApps)return
+ for(let i=0;i<3;i++){
+  const visible=windowsNow.some(w=>pinned.has(w.id)&&!w.minimized&&w.slot===i&&inFrame(i,w.bounds))
+  if(visible!==!!S[i].pinVisible){S[i].pinVisible=visible;S[i].wake?.()}
+ }
+},100)
+setInterval(async()=>{
+ if(!pinned.size||document.hidden||session||tracking)return
+ tracking=true
+ try{
+  const list=await appRequest('apps',null,new AbortController())
+  if(!session)windowsNow=list
+ }catch{windowsNow=[]}
+ finally{tracking=false}
+},1500)
 function canBrowse(){return window.spliceApps&&solo&&cur<3&&S[cur].live}
 function dismissApps(){
  clearTimeout(appTap)
@@ -303,7 +343,7 @@ function browseApps(){
   function updatePin(){
    const on=pinned.has(item.id)
    pin.textContent=on?'Pinned':'Pin';pin.setAttribute('aria-pressed',on)
-   tile.due=0
+   tile.due=0;tile.pinned=on
   }
   pin.onclick=()=>{if(pinned.has(item.id))pinned.delete(item.id);else pinned.add(item.id);updatePin()}
   updatePin()
@@ -339,9 +379,9 @@ function browseApps(){
     }
     streak=moving?streak+1:0
     if(streak>=2)movingUntil=start+2000
-    interval=pinned.has(item.id)?67:start<movingUntil?84:start<(recent.get(item.id)||0)?125:moving?160:1000
+    interval=tile.pinned?1000/36:start<movingUntil?84:start<(recent.get(item.id)||0)?125:moving?160:1000
    }catch{tag='';status('Preview unavailable')}
-   tile.due=start+interval
+   tile.due=tile.pinned&&interval<1000?tile.deadline:start+interval
   }
   return tile
  }
@@ -356,20 +396,28 @@ function browseApps(){
     const alive=new Set(list.map(i=>i.id))
     for(const id of pinned)if(!alive.has(id))pinned.delete(id)
     for(const [id,until] of recent)if(!alive.has(id)||until<performance.now())recent.delete(id)
-    items=list;render()
+    windowsNow=items=list;render()
     if(!choosing)note(items.length?'':'No open windows on shared screens')
    }catch{if(session===owner){cards.replaceChildren();note('Reconnecting to PC…')}}
   }
   if(session===owner)setTimeout(refresh,1500)
  }
- // Two slots, no per-window backlog. Overdue tiles go first, including slow idle probes.
- let inFlight=0,next=0
+ // Visible pins get first choice of the two capture slots. Skip missed frames.
+ let inFlight=0
  function tick(now){
   if(session!==owner)return
-  if(!document.hidden&&!choosing&&inFlight<2&&now>=next){
-   const tile=[...cards.children].filter(t=>t.refresh&&!t.pending&&t.due<=now).sort((a,b)=>a.due-b.due)[0]
-   if(tile){
-    tile.pending=true;inFlight++;next=now+32
+  if(!document.hidden&&!choosing&&inFlight<2){
+   const view=tree.getBoundingClientRect()
+   const queue=[...cards.children].filter(t=>{
+    if(!t.refresh||t.pending||t.due>now+1)return false
+    const r=t.querySelector('canvas').getBoundingClientRect()
+    return r.right>Math.max(0,view.left)&&r.left<Math.min(innerWidth,view.right)&&
+           r.bottom>Math.max(0,view.top)&&r.top<Math.min(innerHeight,view.bottom)
+   }).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||a.due-b.due)
+   for(const tile of queue){
+    if(inFlight>=2)break
+    tile.deadline=Math.max(tile.due,now-16)+1000/36
+    tile.pending=true;inFlight++
     tile.refresh().finally(()=>{tile.pending=false;inFlight--})
    }
   }

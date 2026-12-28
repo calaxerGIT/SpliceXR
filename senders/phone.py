@@ -211,7 +211,10 @@ class Phone(Handler):
         if self.path == f"/frame/{SIDE}" and self.server.side:
             return self.side_frame()
         if self.path in FRAMES:
-            return self.frame(int(self.path[-1]))
+            slot = int(self.path[-1])
+            if self.server.apps and slot < 3 and self.headers.get("X-Splice-Pin") == "1":
+                self.server.apps.boost[slot] = time.monotonic() + .5
+            return self.frame(slot)
         self.reply(status=404)
 
     def side_frame(self):
@@ -458,6 +461,7 @@ def share(argv=None):
             finally:
                 with_backend.close()
         apps = Apps(found_ids, now_connected)
+        apps.boost = {}
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
     try:
         srv = server(share=True)
@@ -499,6 +503,7 @@ def share(argv=None):
         threading.Thread(target=watch, daemon=True).start()
     try:
         code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", *maps]),
+                       boost=apps.boost if apps else None,
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
                        + " Press Ctrl+C to stop.")
     except (cli.UsageError, CaptureError) as e:
