@@ -1,11 +1,19 @@
 import unittest
 from unittest.mock import Mock
 
-from splicesend.apps import Apps
+from splicesend.apps import Apps, shortcut
 from splicesend.monitors import CaptureError, Monitor
 
 
 class AppTest(unittest.TestCase):
+    def test_priority_shortcuts(self):
+        self.assertEqual(shortcut("chrome.exe", "Live - YouTube"), ("youtube", True))
+        for exe, group in [("msedge.exe", "browser"), ("Discord.exe", "discord"),
+                           ("Ableton Live 12 Suite.exe", "ableton"), ("explorer.exe", "explorer"),
+                           ("notepad.exe", None)]:
+            self.assertEqual(shortcut(exe, "Notes")[0], group)
+        self.assertEqual(shortcut("notepad.exe", "YouTube"), (None, False))
+
     def setUp(self):
         self.desktop = Mock()
         self.desktop.windows.return_value = [77]

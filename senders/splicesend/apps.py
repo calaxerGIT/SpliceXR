@@ -12,6 +12,24 @@ from .monitors import CaptureError
 from .windows import ProgramWindow, _MonitorInfo
 
 
+def shortcut(program, title):
+    """Classify locally. Never expose the executable path to the page."""
+    program = program.casefold()
+    browser = program in {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe",
+                          "opera.exe", "vivaldi.exe", "arc.exe", "browser.exe"}
+    if browser and "youtube" in title.casefold():
+        return "youtube", True
+    if browser:
+        return "browser", True
+    if program in {"discord.exe", "discordptb.exe", "discordcanary.exe"}:
+        return "discord", False
+    if program.startswith("ableton live ") and program.endswith(".exe"):
+        return "ableton", False
+    if program == "explorer.exe":
+        return "explorer", False
+    return None, False
+
+
 class Desktop(ProgramWindow):
     def __init__(self):
         super().__init__("", "app")
@@ -27,6 +45,7 @@ class Desktop(ProgramWindow):
             fn.argtypes, fn.restype = args, result
 
     def windows(self):
+        self._names.clear()
         handles = []
         self._u.EnumWindows(self._u._each(lambda h, _: handles.append(h) or True), 0)
         return handles
@@ -60,7 +79,8 @@ class Desktop(ProgramWindow):
                 w, h = r.right - r.left, r.bottom - r.top
                 bounds = [max(0, (rect.left-r.left)/w), max(0, (rect.top-r.top)/h),
                           min(1, (rect.right-r.left)/w), min(1, (rect.bottom-r.top)/h)]
-            return (hwnd, pid.value), dict(title=title.value, slot=slot, minimized=minimized, bounds=bounds)
+            group, browser = shortcut(self._program(hwnd), title.value)
+            return (hwnd, pid.value), dict(group=group, browser=browser, title=title.value, slot=slot, minimized=minimized, bounds=bounds)
 
     def picture(self, hwnd):
         bounds = self._usable(hwnd)
