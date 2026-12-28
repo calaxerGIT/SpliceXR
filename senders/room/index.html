@@ -406,7 +406,8 @@ async function taken(s,res,vid){ // draws the picture unless a newer one is alre
  s.slow=(s.slow||0)*.9+took*.1;s.bytes=(s.bytes||0)+blob.size
  const pic=await createImageBitmap(blob)
  if(s.paused||shade||s.gone||num&&(vid!==s.vid||num<=s.num)){pic.close();return false}
- s.num=num;const all=performance.now()-t;s.load=(s.load||all)*.9+all*.1;return pic}
+ s.num=num;s.fresh=!num||num!==s.seen;s.seen=num // the same picture sent again, sharper or smaller, is not movement
+ const all=performance.now()-t;s.load=(s.load||all)*.9+all*.1;return pic}
 async function lane(s,i,q){ // one more request on its way, for as long as the picture keeps moving
  s.lanes=(s.lanes||0)+1;const c=new AbortController();s.extra.add(c)
  try{while(!s.gone&&!s.paused&&!shade&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
@@ -414,7 +415,7 @@ async function lane(s,i,q){ // one more request on its way, for as long as the p
   try{const res=await fetch('/frame/'+i,{...flowing(s,q,s.pinVisible),signal:c.signal});trip(s,res,began)
    if(res.status===304)continue
    if(!res.ok||!res.headers.get('Frame'))return
-   const pic=await taken(s,res,vid);if(pic){s.moved=performance.now();s.off=false;s.count=(s.count||0)+1;frame(s,pic)}
+   const pic=await taken(s,res,vid);if(pic){if(s.fresh)s.moved=performance.now();s.off=false;s.count=(s.count||0)+1;frame(s,pic)}
   }catch{if(vid===s.vid)anew(s);return}finally{clearTimeout(t)}}
  }finally{s.lanes--;s.extra.delete(c)}}
 async function follow(s,i){
@@ -442,7 +443,7 @@ async function follow(s,i){
    if(flows)trip(s,res,start)
    if(controller.signal.aborted||s.paused||shade){tag='';continue}
    if(res.status===304)wait=0
-   else if(res.ok&&res.headers.get('Mode')==='VIEW'){changed=performance.now();tag=res.headers.get('ETag')||'';const pic=await taken(s,res,vid);if(!pic)continue;if(controller.signal.aborted){pic.close();tag='';continue}s.moved=changed;s.off=false;s.n0||=performance.now();if(s.none){s.none=false;s.syncSwitch();if(fit&&!solo)seeAll()}s.count=(s.count||0)+1;if(s.gone){pic.close();return}frame(s,pic);if(s.then){const f=s.then;s.then=null;f(s)}}
+   else if(res.ok&&res.headers.get('Mode')==='VIEW'){const at=performance.now();tag=res.headers.get('ETag')||'';const pic=await taken(s,res,vid);if(!pic)continue;if(controller.signal.aborted){pic.close();tag='';continue}if(s.fresh)s.moved=changed=at;s.off=false;s.n0||=performance.now();if(s.none){s.none=false;s.syncSwitch();if(fit&&!solo)seeAll()}s.count=(s.count||0)+1;if(s.gone){pic.close();return}frame(s,pic);if(s.then){const f=s.then;s.then=null;f(s)}}
    else if(s.pop&&res.status===404){if(!s.gone)unpop(s);return}
    else{if(res.ok&&!s.side&&i>0&&!s.n0&&!s.none){s.none=true;s.syncSwitch();if(S[cur]===s)select(0);if(fit&&!solo)seeAll(true)}
     s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
@@ -1736,7 +1737,7 @@ const near2=n=>Math.round(n*100)/100
 async function mirror(){
  for(let wait=0;;){
   await new Promise(f=>setTimeout(f,wait));if(document.hidden){wait=1000;continue}
-  const v=shade?{w:room.clientWidth,h:room.clientHeight,hide:1}:{w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
+  const s0=S[cur],net=[S.reduce((n,s)=>n+(s.count||0),0),Math.round(s0.trip||0),Math.round(s0.load||0),s0.mode==='swift'?1:0],v=shade?{w:room.clientWidth,h:room.clientHeight,hide:1}:{net,w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
    s:S.map(s=>[s.n,near2(s.y),near2(s.p),s.pop?s.slot:0,near2(s.k||1),hid(s)?1:0]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on})),
    spot:$('spot').hidden?null:[$('spot').style.transform.match(/-?[\d.]+/g).map(n=>Math.round(n)),$('spot').className]}
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
