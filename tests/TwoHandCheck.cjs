@@ -13,10 +13,10 @@ const source=section('const HAND=', 'function readHands')+
  section('function tell(kind','async function pump()')
 function setup(){
  return Function(`
- let seen=[],two=null,busy=false,handRuns=0,shade=false,firm=false,active=true,session=null,
+ let enabled=true,seen=[],two=null,busy=false,handRuns=0,shade=false,firm=false,active=true,session=null,
  solo=true,handed=2,yaw=0,pitch=0,sx=0,sy=0,cur=0,sending=true,lostAt=-1e9
  const line=[],S=[{e:{classList:{remove(){}}}}],document={elementsFromPoint:()=>[]}
- const $=()=>({videoWidth:1000,videoHeight:1000}),handMouse=()=>true,inside=()=>true,
+ const $=()=>({videoWidth:1000,videoHeight:1000}),handMouse=()=>enabled,inside=()=>true,
  aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}),where=e=>({x:e.clientX/1000,y:e.clientY/1000}),
  held=v=>v,local=(x,y)=>[x,y],grab=m=>({...m}),apply=()=>line.push({kind:'zoom'}),
  far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),toPage=p=>({x:p.x*1000,y:p.y*1000}),
@@ -24,7 +24,7 @@ function setup(){
  xNear=()=>null,cornerAt=()=>null
  ${source}
  hidden=()=>false
- return {readHands,line}
+ return {readHands,line,disable:()=>enabled=false,switchScreen:()=>S[0]={e:{classList:{remove(){}}}}}
  `)()
 }
 function hand(x,closed,y=500){
@@ -35,10 +35,12 @@ function hand(x,closed,y=500){
  return m
 }
 function run(rows){
- const {readHands,line}=setup()
+ const {readHands,line,disable,switchScreen}=setup()
  readHands([hand(250,false),hand(750,false)],1000)
  for(const [t,a,b,x=250,z=750,y=500,reverse=false] of rows){
-  const pair=[hand(x,a,y),hand(z,b,y)]
+  if(a==='disable'){disable();continue}
+  if(a==='switch'){switchScreen();continue}
+  const pair=[a===null?null:hand(x,a,y),b===null?null:hand(z,b,y)].filter(Boolean)
   readHands(reverse?pair.reverse():pair,1000+t)
  }
  return line.map(e=>e.kind==='click'?Math.round(e.x*1000):e.kind)
@@ -55,6 +57,18 @@ const cases=[
  ['duplicate detection',[[50,true,true,250,250],open],[250]],
  ['scroll',[close,[150,true,true,250,750,600],open],['scroll']],
  ['zoom',[close,[150,true,true,125,875],open],['zoom']],
+ ['lost hand',[close,[100,true,null],open],[]],
+ ['both lost',[close,[100,null,null],open],[]],
+ ['lost after release',[close,[100,false,true],[150,false,null],open],[]],
+ ['screen changed',[close,[100,'switch'],open],[]],
+ ['screen changed before overlap',[[50,true,false],[80,'switch'],[100,true,true],open],[]],
+ ['control disabled',[close,[100,'disable'],open],[]],
+ ['pinch restarted',[close,[100,false,true],[150,true,true],open],[]],
+ ['drag interrupted',[[50,true,false],[350,true,false,320],[400,true,true,320],[450,false,false,320]],['down','move','up']],
+ ['motion on release',[close,[150,false,false,250,750,600]],[]],
+ ['reverse release',[close,[100,true,false],open],[750,250]],
+ ['reverse same frame',[close,[150,false,false,250,750,500,true]],[250,750]],
+ ['repeat',[close,open,[300,true,true],[400,false,false]],[250,750,250,750]],
  ['long hold',[close,[900,true,true],[950,false,false]],[]],
 ]
 for(const [name,rows,want] of cases){

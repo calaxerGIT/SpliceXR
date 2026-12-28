@@ -1298,6 +1298,13 @@ function openAim(h,now){
  h.history=[]
  return total?{x:x/total,y:y/total}:h
 }
+function handPair(a,b){
+ return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(30,Math.hypot(a.x-b.x,a.y-b.y))}
+}
+function pairMotion(start,m){
+ if(Math.abs(m.d/start.d-1)>.18)return 'zoom'
+ if(Math.hypot(m.x-start.x,m.y-start.y)>18)return 'scroll'
+}
 function readHands(list,now){
  handRuns++;if(shade)return
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
@@ -1345,7 +1352,11 @@ function readHands(list,now){
    h.history.push({x:h.x,y:h.y,t:now})
   }
   const fake=hidden(h,q,m,gap,now)
-  if(!h.pin&&gap<.3&&!fake)press(h,now);else if(h.pin&&gap>.48)release(h,now)
+  if(!h.pin&&gap<.3&&!fake)press(h,now);else if(h.pin&&gap>.48){
+   // Only an observed opening counts. A timeout or a mode change also calls release().
+   if(h.mouse?.kind==='paired')h.mouse.opened=now
+   release(h,now)
+  }
  }
  for(const o of left)if(now-o.at<HAND.lost)seen.push(o);else{o.spent=true;release(o,now)} // forgive a few missed frames
  if(flipped(up,now)){control(!active);show();return}
@@ -1361,15 +1372,44 @@ function readHands(list,now){
   seen.forEach(h=>h.spent=true);two=null;busy=false;closeOne();
   seeAll();$('now').textContent='All screens';setTimeout(()=>$('now').textContent=S[cur].n,1100);show();return}
  const pins=seen.filter(h=>h.pin)
- if(pins.length===2){const[a,b]=pins,m={x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(30,Math.hypot(a.x-b.x,a.y-b.y))}
-  dropMouse(a);dropMouse(b);a.spent=b.spent=true;busy='view'
-  if(!two){two=grab(m);two.at=where({clientX:m.x,clientY:m.y});two.last=m}
+ if(pins.length===2){const[a,b]=pins,m=handPair(a,b)
+  busy='view'
+  if(!two){
+   two=grab(m);two.at=where({clientX:m.x,clientY:m.y});two.last=m
+   // Reserve both original targets until we can distinguish two taps from a gesture.
+   if(handMouse()&&handed===2&&pins.every(h=>!h.spent&&h.mouse?.kind==='tap'&&h.mouse.screen===S[cur])){
+    two.screen=S[cur]
+    two.taps=pins.map(h=>{h.mouse.kind='paired';return {h,mouse:h.mouse,start:h.t0}})
+   }else{dropMouse(a);dropMouse(b)}
+  }
   else if(!handMouse())apply(two,m,true)
   else{ // hands moving apart or together zoom the view, and hands moving side by side scroll the PC
-   if(!two.kind){if(Math.abs(m.d/two.d-1)>.18)two.kind='zoom';else if(Math.hypot(m.x-two.x,m.y-two.y)>18)two.kind='scroll'}
+   if(!two.kind)two.kind=pairMotion(two,m)
    if(two.kind==='zoom')apply(two,m,true)
-   else if(two.kind){const[dx,dy]=local(m.x-two.last.x,m.y-two.last.y);tell('scroll',two.at,{dx:-dx*5,dy:dy*5});two.last=m}}}
- else{two=null;if(pins[0]&&pins[0].at===now)carry(pins[0],now);else busy=false}
+   else if(two.kind){const[dx,dy]=local(m.x-two.last.x,m.y-two.last.y);tell('scroll',two.at,{dx:-dx*5,dy:dy*5});two.last=m}}
+  a.spent=b.spent=true
+ }
+ // Wait for both releases so a lost hand cannot turn a zoom into a single click.
+ if(two?.taps){
+  const taps=two.taps
+  const [{h:a},{h:b}]=taps
+  const valid=!two.kind&&handMouse()&&two.screen===S[cur]&&handed===2&&
+   !pairMotion(two,handPair(a,b))&&
+   taps.every(({h,mouse,start})=>h.at===now&&h.t0===start&&!h.wait&&!h.little&&
+    now-start<=HAND.drag&&(mouse.opened!==undefined||h.mouse===mouse)&&
+    Math.hypot(h.x-h.x0,h.y-h.y0)<=HAND.two)
+  if(!valid)two.taps=null
+  else if(taps.every(t=>t.mouse.opened!==undefined)){
+   // The PC has one pointer. Queue clicks in release order with a stable tie break.
+   taps.sort((a,b)=>a.mouse.opened-b.mouse.opened||a.start-b.start||a.mouse.at.x-b.mouse.at.x)
+   for(const {h,mouse} of taps){h.flash=now+HAND.flash;tell('click',mouse.at)}
+   two.taps=null
+  }
+ }
+ if(pins.length!==2){
+  if(!two?.taps)two=null
+  if(pins[0]&&pins[0].at===now)carry(pins[0],now);else busy=false
+ }
  pointing()
  if(!solo){ // near the top right corner the X shows up, and a corner a pinch would take lights up
   showX(seen.map(h=>h.wait?null:h.x1||xNear(h,90)).find(Boolean)?.s)
@@ -1395,7 +1435,7 @@ function press(h,now){
  h.button=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.matches?.('#apps,#lock,#fresh,#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
  {const x=h.button||solo?null:xNear(from,90);h.x1=x?.on?x:null;if(h.x1)holdX(x.s)}
  h.corner=h.button||solo||h.x1?null:cornerAt(from,30);h.screen=h.corner?S.indexOf(h.corner.s):h.button||solo?-1:at(e)
- if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p}}else h.spent=true}
+ if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p,screen:S[cur]}}else h.spent=true}
  if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
 }
 function carry(h,now){
