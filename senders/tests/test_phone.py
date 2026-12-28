@@ -1,4 +1,5 @@
 import http.client
+import json
 import threading
 import unittest
 
@@ -112,9 +113,9 @@ class PhoneLink(unittest.TestCase):
         for bad in ({"X_Splice_Mirror": "x"}, {"Origin": "https://x"}, {"Tailscale_User_Login": "other@example.com"}):
             self.assertEqual(self.ask("/mirror", "POST", b"{}", **{**good, **bad})[0], 403)
         self.assertEqual(self.ask("/mirror", "POST", b"[]", **good)[0], 400)
-        self.assertEqual(self.ask("/mirror", "POST", b'{"yaw":1}', **good), (200, b'{"watching": false}'))
+        self.assertEqual(self.ask("/mirror", "POST", b'{"yaw":1}', **good), (200, json.dumps({"watching": False, "build": phone.build_of([phone.ROOM / "index.html"])}).encode()))
         self.assertEqual(mirror.get(), b'{"yaw":1}')
-        self.assertEqual(self.ask("/mirror", "POST", b"{}", **good)[1], b'{"watching": true}')
+        self.assertIn(b'"watching": true', self.ask("/mirror", "POST", b"{}", **good)[1])
         self.assertEqual(self.ask("/mirror", **me)[0], 404)   # only the PC's own window reads it
 
     def test_account(self):
