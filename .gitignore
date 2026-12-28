@@ -17,3 +17,4 @@ __pycache__/
 .venv/
 .DS_Store
 senders/mouse-log.txt
+senders/remembered.txt

@@ -1,7 +1,7 @@
 """Share this PC's monitors and watch them from your own phone.
 
 View only unless you type 'control' at the start, which also lets your phone use this PC's mouse
-until this window closes. There is no keyboard control.
+until this window closes. The only keys it can press are those for switching programs (Alt+Tab).
 
     python phone.py            share up to three monitors, left to right
     python phone.py --local    this PC only, no phone link
@@ -10,7 +10,9 @@ The phone link uses Tailscale Serve: HTTPS, reachable only by devices signed in 
 Tailscale account. Nothing listens on the local network or the public internet.
 """
 import argparse
+import hashlib
 import json
+import os
 import secrets
 import shutil
 import subprocess
@@ -27,7 +29,7 @@ sys.path.insert(0, str(HERE))
 
 from server import Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
-from splicesend.mouse import Mouse  # noqa: E402
+from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
 from splicesend.priority import Priority  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
@@ -41,6 +43,80 @@ PROGRAM = ("Discord.exe", "Discord")      # gets a tall screen of its own while 
 TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
          "vision_wasm_internal.wasm": "application/wasm", "hand_landmarker.bin": "application/octet-stream",
          "LICENSE.txt": "text/plain; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8"}
+
+
+UPDATED = 75            # exit code: new files are here, start again
+REMEMBER = HERE / "remembered.txt"
+
+
+def program_files():
+    return sorted([*HERE.glob("*.py"), *(HERE / "splicesend").glob("*.py"), *(HERE.parent / "sim").glob("*.py")])
+
+
+def build_of(files):
+    """A short name for the contents of these files. None while one of them cannot be read."""
+    total = hashlib.sha256()
+    try:
+        for f in files:
+            total.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
+    except OSError:
+        return None
+    return total.hexdigest()[:12]
+
+
+def wait_for_update(stop, settle=3.0, every=1.0):
+    """Return once the program's own files have changed, have stopped changing and all still parse."""
+    first = last = build_of(program_files())
+    since = time.monotonic()
+    told = None
+    while not stop.wait(every):
+        now = build_of(program_files())
+        if now != last:
+            last, since = now, time.monotonic()
+        elif now and now != first and now != told and time.monotonic() - since >= settle:
+            try:
+                for f in program_files():
+                    compile(f.read_text(encoding="utf-8"), str(f), "exec")
+                return True
+            except (SyntaxError, ValueError, OSError) as e:
+                told = now
+                print(f"The new version has a mistake, so this one keeps running: {e}", flush=True)
+    return False
+
+
+def is_admin():
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
+def keep_running(choice, extra):
+    """Run the sharing part, and run it again when its files are updated. The answer given at the
+    start, and the page's tokens, carry over, so the phone does not have to reload."""
+    env = {**os.environ, "SPLICE_TOKENS": secrets.token_urlsafe(24) + " " + secrets.token_urlsafe(24)}
+    fresh = False   # True for a version that has only just arrived
+    while True:
+        began = time.monotonic()
+        child = subprocess.Popen([sys.executable, "phone.py", "--run", choice, *extra], cwd=HERE, env=env)
+        while True:
+            try:
+                code = child.wait()
+                break
+            except KeyboardInterrupt:
+                continue   # the sharing part got it too, and is stopping
+        if code == UPDATED:
+            print("\nUpdated. Starting the new version.\n", flush=True)
+            fresh = True
+            continue
+        if code == 0 or not fresh or time.monotonic() - began > 30:
+            return code
+        print("This version stopped with an error. Waiting for a fixed one. Press Ctrl+C to quit.", flush=True)
+        try:
+            wait_for_update(threading.Event())
+        except KeyboardInterrupt:
+            return code
 
 
 class SideFeed:
@@ -117,7 +193,8 @@ class Phone(Handler):
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
                                 f"window.spliceSide={side};window.spliceMirror="
-                                f"{json.dumps(self.server.mirror_token if self.server.mirror else None)}</script><style>", 1)
+                                f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
+                                f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
         if self.path.startswith("/hands/") and self.path[7:] in TYPES:
             file = ROOM / "hands" / self.path[7:]
@@ -162,7 +239,7 @@ class Phone(Handler):
                     raise ValueError
             except (ValueError, TypeError):
                 return self.reply(status=400)
-            return self.reply(json.dumps({"watching": self.server.mirror.put(body)}).encode())
+            return self.reply(json.dumps({"watching": self.server.mirror.put(body), "build": build_of([ROOM / "index.html"])}).encode())
         """Mouse only, and only after 'control' was typed on this PC. The token comes from our own
         page and the origin must be ours, so another site open on the phone cannot send clicks."""
         log = self.server.log
@@ -187,7 +264,10 @@ class Phone(Handler):
             slot = e["slot"]
             if type(slot) is not int:
                 raise ValueError
-            done = self.server.mouse.act(slot, e["kind"], e["x"], e["y"], e.get("dx", 0), e.get("dy", 0))
+            if e["kind"] in SWITCH:
+                done = self.server.mouse.switch(e["kind"], e.get("dx", 0))
+            else:
+                done = self.server.mouse.act(slot, e["kind"], e["x"], e["y"], e.get("dx", 0), e.get("dy", 0))
         except CaptureError as e:
             log and log.note("failed", f"{e}", 5)
             return self.reply(status=409)
@@ -199,7 +279,7 @@ class Phone(Handler):
             return self.reply(json.dumps({"why": "error on the PC: " + repr(e)}).encode(), 500)
         if log:
             result = {True: "done", False: "NOT accepted by Windows"}.get(done, "BLOCKED, that window runs as administrator")
-            quiet = 2 if e["kind"] in ("move", "scroll") else 0
+            quiet = 2 if e["kind"] in ("move", "scroll", "tabstep") else 0
             log.note(e["kind"], f"{e['x']:.3f} {e['y']:.3f} {result}" + self.server.mouse.where(), quiet)
         if done == "admin":
             return self.reply(b'{"why":"admin"}', 409)
@@ -244,8 +324,11 @@ def watch_server(desk, side, mirror, port=WATCH_PORT):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.desk, srv.login, srv.share = desk, login, False
-    srv.side, srv.mirror, srv.mirror_token = side, mirror, secrets.token_urlsafe(24)
-    srv.mouse, srv.origin, srv.token, srv.log = mouse, origin, secrets.token_urlsafe(24), None
+    srv.side, srv.mirror = side, mirror
+    kept = os.environ.get("SPLICE_TOKENS", "").split()   # the same after an update, so open pages keep working
+    tokens = kept if len(kept) == 2 and min(map(len, kept)) >= 32 else [secrets.token_urlsafe(24) for _ in range(2)]
+    srv.mirror_token = tokens[0]
+    srv.mouse, srv.origin, srv.token, srv.log = mouse, origin, tokens[1], None
     return srv
 
 
@@ -291,11 +374,13 @@ def phone_link(desk, mouse=None, side=None, mirror=None):
     return subprocess.Popen([exe, "serve", str(PHONE_PORT)])
 
 
-def main():
+def share(argv=None):
     p = argparse.ArgumentParser(description="Share this PC's monitors with your own phone.")
     p.add_argument("--local", action="store_true", help="no phone link")
     p.add_argument("--no-discord", action="store_true", help="do not give Discord a screen")
-    args = p.parse_args()
+    p.add_argument("--ask", action="store_true", help="ask again, even if the answer is remembered")
+    p.add_argument("--run", choices=("share", "control"), help=argparse.SUPPRESS)
+    args = p.parse_args(argv)
     reason = unsupported_reason()
     if reason:
         raise SystemExit(reason)
@@ -314,12 +399,27 @@ def main():
     windows = sys.platform.startswith("win") and not args.local
     if windows and not args.no_discord:
         print(f"  {PROGRAM[1]}, on a screen of its own, whenever its window is open. It is made tall and narrow once.")
-    print("\n  share    view only" + ("\n  control  view, and let your phone use this PC's mouse" if windows else ""))
-    if not sys.stdin.isatty():
-        raise SystemExit("Nothing was shared: nobody is here to confirm.")
-    answer = input("Type one of these to start: ").strip().lower()
-    if answer != "share" and not (windows and answer == "control"):
-        raise SystemExit("Nothing was shared.")
+    if not args.run:
+        print("\n  share    view only" + ("\n  control  view, and let your phone use this PC's mouse" if windows else ""))
+        if windows:
+            print("  always   the same as control, and do not ask again on this PC")
+    if args.run:
+        answer = args.run
+    else:
+        answer = ""
+        if REMEMBER.exists() and not args.ask and windows and REMEMBER.read_text(encoding="utf-8").strip() == "control":
+            answer = "control"
+            print(f"\nStarting with control, as you chose before. To be asked again, delete {REMEMBER.name} in the senders folder.")
+        if not answer:
+            if not sys.stdin.isatty():
+                raise SystemExit("Nothing was shared: nobody is here to confirm.")
+            answer = input("Type one of these to start: ").strip().lower()
+            if windows and answer == "always":
+                REMEMBER.write_text("control\n", encoding="utf-8")
+                answer = "control"
+        if answer != "share" and not (windows and answer == "control"):
+            raise SystemExit("Nothing was shared.")
+        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on])
     mouse, side, feed, window = None, None, None, None
     if windows and not args.no_discord:
         from splicesend.windows import ProgramWindow, WindowBackend
@@ -363,20 +463,36 @@ def main():
                     print(f"{PROGRAM[1]}: {said}", flush=True)
                 time.sleep(1)
         threading.Thread(target=tell, daemon=True).start()
+    stop, updated = threading.Event(), []
+    if is_admin():   # anything that can write to this folder would otherwise gain administrator rights
+        print("Running as administrator, so updates wait until you start it again.")
+    else:
+        def watch():
+            if wait_for_update(stop):
+                updated.append(True)
+                cli.halt()
+        threading.Thread(target=watch, daemon=True).start()
     try:
-        return cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", *maps]),
+        code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", *maps]),
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
                        + " Press Ctrl+C to stop.")
     except (cli.UsageError, CaptureError) as e:
         raise SystemExit(f"Error: {e}") from e
+    else:
+        return UPDATED if updated else code
     finally:
+        stop.set()
         if feed:
             feed.stop()
         if mouse:
             mouse.release()
         if link:
             link.terminate()
+            try:
+                link.wait(5)   # so that the next one can open the same address
+            except subprocess.TimeoutExpired:
+                link.kill()
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(share())

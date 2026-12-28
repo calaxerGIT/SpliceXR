@@ -61,6 +61,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #spot{position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px;border:2px solid #fff;outline:2px solid #0c1420;border-radius:50%;pointer-events:none;z-index:2}#spot.down{background:#66e3cb99}#spot[hidden]{display:none}
 .watch,.watch body{height:100%;overflow:hidden}.watch header,.watch main,.watch #type,.watch #nocam,.watch #stage button,.watch #now,.watch #dot,.watch #tip,.watch #tools,.watch #zoom,.watch #modes{display:none!important}
 .watch #stage{position:fixed;left:50%;top:50%;margin:0;pointer-events:none}.watch.lost #stage{visibility:hidden}.watch.lost body::before{content:'Waiting for your phone. Open Splice XR on it.';position:fixed;inset:0;display:grid;place-items:center;font-size:24px;color:var(--soft)}
+#fresh{position:absolute;left:50%;top:8px;transform:translateX(-50%);min-height:40px;padding:0 16px;border:0;border-radius:99px;background:var(--on);color:#0c1420;font-weight:600;font-size:15px;z-index:4}#fresh[hidden]{display:none}#stage:not(.bare):not(.wide) #fresh{top:auto;bottom:64px}
 #modes{position:absolute;right:8px;top:104px;display:flex;gap:6px;z-index:1}#stage.wide:not(.bare) #modes{right:122px;top:54px}#stage.bare #modes{right:6px;top:56px;flex-direction:column;gap:10px;z-index:3}#modes button{position:relative;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:#263a5a;font-size:14px;font-weight:600}#modes button::after{content:'';position:absolute;inset:-5px -3px}#modes button[aria-pressed=true]{background:var(--on);color:#0c1420}
 #zfit{position:absolute;left:8px;top:6px;width:84px;height:64px;border:0;border-radius:12px;background:#263a5a;font-size:19px;font-weight:600}#stage.bare #zfit{display:none}
 #dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference}
@@ -69,7 +70,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
-<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit">Fit</button><div id="now" aria-live="polite">PC 2</div>
+<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit">Fit</button><button id="fresh" hidden>Update ready</button><div id="now" aria-live="polite">PC 2</div>
 <canvas id="hands"></canvas><div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><button id="live" hidden aria-label="Stop camera">Stop</button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
 <div id="modes" role="group" aria-label="Hand mode"><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false">1h</button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false">2h</button></div>
 <div id="tools"><button id="open">Open</button><button id="typeb" hidden>Type</button><button id="turn" aria-pressed="false">Rotate</button><button id="full">Full screen</button></div></div>
@@ -282,11 +283,12 @@ function apply(p,m,hands){const k=m.d/p.d,[dx,dy]=local(m.x-p.x,m.y-p.y)
 const handMouse=()=>solo&&active&&!locked&&!!S[cur].live&&!!window.spliceControl
 let pointer=null,hover={x:-9,y:-9},lostAt=-1e9
 const aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}) // exactly where the thumb and finger meet
-function dropMouse(h){if(h.mouse?.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
+function dropTab(h){if(h.tab){tell('tabcancel',h.tab.at);h.tab=null}h.long=0}
+function dropMouse(h){dropTab(h);if(h.mouse?.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
 function pointing(){ // the open hand moves the PC's pointer
  if(!handMouse())return
  if(!seen.includes(pointer))pointer=seen.find(h=>!h.wait)||null
- const h=pointer;if(!h||h.pin||h.wait||h.little)return
+ const h=pointer;if(!h||h.pin||h.wait||h.little||h.tab||h.long)return
  const e=aimed(h),at=where(e);if(!inside(at)){$('spot').hidden=true;return}
  if(Math.hypot(at.x-hover.x,at.y-hover.y)>.003){hover=at;tell('move',at)}}
 // Locked: the view stays put and touches work the PC's mouse. Tap to click, hold for a right click,
@@ -333,11 +335,11 @@ async function pump(){
    else if(!r.ok)throw Error((await r.json().catch(()=>({}))).why||'code '+r.status)}
   catch(x){const lost='Mouse stopped: '+(x.name==='TimeoutError'||x.name==='TypeError'?'the PC did not answer':x.message)+'.';line.length=0;lostAt=performance.now();if(!locked)hint(lost);if(locked){lock(false);hint(lost)}}}
  sending=false}
-setInterval(()=>{if(touch?.kind==='drag')tell('move',touch.at);for(const h of seen)if(h.mouse?.kind==='drag')tell('move',h.mouse.at)},500) // so the PC knows a still finger is still down
+setInterval(()=>{if(touch?.kind==='drag')tell('move',touch.at);for(const h of seen){if(h.mouse?.kind==='drag')tell('move',h.mouse.at);if(h.tab)tell('tabstep',h.tab.at,{dx:0})}},500) // so the PC knows a still finger is still down
 const mean=()=>{const a=[...fingers.values()],x=a.reduce((n,p)=>n+p.clientX,0)/a.length,y=a.reduce((n,p)=>n+p.clientY,0)/a.length
  return{clientX:x,clientY:y,x,y,d:a.length>1?Math.max(20,Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY)):20}}
 function touched(e){
- if(!locked||!solo||e.target.closest('#lock,#flip,#modes'))return
+ if(!locked||!solo||e.target.closest('#lock,#flip,#modes,#fresh'))return
  e.stopImmediatePropagation();e.preventDefault()
  const p={clientX:e.clientX,clientY:e.clientY}
  if(e.type==='pointerdown'){
@@ -369,7 +371,7 @@ function touched(e){
   $('spot').className=''
  }}
 for(const n of['pointerdown','pointermove','pointerup','pointercancel'])room.addEventListener(n,touched,true)
-room.onpointerdown=e=>{if(e.target.closest('#tools,#modes,#live,#flip,#zoom,#zfit,#lock'))return
+room.onpointerdown=e=>{if(e.target.closest('#tools,#modes,#live,#flip,#zoom,#zfit,#lock,#fresh'))return
  room.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
  if(pts.size>1){clearTimeout(hold);drag=null;if(pts.size===2)pinch=grab(mid());return}
  drag={x:e.clientX,y:e.clientY,yaw,pitch,far:0,dx:0,dy:0,sx,sy};$('text').blur()
@@ -553,7 +555,7 @@ let finder=null,wanted=false,seen=[],two=null,lastRun=0,lastFrame=-1
 const ink=$('hands').getContext('2d')
 function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width;drawn=[]}
 $('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
-const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. In 2h, pinching with both hands zooms in on the spot between them. Touch your thumb to your pinky, or clap in 2h, to see all the screens. In 2h, the pinky on an open screen only zooms it back out.'
+const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse, and touching your thumb to your middle finger switches programs. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. In 2h, pinching with both hands zooms in on the spot between them. Touch your thumb to your pinky, or clap in 2h, to see all the screens. In 2h, the pinky on an open screen only zooms it back out.'
 const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
 // Hands are always drawn, but they only act on the screens while control is on.
 let active=false,flip={from:0,last:-1e9,done:false}
@@ -649,7 +651,17 @@ function readHands(list,now){
   if(little<.32&&gap>.48&&reach(q,8,5)>1.35&&reach(q,12,9)>1.35){h.little||=now;h.spent=true;release(h,now)
    if(active&&!h.wait&&!h.sent&&now-h.little>=110)h.sent=all=true;continue}
   if(little>.45){h.little=0;h.sent=false}
-  if(!active||h.wait||h.little)continue
+  if(!active||h.wait||h.little){dropTab(h);continue}
+  // Thumb to middle finger, with the pointing finger up: switch programs on the PC. Move sideways to choose, let go to switch.
+  const long=far(q[4],q[12])/palm
+  if(h.tab){
+   if(long>.5||!handMouse()){tell('tabend',h.tab.at);h.tab=null;h.wait=true;continue}
+   const n=Math.round(local(h.x-h.tab.x,h.y-h.tab.y)[0]/48);if(n!==h.tab.n){tell('tabstep',h.tab.at,{dx:Math.max(-20,Math.min(20,n-h.tab.n))});h.tab.n=n}
+   continue}
+  if(!h.pin&&handMouse()&&long<.32&&gap>.42&&reach(q,8,5)>1.3&&little>.45){h.long||=now
+   if(now-h.long>=90){const at=where(aimed(h));h.tab={x:h.x,y:h.y,n:0,at:{x:held(at.x),y:held(at.y)}};h.open=null;tell('tabstart',h.tab.at);hint('Move left or right to choose, let go to switch')}
+   continue}
+  h.long=0
   if(!h.pin&&gap>.5)h.open={x:h.x,y:h.y,t:now}
   if(!h.pin&&gap<.3)press(h,now);else if(h.pin&&gap>.48)release(h,now)
  }
@@ -680,7 +692,7 @@ function press(h,now){
  const e=aimed(h,from)
  h.mouse=null
  Object.assign(h,{pin:true,spent:false,moved:false,t0:now,x0:h.x,y0:h.y,yaw,pitch,sx,sy})
- h.button=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.matches?.('#lock,#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
+ h.button=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.matches?.('#lock,#fresh,#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
  h.screen=h.button||solo?-1:at(e)
  if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p}}else h.spent=true}
  if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
@@ -701,6 +713,7 @@ function carry(h){
  else{busy='view';yaw=Math.max(-75,Math.min(75,h.yaw-dx*d));pitch=Math.max(-32,Math.min(30,h.pitch+dy*d));view()}
 }
 function release(h,now){
+ if(h.spent)dropTab(h)
  if(!h.pin)return
  h.pin=false;busy=false;$('spot').className=''
  const m=h.mouse;dropMouse(h)
@@ -739,6 +752,7 @@ $('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;place(s)});closeOne();seeA
  if(a==='move')$('mh').textContent='If you allowed movement, tap Move my phone again to start it.'}
 const ro=new ResizeObserver(()=>{stage.classList.toggle('wide',(full||lying.matches)&&room.clientWidth>room.clientHeight*1.5);view();if(fit)seeAll(true);paint()});ro.observe(room)
 // The live view: the phone sends where it looks and what is open, and a window on the PC draws the same.
+$('fresh').onclick=()=>location.reload()
 const near2=n=>Math.round(n*100)/100
 async function mirror(){
  for(let wait=0;;){
@@ -747,7 +761,10 @@ async function mirror(){
    s:S.map(s=>[s.n,near2(s.y),near2(s.p)]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on})),
    spot:$('spot').hidden?null:[$('spot').style.transform.match(/-?[\d.]+/g).map(n=>Math.round(n)),$('spot').className]}
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
-   wait=r.ok&&(await r.json()).watching?60:2000}catch{wait=3000}}}
+   const a=r.ok?await r.json():{};wait=a.watching?60:2000
+   if(a.build&&window.spliceBuild&&a.build!==window.spliceBuild&&$('fresh').hidden){
+    if(stream||moving||document.activeElement===$('text'))$('fresh').hidden=false // a reload makes Safari ask for the camera again, so wait for a tap
+    else location.reload()}}catch{wait=3000}}}
 async function watchPhone(){
  const root=document.documentElement;root.classList.add('watch');byLook=false;fit=false
  let to=null,size=''

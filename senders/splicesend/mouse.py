@@ -1,7 +1,8 @@
 """Move this Windows PC's mouse for an already authorized viewer.
 
 Nothing here decides who may use it. phone.py does that, and only creates a Mouse after the person
-at the PC has typed 'control'. There is no keyboard input and nothing runs programs directly.
+at the PC has typed 'control'. The only keys it can press are Alt, Tab, Shift and Escape, to switch
+between open programs. It cannot type.
 """
 import sys
 import threading
@@ -9,6 +10,8 @@ import time
 
 HOLD = 1.5            # seconds without news before a held button is let go
 KINDS = ("move", "down", "up", "click", "right", "scroll")
+SWITCH = ("tabstart", "tabstep", "tabend", "tabcancel")   # Alt+Tab, held open while choosing
+_ALT, _TAB, _SHIFT, _ESC = 0x12, 0x09, 0x10, 0x1B
 _MOVE, _DOWN, _UP, _RDOWN, _RUP, _WHEEL, _HWHEEL = 0x1, 0x2, 0x4, 0x8, 0x10, 0x800, 0x1000
 
 
@@ -22,12 +25,22 @@ class WindowsPointer:
             _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD),
                         ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
 
-        class Input(ctypes.Structure):   # MOUSEINPUT is the largest member of the real union
-            _fields_ = [("type", wintypes.DWORD), ("mi", MouseInput)]
+        class KeyInput(ctypes.Structure):
+            _fields_ = [("key", wintypes.WORD), ("scan", wintypes.WORD), ("flags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+        class Either(ctypes.Union):
+            _fields_ = [("mi", MouseInput), ("ki", KeyInput)]
+
+        class Input(ctypes.Structure):
+            _anonymous_ = ("either",)
+            _fields_ = [("type", wintypes.DWORD), ("either", Either)]
         self._mi, self._input = MouseInput, Input
         self._user = ctypes.WinDLL("user32", use_last_error=True)
         self._user.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]
         self._user.SendInput.restype = wintypes.UINT
+        self._user.GetForegroundWindow.restype = wintypes.HWND
+        self._user.MapVirtualKeyW.argtypes, self._user.MapVirtualKeyW.restype = [wintypes.UINT] * 2, wintypes.UINT
         self._user.GetSystemMetrics.argtypes = [ctypes.c_int]
         self._user.GetSystemMetrics.restype = ctypes.c_int
 
@@ -60,10 +73,17 @@ class WindowsPointer:
 
     def refused(self, x, y):
         """Windows drops our clicks on administrator windows without telling us, so look first."""
+        return self._outranks(self._user.WindowFromPoint(self._wintypes.POINT(x, y)))
+
+    def keys_refused(self):
+        """The same for keys, which go to the window in front."""
+        return self._outranks(self._user.GetForegroundWindow())
+
+    def _outranks(self, window):
         if self.admin:
             return False
         w, c = self._wintypes, self._c
-        window, pid = self._user.WindowFromPoint(w.POINT(x, y)), w.DWORD()
+        pid = w.DWORD()
         if not window or not self._user.GetWindowThreadProcessId(window, c.byref(pid)):
             return False
         now = time.monotonic()
@@ -78,8 +98,9 @@ class WindowsPointer:
         return bool(answer)
 
     def _send(self, *events):
-        made = (self._input * len(events))(*[self._input(0, self._mi(x, y, data & 0xffffffff, flags, 0, 0))
-                                             for flags, x, y, data in events])
+        made = (self._input * len(events))()
+        for one, (flags, x, y, data) in zip(made, events):
+            one.type, one.mi = 0, self._mi(x, y, data & 0xffffffff, flags, 0, 0)
         # Fewer accepted than sent means Windows refused, for example on the lock screen.
         return self._user.SendInput(len(events), made, self._c.sizeof(self._input)) == len(events)
 
@@ -87,6 +108,15 @@ class WindowsPointer:
         left, top, width, height = [self._user.GetSystemMetrics(i) for i in (76, 77, 78, 79)]
         scaled = [int(((v - o) * 65536 + 32768) // max(1, n)) for v, o, n in ((x, left, width), (y, top, height))]
         return self._send((_MOVE | 0x8000 | 0x4000, *scaled, 0))   # absolute, whole desktop
+
+    def keys(self, *presses):
+        """presses: (key, down) pairs."""
+        made = (self._input * len(presses))()
+        for one, (key, down) in zip(made, presses):
+            one.type = 1
+            one.ki.key, one.ki.scan = key, self._user.MapVirtualKeyW(key, 0)
+            one.ki.flags = 0 if down else 2
+        return self._user.SendInput(len(presses), made, self._c.sizeof(self._input)) == len(presses)
 
     def where(self):
         spot = self._wintypes.POINT()
@@ -114,7 +144,7 @@ class Mouse:
         self._screens, self._monitors, self._pointer = dict(screens), monitors, pointer
         self._lock, self._windows = threading.Lock(), dict(windows or {})
         self.admin = getattr(pointer, "admin", False)
-        self._sent = None
+        self._sent, self._alt = None, False
         self._held, self._news, self._found, self._at = False, 0, {}, -1e9
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -163,6 +193,40 @@ class Mouse:
                 ok = self._pointer.wheel(dx, dy)
             return ok
 
+    def switch(self, kind, steps=0):
+        """Alt+Tab. Alt stays down between tabstart and tabend, and is let go if the phone disappears."""
+        if kind not in SWITCH or type(steps) is not int or abs(steps) > 20:
+            raise ValueError
+        tab = [(_TAB, True), (_TAB, False)]
+        with self._lock:
+            self._news, self._sent = time.monotonic(), None
+            if kind == "tabstart":
+                self._let_go()
+                if self._pointer.keys_refused():
+                    return "admin"
+                if self._alt:
+                    return True
+                self._alt = True
+                ok = self._pointer.keys((_ALT, True), *tab)
+                if not ok:
+                    self._release_alt()
+                return ok
+            if not self._alt:
+                return False
+            if kind == "tabstep":
+                if not steps:
+                    return True
+                back = steps < 0
+                return self._pointer.keys(*([(_SHIFT, True)] if back else []), *(tab * abs(steps)),
+                                          *([(_SHIFT, False)] if back else []))
+            return self._release_alt(kind == "tabcancel")
+
+    def _release_alt(self, cancel=False):
+        if not self._alt:
+            return True
+        self._alt = False
+        return self._pointer.keys(*([(_ESC, True), (_ESC, False)] if cancel else []), (_ALT, False))
+
     def _let_go(self):
         if not self._held:
             return True
@@ -177,10 +241,12 @@ class Mouse:
     def release(self):
         with self._lock:
             self._let_go()
+            self._release_alt(True)
 
     def _watch(self):   # a phone that drops off mid-drag must not leave the button down
         while True:
             time.sleep(.2)
             with self._lock:
-                if self._held and time.monotonic() - self._news > HOLD:
+                if time.monotonic() - self._news > HOLD:
                     self._let_go()
+                    self._release_alt(True)

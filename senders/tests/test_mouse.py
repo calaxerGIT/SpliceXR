@@ -15,6 +15,13 @@ class Pointer:
     def refused(self, x, y):
         return self.above
 
+    def keys_refused(self):
+        return self.above
+
+    def keys(self, *presses):
+        self.log += presses
+        return self.accept
+
     def move(self, x, y):
         self.log.append(("move", x, y))
         return self.accept
@@ -68,6 +75,27 @@ class MouseTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.m.act(1, kind, x, y, dx)
         self.assertEqual(self.p.log, [])
+
+    def test_switching_programs(self):
+        alt, tab, shift, esc = 0x12, 0x09, 0x10, 0x1B
+        t = [(tab, True), (tab, False)]
+        self.assertFalse(self.m.switch("tabstep", 1))   # nothing without a start
+        self.assertFalse(self.m.switch("tabend"))
+        self.m.switch("tabstart"), self.m.switch("tabstep", 2), self.m.switch("tabstep", 0), self.m.switch("tabstep", -1), self.m.switch("tabend")
+        self.assertEqual(self.p.log, [(alt, True), *t, *t, *t, (shift, True), *t, (shift, False), (alt, False)])
+        self.p.log.clear()
+        self.m.switch("tabstart"), self.m.switch("tabcancel")
+        self.assertEqual(self.p.log[-3:], [(esc, True), (esc, False), (alt, False)])
+        self.m.switch("tabstart")
+        time.sleep(2)   # the phone vanished
+        self.assertEqual(self.p.log[-1], (alt, False))
+        self.p.log.clear()
+        self.p.above = True
+        self.assertEqual(self.m.switch("tabstart"), "admin")
+        self.assertEqual(self.p.log, [])
+        for bad in (("type", 0), ("tabstep", 21), ("tabstep", 1.0)):
+            with self.assertRaises(ValueError):
+                self.m.switch(*bad)
 
     def test_administrator_window(self):
         self.p.above = True
