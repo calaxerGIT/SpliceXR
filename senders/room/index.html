@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Splice XR phone demo</title>
+<meta name="claude:search" content="An interactive demo of Splice XR, a five-screen spatial workspace. Drag to look around, hold a screen to open it full size, or go full screen and rotate. A dark room with three PC monitors, a Linux terminal and an iPhone screen, all simulated. The screen in the middle is selected and receives what you type. Compares the width of view of different headsets.">
+<style>
+:root{color-scheme:dark;--bg:#0c1420;--card:#18243a;--ink:#ecf1ff;--soft:#a9bbd6;--on:#66e3cb}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+html{scroll-padding-top:62svh}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{padding:14px 16px 10px;max-width:1240px;margin:auto}
+h1{font-size:26px;line-height:1.05;margin:0 0 4px;font-weight:600}
+header p{margin:0;color:var(--soft);font-size:15px}
+#stage{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;flex-direction:column}
+#stage.full{position:fixed;z-index:9;left:0;top:0;width:100vw;height:var(--vh,100dvh)}
+#stage.full.turn{width:var(--vh,100dvh);height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}
+#stage.full.turn.ccw{transform:translateY(var(--vh,100dvh)) rotate(-90deg)}
+#stage.full #room{flex:1;height:auto}
+#stage.wide #tools{flex-direction:column;top:8px}#stage.wide #zoom{flex-direction:column-reverse;right:auto;left:8px}#stage.wide #live{left:100px;bottom:auto;top:6px}
+@media(orientation:landscape) and (max-height:560px){ /* phone on its side: screens on the left, controls on the right */
+ body{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:start}
+ body>header,body>main,body>#nocam{grid-column:2}
+ #stage{grid-column:1;grid-row:1/span 4;height:100dvh}#stage:not(.full) #room{flex:1;height:auto}
+ #turn{display:none}#type{padding:8px 12px}#tl{position:absolute;clip-path:inset(50%)}
+}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#cam[hidden],#live[hidden]{display:none}
+#cam.mirror{scale:-1 1}.turn #cam.mirror{scale:1 -1}.turn.ccw #cam,.turn.ccw #pic{transform:translate(-50%,-50%) rotate(90deg)}
+#hands{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.turn #cam{inset:auto;left:50%;top:50%;width:100cqh;height:100cqw;transform:translate(-50%,-50%) rotate(-90deg)}
+#stage.cam #solo{background:#070c1480}
+#live{position:absolute;left:8px;bottom:8px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#c4304a;color:#fff;font-size:15px;font-weight:600}
+#flip{position:absolute;left:72px;bottom:8px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#263a5a;font-size:15px}#flip[hidden]{display:none}#stage.wide #flip{left:164px;bottom:auto;top:6px}#stage.bare #flip,#stage.bare #live,#stage.bare #zoom{display:none}
+#zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}#zoom button{width:52px;height:48px;border:0;border-radius:10px;background:#263a5a;font-size:26px;line-height:1}
+#nocam{margin:0 16px 12px;padding:14px;border-radius:12px;background:#f0c36a;color:#201804}#nocam[hidden]{display:none}#nocam p{margin:0 0 10px;font-size:15px}
+#nocam button,#nocam label{display:inline-block;min-height:44px;padding:10px 14px;margin:0 6px 0 0;border:0;border-radius:10px;background:#201804;color:#fff;font-weight:600}
+#nocam input{position:absolute;opacity:0;width:1px;height:1px}
+#pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#pic[hidden]{display:none}.turn #pic{inset:auto;left:50%;top:50%;width:100cqh;height:100cqw;transform:translate(-50%,-50%) rotate(-90deg)}
+#stage.turn #type{display:none}
+#type{width:100%;max-width:1240px;margin:auto;padding:12px 16px 10px}
+.full #type{padding:8px 12px max(8px,env(safe-area-inset-bottom))}.full #tl{position:absolute;clip-path:inset(50%)}
+#tools{position:absolute;right:8px;top:6px;display:flex;gap:6px}
+#tools button{min-height:44px;padding:0 13px;border:0;border-radius:10px;background:#263a5a;font-size:15px}
+#tools button[aria-pressed=true]{background:var(--on);color:#0c1420;font-weight:600}
+#tip{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:88%;padding:8px 14px;border-radius:12px;background:#0c1420e6;color:var(--ink);font-size:15px;text-align:center;pointer-events:none;z-index:2}#tip[hidden]{display:none}
+#stage.bare #tools,#stage.bare #now,#stage.bare #type{display:none}
+#solo{position:absolute;inset:0;background:#070c14;display:grid;place-items:center}#solo[hidden],#tools [hidden]{display:none}
+#room{container-type:size;-webkit-touch-callout:none;position:relative;height:min(46svh,600px);overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
+ background:linear-gradient(#0e1a2c 0 58%,#142238 58%,#0a111c)}
+#scene{position:absolute;inset:0;overflow:hidden;isolation:isolate}#dot,#now,#zfit,#solo,#hands,#zoom,#live,#flip,#tools{z-index:1}
+#world,.panel{position:absolute;left:50%;top:50%;transform-style:preserve-3d}
+.panel{backface-visibility:hidden}
+.panel canvas{display:block;width:100%;height:100%;border-radius:12px;box-shadow:0 0 0 3px #2b3d5c}
+.panel.on canvas{box-shadow:0 0 0 7px var(--on)}
+#zfit{position:absolute;left:8px;top:6px;width:84px;height:64px;border:0;border-radius:12px;background:#263a5a;font-size:19px;font-weight:600}#stage.bare #zfit{display:none}
+#dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference}
+#now{position:absolute;left:12px;top:78px;padding:4px 12px;border-radius:99px;background:var(--on);color:#0c1420;font-weight:600;font-size:15px;pointer-events:none}
+</style>
+<header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
+<div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
+<button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
+<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Five simulated screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><div id="tip" hidden>Tap for buttons. Drag toward another screen to switch. Pinch in to go back.</div><button id="zfit">Fit</button><div id="now" aria-live="polite">PC 2</div>
+<canvas id="hands"></canvas><div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><button id="live" hidden aria-label="Stop camera">Stop</button><button id="flip" hidden aria-label="Switch between front and back camera">Flip</button>
+<div id="tools"><button id="open">Open</button><button id="typeb" hidden>Type</button><button id="turn" aria-pressed="false">Rotate</button><button id="full">Full screen</button></div></div>
+<div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
+<style>
+main{max-width:1240px;margin:auto;padding:14px 16px 40px;display:grid;gap:18px}
+label,.name{display:block;font-weight:600;margin-bottom:6px}
+#text{width:100%;height:48px;padding:0 14px;font-size:16px;border:2px solid #385072;border-radius:10px;background:var(--card)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row button{flex:1 1 auto;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:var(--card)}
+.row button[aria-pressed=true]{background:var(--on);color:#0c1420;font-weight:600}
+.hint{margin:8px 0 0;color:var(--soft);font-size:15px;max-width:68ch}
+</style>
+<main>
+<div><span class="name">Open a screen</span><div class="row" id="go"></div></div>
+<div><span class="name">Background</span><div class="row"><button id="bgroom" aria-pressed="true">Dark room</button><button id="bgcam" aria-pressed="false">Back camera</button><button id="bgfront" aria-pressed="false">Front camera</button></div>
+<p class="hint" id="ch" aria-live="polite">Shows the screens over what your camera sees. The picture stays on your phone and is not saved.</p></div>
+<div><span class="name">Hands</span><div class="row"><button id="handoff" aria-pressed="true">Off</button><button id="handon" aria-pressed="false">Use my hands</button><button id="handact" aria-pressed="false" hidden>Control</button></div>
+<p class="hint" id="hh" aria-live="polite">Raise your middle finger to the camera to turn hand control on or off. Downloads about 23 MB the first time.</p></div>
+<div><span class="name">Looking around</span><div class="row"><button id="bydrag" aria-pressed="true">Drag</button><button id="bymove" aria-pressed="false">Move my phone</button></div>
+<p class="hint" id="mh" aria-live="polite">Moving your phone turns your view, and the screens stay where they are.</p></div>
+<div><span class="name">Width of view</span><div class="row" id="fov"></div><p class="hint" id="fh"></p></div>
+<div><span class="name">Choosing a screen</span><div class="row" id="how"><button id="look" aria-pressed="true">By looking</button><button id="tap" aria-pressed="false">By tapping</button></div>
+<p class="hint">Looking switches after a short pause, so a quick glance does not move your typing.  This stands in for head direction on the glasses.</p></div>
+<div class="row"><button id="tidy">Put screens back</button></div>
+<p class="hint">Hand tracking uses <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker" style="color:inherit">Google MediaPipe</a> under the Apache 2.0 licence, and runs on this device.</p>
+<p class="hint" id="real">This demo is not connected to your PC. It shows the layout and controls, not real sharpness, speed or depth.</p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),R=1000,rad=Math.PI/180
+const S=[
+ {n:'PC 1',c:'#66e3cb',y:-27,p:9.7},{n:'PC 2',c:'#92acff',y:6.5,p:9.7},{n:'PC 3',c:'#ffbb77',y:-27,p:-9.7},
+ {n:'Linux',c:'#d3a1ff',y:6.5,p:-9.7},{n:'iPhone',c:'#ff93ac',y:30,p:0,tall:1}]
+const place=s=>s.e.style.transform=`rotateY(${-s.y}deg) rotateX(${-s.p}deg) translateZ(${-R}px)`
+const FOV=[['Close-up',38,'A comfortable size for a phone screen.'],
+ ['Xreal Aura, 70°',70,'What fits across the Aura’s 70° view. On the glasses this fills your vision, so it looks far larger than it does here.'],
+ ['Galaxy XR, 109°',109,'What fits across the Galaxy XR’s 109° view. Nearly every screen is visible without turning your head.']]
+let fit=true,solo=false,scale=500,lens=500,zoom=1,sz=1,sx=0,sy=0,yaw=0,pitch=9,fov=0,cur=1,byLook=true,want=1,since=0,typing=false
+S.forEach((s,i)=>{
+ s.text='';s.sent=[];s.q=1
+ const w=s.tall?190:560,h=s.tall?372:315,e=document.createElement('div')
+ e.className='panel';e.style.cssText=`width:${w}px;height:${h}px;margin:${-h/2}px 0 0 ${-w/2}px`;s.home=[s.y,s.p]
+ const k=document.createElement('canvas');k.width=s.tall?380:1120;k.height=s.tall?744:630
+ e.append(k);$('world').append(e);s.e=e;place(s);s.g=k.getContext('2d')
+ const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(i);$('go').append(b);s.b=b
+})
+{const b=document.createElement('button');b.textContent='See all';b.onclick=()=>{closeOne();seeAll()};b.id='all';$('go').prepend(b)}
+FOV.forEach((f,i)=>{const b=document.createElement('button');b.textContent=f[0];b.onclick=()=>{fov=i;zoom=1;fit=false;view()};$('fov').append(b)})
+
+function view(){
+ const r=$('room'),wide=r.clientWidth/2/Math.tan(FOV[fov][1]/2*rad)
+ const P=lens=Math.max(1,zoom)*(fov?wide:Math.min(wide,r.clientHeight*2.1)),back=R*(1/Math.min(1,zoom)-1) // below 1, step back from the screens
+ scale=P*Math.min(1,zoom) // close-up also has to fit the height
+ $('scene').style.perspective=P+'px'
+ $('world').style.transform=`translateZ(${P-back}px) rotateX(${pitch}deg) rotateY(${yaw}deg)`
+ ;[...$('fov').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===fov&&Math.abs(zoom-1)<.03))
+ $('fh').textContent=FOV[fov][2]
+}
+let aiming=0
+function aim(s){fit=false;aiming=performance.now()+450;const y0=yaw,p0=pitch,z0=zoom,z1=s.z||(zoom<.7?1:zoom),t0=performance.now(),ms=matchMedia('(prefers-reduced-motion:reduce)').matches?1:350
+ const step=t=>{const k=Math.min(1,(t-t0)/ms),q=k*(2-k);yaw=y0+(s.y-y0)*q;pitch=p0+(s.p-p0)*q;zoom=z0+(z1-z0)*q;view();if(k<1)requestAnimationFrame(step)}
+ requestAnimationFrame(step)}
+function select(i){
+ if(i!==cur){sz=1;sx=sy=0}
+ cur=want=i;sharp()
+ S.forEach((s,k)=>{s.e.classList.toggle('on',k===i);s.b.setAttribute('aria-pressed',k===i)})
+ $('now').textContent=S[i].n;$('tl').textContent='Type on '+S[i].n;$('text').value=S[i].text
+ S.forEach(draw);typebox();S[i].wake?.()
+}
+function fitted(){ // the view that holds every screen, wherever they have been moved
+ const wide=stage.classList.contains('wide'),w=room.clientWidth/2-(wide?$('tools').offsetWidth+14:6),h=room.clientHeight/2-(wide?8:54),P=lens/Math.max(1,zoom)
+ const ys=S.map(s=>s.y),ps=S.map(s=>s.p),corners=(y,p,back)=>S.flatMap(s=>[-1,1].flatMap(a=>[-1,1].map(b=>{
+  const u=(s.y-y)*rad,v=s.p*rad,hw=(s.tall?98:284)*a,hh=(s.tall?190:162)*b // turn each corner into the view's own directions
+  const Y=R*Math.sin(v)+hh*Math.cos(v),n=R*Math.cos(v)-hh*Math.sin(v),X=n*Math.sin(u)+hw*Math.cos(u),D=n*Math.cos(u)-hw*Math.sin(u)
+  const q=p*rad,y2=Y*Math.cos(q)-D*Math.sin(q),d=D*Math.cos(q)+Y*Math.sin(q)+back
+  return[P*X/d,P*y2/d,d]})))
+ let y=(Math.min(...ys)+Math.max(...ys))/2,p=(Math.min(...ps)+Math.max(...ps))/2,back=0
+ for(let i=0;i<60;i++){ // step back until it fits, centring as we go
+  const c=corners(y,p,back),x0=Math.min(...c.map(q=>q[0])),x1=Math.max(...c.map(q=>q[0])),y0=Math.min(...c.map(q=>q[1])),y1=Math.max(...c.map(q=>q[1])),near=Math.min(...c.map(q=>q[2]))
+  y+=(x0+x1)/2/P/rad*(R+back)/R*.5;p+=(y0+y1)/2/P/rad*(R+back)/R*.5
+  const over=Math.max((x1-x0)/2/w,(y1-y0)/2/h)
+  back=Math.max(0,near<200?back+300:back+(R+back)*(over-1)*.6)}
+ return{y,p,z:Math.max(.15,R/(R+back))}}
+function seeAll(now){const f=fitted();if(now){yaw=f.y;pitch=f.p;zoom=f.z;view()}else aim(f);fit=true}
+// When your own PC serves this page, screens it shares show its real picture. Elsewhere this does nothing.
+const REAL=!!window.spliceLive
+function frame(s,pic){
+ const had=s.live;s.live?.close?.();s.live=pic
+ if(!pic){if(had){s.q=0;sharp();draw(s);typebox()}return}
+ const c=s.g.canvas;if(c.width!==pic.width||c.height!==pic.height){c.width=pic.width;c.height=pic.height}
+ s.g.setTransform(1,0,0,1,0,0);s.g.drawImage(pic,0,0)
+ const a=pic.width/pic.height,w=Math.round(Math.min(560,315*a)),h=Math.round(w/a)
+ if(s.w!==w||s.h!==h){s.w=w;s.h=h;Object.assign(s.e.style,{width:w+'px',height:h+'px',margin:`${-h/2}px 0 0 ${-w/2}px`});if(fit&&!solo)seeAll(true)}
+ if(!had)typebox()
+ if(solo&&s===S[cur])paint()
+}
+function typebox(){const v=!!S[cur].live;$('text').disabled=v;$('text').placeholder=v?'View only':'Type here'}
+async function follow(s,i){
+ for(let tag='',mode='';;){
+  const front=i===cur,q=front?'full':'preview';let wait=front?15:solo?1000:350
+  if(document.hidden){await new Promise(f=>setTimeout(f,300));continue}
+  if(q!==mode){mode=q;tag=''}
+  try{
+   const res=await fetch('/frame/'+i,{headers:{'X-Five-Quality':q,...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)})
+   if(res.status===304)wait=Math.max(wait,40)
+   else if(res.ok&&res.headers.get('Mode')==='VIEW'){tag=res.headers.get('ETag')||'';const pic=await createImageBitmap(await res.blob());s.off=false;s.n0||=performance.now();s.count=(s.count||0)+1;frame(s,pic)}
+   else{s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
+  }catch{s.off=true;tag='';frame(s,null);wait=1500}
+  // a tap on this screen ends the wait early, so it sharpens at once
+  await new Promise(f=>{const t=setTimeout(f,wait);if(!front)s.wake=()=>{clearTimeout(t);f()}})
+ }}
+if(REAL){
+ document.querySelector('header p').textContent='PC screens are live from your computer, view only. Linux and iPhone are simulated.'
+ $('real').textContent='Connected to your PC. Anyone holding this phone can see the shared screens while the page is open.'
+ S.slice(0,3).forEach((s,i)=>follow(s,i))
+}
+function sharp(){ // draw the opened screen at double detail so it stays clear when zoomed
+ S.forEach((s,i)=>{if(s.live)return;const q=solo&&i===cur?2:1;if(s.q!==q){s.q=q;s.g.canvas.width=(s.tall?380:1120)*q;s.g.canvas.height=(s.tall?744:630)*q;s.g.scale(q,q);draw(s)}})}
+function under(){ // the screen whose edges contain the centre of view, else none
+ return S.findIndex(s=>Math.abs(s.y-yaw)<(s.tall?6:16)&&Math.abs(s.p-pitch)<(s.tall?11:9.2))}
+let busy=false,drag=null,bare=false,full=false,turn=0,hold=0
+const room=$('room'),stage=$('stage'),big=$('solo').firstChild
+const at=e=>S.findIndex(s=>{const b=s.e.getBoundingClientRect();return e.clientX>b.left&&e.clientX<b.right&&e.clientY>b.top&&e.clientY<b.bottom})
+const lying=matchMedia('(orientation:landscape) and (max-height:560px)')
+function layout(){
+ if(!solo){bare=false;sz=1;sx=sy=0}
+ sharp()
+ stage.classList.toggle('bare',bare)
+ // full screen fills the page itself, so it also works where the browser has no full-screen mode
+ stage.classList.toggle('full',full);stage.classList.toggle('turn',full&&!!turn);stage.classList.toggle('ccw',full&&turn<0)
+ document.documentElement.style.overflow=full?'hidden':''
+ $('solo').hidden=!solo;$('open').textContent=solo?'Back':'Open';$('open').setAttribute('aria-pressed',solo)
+ $('full').textContent=full?'Exit':'Full screen';$('turn').setAttribute('aria-pressed',full&&!!turn);$('typeb').hidden=!(full&&turn)
+ size();stage.classList.toggle('wide',(full||lying.matches)&&room.clientWidth>room.clientHeight*1.5)
+ if(fit)seeAll(true);view();paint()
+}
+function size(){const v=window.visualViewport;stage.style.setProperty('--vh',(v?v.height:innerHeight)+'px');if(full)stage.style.top=(v?v.offsetTop:0)+'px';else stage.style.top=''}
+function setFull(v,native){
+ full=v;if(!v){turn=0;solo=false}
+ if(v&&native)document.documentElement.requestFullscreen?.().catch(()=>{})
+ if(!v&&document.fullscreenElement)document.exitFullscreen().catch(()=>{})
+ layout()
+}
+// An opened screen fills the whole display. A wide one is turned on its side when the phone is upright.
+let before=null,upright=false
+const facingUp=()=>upright||S[cur].tall||innerWidth>innerHeight?0:1
+function openOne(i){
+ if(!solo)before={full,turn,native:!document.fullscreenElement}
+ fit=fit||zoom<.7;select(i);solo=bare=full=true;turn=facingUp();sharp();layout()
+ if(before.native)document.documentElement.requestFullscreen?.().catch(()=>{})
+ hint('Tap for buttons. Drag toward another screen to switch. Pinch in to go back.')
+}
+let tipping=0
+function closeOne(){
+ if(!solo)return
+ solo=false;full=before.full;turn=innerWidth>innerHeight?0:before.turn;$('tip').hidden=true
+ if(before.native&&document.fullscreenElement){leaving=true;document.exitFullscreen().catch(()=>{})}
+ layout()
+}
+let leaving=false
+function hint(t){$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,2200)}
+// Dragging on an opened screen goes to the nearest screen on that side, as they are placed in the room.
+function toward(dx,dy){
+ const flat=Math.abs(dx)>Math.abs(dy),me=S[cur];let best=-1,low=1e9
+ S.forEach((s,i)=>{if(i===cur)return
+  const a=s.y-me.y,b=me.p-s.p,along=flat?a*Math.sign(dx):b*Math.sign(dy),off=Math.abs(flat?b:a)
+  if(along>4&&off<along*1.6&&along+off*2<low){low=along+off*2;best=i}})
+ if(best<0){hint('No screen that way');return}
+ select(best);turn=facingUp();layout();hint(S[best].n)}
+function paint(){ // the opened screen, fitted to the space
+ if(!solo)return
+ const c=S[cur].g.canvas,k=Math.min(room.clientWidth/c.width,(room.clientHeight-(bare?0:56))/c.height)
+ const w=c.width*k,h=c.height*k,mx=Math.max(0,(w*sz-room.clientWidth)/2+(sz>1?30:0)),my=Math.max(0,(h*sz-room.clientHeight)/2+(sz>1?60:0))
+ sx=Math.max(-mx,Math.min(mx,sx));sy=Math.max(-my,Math.min(my,sy))
+ if(big.width!==c.width||big.height!==c.height){big.width=c.width;big.height=c.height}
+ big.style.cssText=`width:${w}px;height:${h}px;margin-top:${bare?0:52}px;transform:translate(${sx}px,${sy}px) scale(${sz})`
+ big.getContext('2d').drawImage(c,0,0)
+}
+const local=(x,y)=>!full||!turn?[x,y]:turn>0?[y,-x]:[-y,x] // page movement to the view's own directions
+const move=e=>local(e.clientX-drag.x,e.clientY-drag.y)
+const pts=new Map();let pinch=null,tapped=0
+const mid=()=>{const[a,b]=[...pts.values()];return{x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(20,Math.hypot(a.x-b.x,a.y-b.y))}}
+// How far round the room a point on the glass is, given its distance from the middle of the view.
+function round(v){const P=lens,back=R*(1/Math.min(1,zoom)-1),q=v*v+P*P,t=(back*P+Math.sqrt(Math.max(0,back*back*P*P-q*(back*back-R*R))))/q
+ return Math.atan2(t*v,t*P-back)/rad}
+const fromMiddle=m=>{const b=room.getBoundingClientRect();return local(m.x-b.left-b.width/2,m.y-b.top-b.height/2)}
+function grab(m){const[cx,cy]=fromMiddle(m);const b=big.getBoundingClientRect(),v=local(m.x-(b.left+b.right)/2,m.y-(b.top+b.bottom)/2);return{...m,zoom,sz,sx,sy,v,yaw,pitch,a:yaw+round(cx),e:pitch-round(cy)}}
+function apply(p,m){const k=m.d/p.d,[dx,dy]=local(m.x-p.x,m.y-p.y)
+ if(p.over)return
+ if(solo&&p.sz<1.1&&p.sz*k<.8){closeOne();p.over=true;return} // pinching an opened screen smaller goes back to the room
+ if(solo){sz=Math.max(1,Math.min(6,p.sz*k));const f=sz/p.sz;sx=p.sx+dx+p.v[0]*(1-f);sy=p.sy+dy+p.v[1]*(1-f);paint()}
+ else{zoom=Math.max(.15,Math.min(4,p.zoom*k));fit=false;view()
+  const[cx,cy]=fromMiddle(m),l=moving?180:75 // turn so that the spot between the hands stays between them
+  yaw=Math.max(-l,Math.min(l,p.a-round(cx)));pitch=Math.max(-45,Math.min(45,p.e+round(cy)));view()}}
+room.onpointerdown=e=>{if(e.target.closest('#tools,#live,#flip,#zoom,#zfit'))return
+ room.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ if(pts.size>1){clearTimeout(hold);drag=null;if(pts.size===2)pinch=grab(mid());return}
+ drag={x:e.clientX,y:e.clientY,yaw,pitch,far:0,dx:0,dy:0,sx,sy};$('text').blur()
+ clearTimeout(hold);const i=solo?-1:at(e)
+ if(i>=0)hold=setTimeout(()=>{if(drag&&drag.far<10){drag=null;openOne(i)}},450)}
+room.onpointermove=e=>{if(pts.has(e.pointerId))pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ if(pinch&&pts.size===2){apply(pinch,mid());return}
+ if(!drag)return
+ const[dx,dy]=move(e),d=1/(scale*rad)
+ drag.dx=dx;drag.dy=dy;drag.far=Math.max(drag.far,Math.hypot(dx,dy))
+ if(drag.far>=10)clearTimeout(hold)
+ if(solo){if(sz>1){sx=drag.sx+dx;sy=drag.sy+dy;paint()}return}
+ fit=false;const lim=moving?[180,80,80]:[60,32,30];yaw=Math.max(-lim[0],Math.min(lim[0],drag.yaw-dx*d));pitch=Math.max(-lim[1],Math.min(lim[2],drag.pitch+dy*d));view()}
+const lift=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null}
+room.onpointerup=e=>{clearTimeout(hold);lift(e);if(!drag)return
+ if(solo){if(sz===1&&Math.hypot(drag.dx,drag.dy)>50)toward(drag.dx,drag.dy)
+  else if(drag.far<10){bare=!bare;layout()
+   if(e.timeStamp-tapped<320){tapped=0;const p=grab({x:e.clientX,y:e.clientY,d:1});apply(p,{...p,d:sz>1?.01:2.5})}else tapped=e.timeStamp}}
+ else if(drag.far<10){const i=at(e);if(i>=0)openOne(i)}
+ drag=null}
+function step(k){
+ if(solo){if(k<1&&sz<=1.01){closeOne();return}
+  const f=Math.max(1,Math.min(6,sz*k))/sz;sz*=f;sx*=f;sy*=f;paint()}
+ else{zoom=Math.max(.15,Math.min(4,zoom*k));fit=false;view()}}
+$('zout').onclick=()=>step(.75);$('zfit').onclick=()=>{closeOne();seeAll()};$('zin').onclick=()=>step(1/.75)
+room.oncontextmenu=e=>e.preventDefault()
+$('open').onclick=()=>solo?closeOne():openOne(cur)
+$('full').onclick=()=>setFull(!full,true)
+$('turn').onclick=()=>{turn=turn===1?-1:turn===-1?0:1;if(solo)upright=!turn;full=true;layout()} // one way, the other way, upright
+$('typeb').onclick=()=>{turn=0;bare=false;layout();$('text').focus()}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&full){solo?closeOne():setFull(false)}})
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)return;if(leaving){leaving=false;return}if(solo)closeOne();else if(full)setFull(false)})
+// When the phone itself is turned, the page is already the right way up, so drop our own turn.
+const side=matchMedia('(orientation:landscape)')
+const sideways=()=>{turn=solo?facingUp():0;layout();for(const t of[150,400,800])setTimeout(layout,t)} // iPhones report the new size late
+side.addEventListener('change',()=>{if(document.activeElement!==$('text'))sideways()})
+visualViewport?.addEventListener('resize',()=>{size();paint()});visualViewport?.addEventListener('scroll',size)
+room.onpointercancel=e=>{clearTimeout(hold);lift(e);drag=null}
+addEventListener('gesturestart',e=>e.preventDefault()) // keep Safari from zooming the page instead
+room.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();const p=grab({x:e.clientX,y:e.clientY,d:1});apply(p,{...p,d:Math.exp(-e.deltaY/120)})},{passive:false})
+room.onkeydown=e=>{const m={ArrowLeft:[-3,0],ArrowRight:[3,0],ArrowUp:[0,3],ArrowDown:[0,-3]}[e.key]
+ if(m){e.preventDefault();yaw=Math.max(-60,Math.min(60,yaw+m[0]));pitch=Math.max(-32,Math.min(30,pitch+m[1]));view()}}
+$('look').onclick=()=>mode(true);$('tap').onclick=()=>mode(false)
+function mode(v){byLook=v;$('look').setAttribute('aria-pressed',v);$('tap').setAttribute('aria-pressed',!v)}
+$('text').oninput=e=>{S[cur].text=e.target.value.slice(0,200);draw(S[cur]);paint()}
+$('text').onkeydown=e=>{const s=S[cur];if(e.key==='Enter'&&!e.isComposing&&s.text){s.sent=[...s.sent,s.text].slice(-4);s.text=e.target.value='';draw(s)}}
+
+const mono='ui-monospace,Menlo,Consolas,monospace',sans='Geist,system-ui,sans-serif'
+function draw(s){
+ if(s.live)return // frame() has drawn it
+ const g=s.g,W=g.canvas.width/s.q,H=g.canvas.height/s.q,i=S.indexOf(s),on=i===cur,t=Date.now()/1000,blink=on&&t%1<.5?'▏':''
+ const T=(x,y,m,z=26,c='#dfe7f7',f=sans)=>{g.font=z+'px '+f;g.fillStyle=c;g.fillText(m,x,y)}
+ const B=(x,y,w,h,c,r=10)=>{g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+ const tail=(m,n)=>m.length>n?'…'+m.slice(-n):m
+ B(0,0,W,H,'#101925',0);B(0,0,W,56,'#1b2940',0);T(20,38,s.n,28,s.c)
+ T(W-(s.tall?82:100),38,new Date().toTimeString().slice(0,5),26)
+ if(REAL&&s.off&&i<3){T(26,110,'No picture from this screen. Check that Splice XR',26,'#a9bbd6');T(26,148,'is still running on your PC.',26,'#a9bbd6')}
+ else if(i===0){
+  ['def share(monitor):','    frame = capture(monitor)','    if frame.changed:','        relay.send(encode(frame))','    return frame.size',''].forEach((l,k)=>{T(26,108+k*42,k+1,24,'#5f7596',mono);T(78,108+k*42,l,26,k%3?'#9cdcfe':'#c9a2f2',mono)})
+  s.sent.concat(s.text+blink).slice(-6).forEach((l,k)=>{T(26,360+k*42,k+7,24,'#5f7596',mono);T(78,360+k*42,tail(l,62),26,'#fff',mono)})
+ }else if(i===1){
+  T(30,112,'Traffic, last minute',30)
+  for(let k=0;k<30;k++){const h=Math.max(8,80+55*Math.sin(k*.5+t*.8)+35*Math.sin(k*1.7-t*.5));B(30+k*35.6,350-h,26,h,k===29?s.c:'#38538f',5)}
+  T(30,408,'Notes',26,s.c);B(26,424,W-52,180,'#1b2940')
+  s.sent.slice(-3).concat(s.text?s.text+blink:s.sent.length?blink:blink+'Empty note').forEach((l,k)=>T(48,464+k*40,tail(l,66),26))
+ }else if(i===2){
+  const m=[['Sam','Can you see all five screens?'],['Sam','Try typing back']].map(a=>({me:0,x:a[1]})).concat(s.sent.map(x=>({me:1,x}))).slice(-5)
+  m.forEach((a,k)=>{g.font='26px '+sans;const x=tail(a.x,54),w=g.measureText(x).width+40,l=a.me?W-w-30:30;B(l,82+k*82,w,60,a.me?'#8a5420':'#263753',18);T(l+20,121+k*82,x)})
+  B(26,524,W-52,70,'#1b2940',35);T(56,568,s.text?tail(s.text,64)+blink:blink+'Message',26,s.text?'#fff':'#8498b8')
+ }else if(i===3){
+  const l=['user@linux:~$ uptime',' up 12 days, load average: '+(0.4+.2*Math.sin(t/3)).toFixed(2)]
+  s.sent.forEach(x=>l.push('user@linux:~$ '+x,'demo: command not run'));l.push('user@linux:~$ '+s.text+(on&&t%1<.5?'█':''))
+  l.slice(-12).forEach((x,k)=>T(26,108+k*42,x.length>66?x.slice(0,14)+'…'+x.slice(-50):x,26,x.startsWith('user')?'#e3d0ff':'#9fb1cc',mono))
+ }else{
+  ['#5b8def','#49c48b','#f0a53c','#e0637c','#8d6be8','#3fb6c9'].forEach((c,k)=>{B(38+k%3*110,88+(k/3|0)*110,84,84,c,20)})
+  T(30,352,'New note',28,s.c);B(22,370,W-44,340,'#1b2940',18)
+  const x=s.sent.concat(s.text+blink).join('\n').split('\n').flatMap(a=>a.match(/.{1,22}/g)||['']);x.slice(-8).forEach((a,k)=>T(40,412+k*38,a,26))
+ }
+}
+let last=0
+function tick(t){
+ if(t-last>120&&!document.hidden){last=t
+  draw(S[cur]);paint();draw(S[(t/480|0)%5]) // the selected screen refreshes faster, as in the app
+  if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
+   if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
+ watch(t)
+ requestAnimationFrame(tick)}
+// Camera and movement. Both need the viewer's permission and may be missing, as in the Claude app.
+let stream=null,facing='',moving=false,base=null,heard=0,both=-1e9,forHands=false
+const keep=(k,v)=>{try{if(v===undefined)return sessionStorage.getItem(k);v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch{}}
+const pair=(a,b,on)=>{$(a).setAttribute('aria-pressed',!on);$(b).setAttribute('aria-pressed',on)}
+const elsewhere='If you are in the Claude app, open this demo in Safari or Chrome instead.'
+let perms=null
+Promise.resolve(window.claude?.use?.('permissions')).then(async p=>{perms=p;if(p&&await p.state?.('camera')==='unavailable')blocked()}).catch(()=>{})
+const blocked=()=>$('nocam').hidden=false
+if(/iPhone|iPad/.test(navigator.userAgent)&&!/Safari\//.test(navigator.userAgent))blocked()
+$('copy').onclick=async()=>{const u='https://claude.ai/artifact/UiGgiLTVAXn1yKyc48pZj1'
+ try{await navigator.clipboard.writeText(u);$('copy').textContent='Copied'}catch{$('nocam').firstChild.textContent='Open Safari and type this address: '+u}}
+$('photo').onchange=e=>{const f=e.target.files[0];if(!f)return;const o=$('pic').src;$('pic').src=URL.createObjectURL(f);if(o)URL.revokeObjectURL(o)
+ $('pic').hidden=false;stage.classList.add('cam');$('bgroom').setAttribute('aria-pressed',false);$('ch').textContent='Showing your photo. It stays on this device.'}
+function camOff(){handsOff();stream?.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;camUI()}
+function camUI(){const on=!!stream;$('pic').hidden=true;$('cam').hidden=$('live').hidden=$('flip').hidden=!on;stage.classList.toggle('cam',on);$('cam').classList.toggle('mirror',facing==='user')
+ for(const[i,v]of[['bgroom',!on],['bgcam',on&&facing!=='user'],['bgfront',on&&facing==='user']])$(i).setAttribute('aria-pressed',v)}
+$('bgroom').onclick=$('live').onclick=camOff
+$('bgcam').onclick=()=>camOn('environment');$('bgfront').onclick=()=>camOn('user');$('flip').onclick=()=>camOn(facing==='user'?'environment':'user')
+// 4:3 uses the whole sensor. 16:9 would crop the top and bottom away.
+const shape={width:{ideal:1280},height:{ideal:960}},ask=v=>navigator.mediaDevices.getUserMedia({video:{...shape,...v},audio:false})
+let lens2=''
+async function widest(want){
+ let got=await ask({facingMode:{ideal:want}}),track=got.getVideoTracks()[0]
+ lens2=track.label||(want==='user'?'front camera':'back camera')
+ try{ // camera names are only listed once permission is given
+  const all=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'),front=/front|user|facetime|truedepth/i
+  const ultra=all.find(d=>/ultra.?wide|0[.,]5/i.test(d.label)&&front.test(d.label)===(want==='user'))
+  if(ultra&&ultra.deviceId!==track.getSettings?.().deviceId){
+   track.stop() // one camera at a time
+   try{got=await ask({deviceId:{exact:ultra.deviceId}});lens2=ultra.label}catch{got=await ask({facingMode:{ideal:want}})}
+   track=got.getVideoTracks()[0]
+  }
+  const z=track.getCapabilities?.().zoom
+  if(z&&z.min<(track.getSettings().zoom??z.max)){await track.applyConstraints({advanced:[{zoom:z.min}]});lens2+=', zoomed out to '+z.min}
+ }catch(e){console.warn(e)}
+ return got
+}
+async function camOn(want){
+ if(stream&&facing===want)return true
+ const old=stream; // Safari runs one camera at a time, so let go of the first before asking for the other
+ if(old){old.getVideoTracks()[0].onended=null;old.getTracks().forEach(t=>t.stop());stream=null}
+ keep('splice-ask','camera');$('ch').textContent='Waiting for permission. If the page reloads, tap the camera button again.'
+ try{
+  const got=await widest(want)
+  if(stream){got.getTracks().forEach(t=>t.stop());return}
+  stream=got;facing=want;$('nocam').hidden=true;got.getVideoTracks()[0].onended=camOff
+  $('cam').srcObject=got;camUI();await $('cam').play().catch(()=>{});keep('splice-ask',null)
+  $('ch').textContent='Lens in use: '+lens2+'. The picture stays on your phone and is not saved.';return true
+ }catch(e){camOff()
+  if(e.name!=='NotFoundError')blocked()
+  $('ch').textContent=(e.name==='NotFoundError'?'No camera was found on this device.':'The camera is not available here, or was not allowed. '+elsewhere)+' ('+(e.name||'unknown')+')'}
+}
+addEventListener('pagehide',camOff)
+function turned(e){
+ if(!moving||e.alpha==null)return
+ heard=performance.now()
+ const a=e.alpha*rad,b=e.beta*rad,c=e.gamma*rad // where the back of the phone points
+ const x=-(Math.cos(a)*Math.sin(c)+Math.sin(a)*Math.sin(b)*Math.cos(c)),y=-(Math.sin(a)*Math.sin(c)-Math.cos(a)*Math.sin(b)*Math.cos(c)),z=-Math.cos(b)*Math.cos(c)
+ const h=Math.atan2(x,y)/rad,v=Math.asin(Math.max(-1,Math.min(1,z)))/rad
+ // One hand works together with moving the phone. With two hands up, the phone's movement is ignored.
+ if(!base||drag||pinch||busy==='view'||heard<aiming||active&&heard-both<900){base={h:h-yaw,v:v-pitch};return} // dragging or jumping sets a new starting point
+ const near=d=>((d%360)+540)%360-180
+ yaw+=near(h-base.h-yaw)*.4;yaw=near(yaw);pitch+=(v-base.v-pitch)*.4;view()
+}
+function moveOff(text){moving=false;base=null;removeEventListener('deviceorientation',turned);pair('bydrag','bymove',false);if(text)$('mh').textContent=text
+ yaw=Math.max(-60,Math.min(60,yaw));pitch=Math.max(-32,Math.min(30,pitch));view()}
+$('bydrag').onclick=()=>{forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')}
+$('bymove').onclick=()=>{forHands=false;return moveOn(true)}
+async function moveOn(turnTo){
+ if(moving)return
+ const no='Movement is not available here, or was not allowed. '+elsewhere,D=window.DeviceOrientationEvent
+ keep('splice-ask','move');$('mh').textContent='Waiting for permission. If the page reloads, tap Move my phone again.'
+ try{
+  // Safari only asks straight after a tap, so try it first and ask the page's host if that is refused.
+  let ok=!D?.requestPermission||await D.requestPermission().then(x=>x==='granted').catch(()=>false)
+  if(perms){const got=await perms.request(['motion']);if(got===false)ok=false
+   else if(!ok&&D?.requestPermission)ok=await D.requestPermission().then(x=>x==='granted').catch(()=>false)}
+  if(!ok){moveOff(no);return}
+ }catch{moveOff(no);return}
+ if(turnTo)aim(S[cur]);moving=true;base=null;heard=0;addEventListener('deviceorientation',turned);pair('bydrag','bymove',true)
+ setTimeout(()=>{if(moving&&!heard)moveOff(no);else if(moving){keep('splice-ask',null);$('mh').textContent='Turn your phone to look around. Tap Fit to bring all the screens to where the phone is pointing. Drag to bring a screen in front of you, or tap one to open it.'}},1500)
+}
+// Hands. The model runs in the page. Each hand becomes one pointer that is either open or pinched.
+let finder=null,wanted=false,seen=[],two=null,lastRun=0,lastFrame=-1
+const ink=$('hands').getContext('2d')
+function handsOff(){wanted=false;seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;both=-1e9;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width}
+$('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
+const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open screen, pinch and drag toward another screen to switch to it. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. With one hand up, moving your phone also turns the view. With both hands up it does not, and pinching with both zooms in on the spot between them. Clap, or touch your thumb to your pinky, to see all the screens.'
+const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
+// Hands are always drawn, but they only act on the screens while control is on.
+let active=false,flip={from:0,last:-1e9,done:false}
+function control(on){
+ seen.forEach(h=>{h.spent=true;release(h);h.wait=true});two=null;busy=false;paths=[];active=on
+ $('handact').setAttribute('aria-pressed',on);$('hh').textContent=on?guide:paused;hint(on?'Hand control on':'Hand control off')}
+$('handact').onclick=()=>control(!active)
+const reach=(q,tip,mid)=>far(q[tip],q[0])/Math.max(.001,far(q[mid],q[0])) // about 1 when curled, 1.7 or more when straight
+function middleUp(q){const m=reach(q,12,9),rest=Math.max(reach(q,8,5),reach(q,16,13),reach(q,20,17));return m>1.45&&rest<1.35&&rest<m*.78}
+function flipped(up,now){ // true once each time the finger is held up, however long it stays up
+ if(up){if(now-flip.last>400)flip={from:now,done:false};flip.last=now;if(!flip.done&&now-flip.from>=220)return flip.done=true}
+ return false}
+async function load(){
+ if(finder)return
+ const say=n=>$('hh').textContent='Loading hand tracking'+(n?', '+n+' of 8 MB':'')+'…'
+ say()
+ const at=n=>new URL('hands/'+n,location.href.split('#')[0].split('?')[0]).href
+ const[lib,model]=await Promise.all([import('./hands/vision.js'),(async()=>{
+  const res=await fetch('hands/hand_landmarker.bin');if(!res.ok)throw Error('model '+res.status)
+  const parts=[],reader=res.body.getReader();let n=0
+  for(;;){const{done,value}=await reader.read();if(done)break;parts.push(value);n+=value.length;say((n/1e6).toFixed(0))}
+  return new Uint8Array(await new Blob(parts).arrayBuffer())})()])
+ $('hh').textContent='Starting hand tracking…'
+ const files={wasmLoaderPath:at('vision_wasm_internal.js'),wasmBinaryPath:at('vision_wasm_internal.wasm')}
+ const make=delegate=>lib.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetBuffer:model.slice(),delegate},runningMode:'VIDEO',numHands:2})
+ finder=await make('GPU').catch(()=>make('CPU'))
+}
+$('handon').onclick=async()=>{
+ if(wanted)return
+ if(!moving){await moveOn(false);forHands=moving} // asked first, because Safari only allows it straight after a tap
+ if(!stream&&!await camOn('environment')){$('hh').textContent='Hand tracking needs the camera. See the note under Background.';return}
+ wanted=true;pair('handoff','handon',true)
+ try{await load();if(wanted){$('handact').hidden=false;control(false);hint('Raise your middle finger to turn on hand control')}}
+ catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking could not start on this device.'}
+}
+const far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,((a.z||0)-(b.z||0))*.6)
+function toPage(p){ // from the camera picture to the page, allowing for the cropped edges
+ const v=$('cam'),b=room.getBoundingClientRect(),k=Math.max(b.width/v.videoWidth,b.height/v.videoHeight)
+ const x=(facing==='user'?1-p.x:p.x)-.5
+ return{x:b.left+b.width/2+x*v.videoWidth*k,y:b.top+b.height/2+(p.y-.5)*v.videoHeight*k}}
+// A clap: two open hands far apart, then quickly together. The tracker often loses a hand
+// at the moment they meet, so hands that vanish while closing fast also count.
+let paths=[],quiet=0
+function clapped(now){
+ paths=paths.filter(p=>now-p.t<700)
+ const pair=seen.filter(h=>h.at===now)
+ if(pair.length===2){
+  const[a,b]=pair,len=h=>{const w=toPage(h.m[0]),k=toPage(h.m[9]);return Math.hypot(w.x-k.x,w.y-k.y)}
+  paths.push({t:now,d:Math.hypot(a.root.x-b.root.x,a.root.y-b.root.y)/Math.max(20,(len(a)+len(b))/2),
+   open:pair.every(h=>!h.pin||now-h.t0<200)})}
+ const last=paths.at(-1);if(!last||now<quiet||now-last.t>250)return false
+ const from=paths.findLastIndex(p=>p.d>1.8);if(from<0)return false // hands were well apart, in hand lengths
+ const way=paths.slice(from);if(way.length<2||!way.every(p=>p.open))return false
+ const speed=(way[0].d-last.d)/Math.max(.03,(last.t-way[0].t)/1000)
+ if(speed<2.5||!(last.d<.95||pair.length<2&&last.d<1.75))return false
+ quiet=now+1200;paths=[];return true}
+function readHands(list,now){
+ const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
+ let up=false,all=false;seen=[]
+ for(const m of list){
+  const q=m.map(p=>({x:p.x*asp,y:p.y,z:p.z*asp})),palm=Math.max(far(q[0],q[9])*.6,far(q[5],q[17]),.01),gap=far(q[4],q[8])/palm
+  const root=toPage(m[9]);let h=null,best=160
+  for(const o of left){const d=Math.hypot(o.root.x-root.x,o.root.y-root.y);if(d<best){best=d;h=o}}
+  if(h)left.splice(left.indexOf(h),1);else h={pin:false,x:null}
+  const tip=toPage({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2}),f=h.x===null?1:.55
+  h.x=h.x===null?tip.x:h.x+(tip.x-h.x)*f;h.y=f===1?tip.y:h.y+(tip.y-h.y)*f
+  h.root=root;h.m=m;h.at=now;seen.push(h)
+  const mid=middleUp(q);up=up||mid
+  if(mid){h.spent=true;release(h,now);h.wait=true} // the finger itself never clicks, nor does the hand closing after it
+  else if(h.wait&&gap>.48&&reach(q,8,5)>1.4)h.wait=false
+  // Thumb to pinky with the other fingers up goes back to all the screens, once per pinch.
+  const little=far(q[4],q[20])/palm
+  if(little<.32&&gap>.48&&reach(q,8,5)>1.35&&reach(q,12,9)>1.35){h.little||=now;h.spent=true;release(h,now)
+   if(active&&!h.wait&&!h.sent&&now-h.little>=110)h.sent=all=true;continue}
+  if(little>.45){h.little=0;h.sent=false}
+  if(!active||h.wait||h.little)continue
+  if(!h.pin&&gap<.3)press(h,now);else if(h.pin&&gap>.48)release(h,now)
+ }
+ for(const o of left)if(now-o.at<250)seen.push(o);else{o.spent=true;release(o,now)} // forgive a few missed frames
+ if(flipped(up,now)){control(!active);show();return}
+ if(!active){show();return}
+ if(seen.filter(h=>h.at===now).length===2)both=performance.now()
+ if(clapped(now)||all){
+  seen.forEach(h=>h.spent=true);two=null;busy=false;closeOne();
+  seeAll();$('now').textContent='All screens';setTimeout(()=>$('now').textContent=S[cur].n,1100);show();return}
+ const pins=seen.filter(h=>h.pin)
+ if(pins.length===2){const[a,b]=pins,m={x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(30,Math.hypot(a.x-b.x,a.y-b.y))}
+  a.spent=b.spent=true;busy='view';two?apply(two,m):two=grab(m)}
+ else{two=null;if(pins[0])carry(pins[0]);else busy=false}
+ show()
+}
+function press(h,now){
+ const e={clientX:h.x,clientY:h.y},b=room.getBoundingClientRect()
+ Object.assign(h,{pin:true,spent:false,moved:false,t0:now,x0:h.x,y0:h.y,yaw,pitch,sx,sy})
+ h.button=document.elementsFromPoint(h.x,h.y).find(n=>n.matches?.('#tools button,#zfit,#live,#flip,#zoom button'))
+ h.screen=h.button||solo?-1:at(e)
+ if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
+}
+function carry(h){
+ if(h.spent||h.button)return
+ const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=1/(scale*rad)
+ if(!h.moved&&Math.hypot(dx,dy)<16&&!(h.screen>=0&&Math.hypot(yaw-h.yaw,pitch-h.pitch)>5))return // turning the phone while holding a screen carries it too
+ if(!h.moved){h.moved=true;if(h.screen>=0)select(h.screen)}
+ if(solo){busy='solo';if(sz>1){sx=h.sx+dx;sy=h.sy+dy;paint()}else if(Math.hypot(dx,dy)>60){h.spent=true;toward(dx,dy)}}
+ else if(h.screen>=0){busy='screen';const s=S[h.screen] // stays under the hand even if the view turns meanwhile
+  s.y=Math.max(-75,Math.min(75,h.py+(yaw-h.yaw)+dx*d));s.p=Math.max(-32,Math.min(32,h.pp+(pitch-h.pitch)-dy*d));place(s)}
+ else{busy='view';yaw=Math.max(-75,Math.min(75,h.yaw-dx*d));pitch=Math.max(-32,Math.min(30,h.pitch+dy*d));view()}
+}
+function release(h,now){
+ if(!h.pin)return
+ h.pin=false;busy=false
+ if(h.spent)return
+ if(h.moved)return
+ if(h.button)h.button.click()
+ else if(solo)closeOne()
+ else if(h.screen>=0)openOne(h.screen)
+}
+const BONES=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]]
+function show(){
+ const W=room.clientWidth,H=room.clientHeight,b=room.getBoundingClientRect(),q=Math.min(2,devicePixelRatio||1)
+ ink.canvas.width=W*q;ink.canvas.height=H*q;ink.scale(q,q);ink.lineCap=ink.lineJoin='round'
+ const loc=p=>{const[x,y]=local(p.x-b.left-b.width/2,p.y-b.top-b.height/2);return[x+W/2,y+H/2]}
+ for(const h of seen){
+  const pt=h.m.map(p=>loc(toPage(p)))
+  for(const[c,w]of[['#0c1420aa',8],[h.pin?'#66e3cb':active?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...pt[i]):ink.moveTo(...pt[i]));ink.stroke()}}
+  const[x,y]=loc(h);ink.beginPath();ink.arc(x,y,h.pin?9:15,0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();h.pin?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
+ }
+}
+function watch(now){
+ const v=$('cam')
+ if(wanted&&finder&&stream&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&now-lastRun>45){
+  lastRun=now;lastFrame=v.currentTime
+  try{readHands(finder.detectForVideo(v,now).landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
+ }
+}
+$('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;place(s)});closeOne();seeAll()}
+{const a=keep('splice-ask');keep('splice-ask',null)
+ if(a==='camera')$('ch').textContent='If you allowed the camera, tap the camera button again to start it.'
+ if(a==='move')$('mh').textContent='If you allowed movement, tap Move my phone again to start it.'}
+const ro=new ResizeObserver(()=>{stage.classList.toggle('wide',(full||lying.matches)&&room.clientWidth>room.clientHeight*1.5);view();if(fit)seeAll(true);paint()});ro.observe(room)
+window.claude?.hot?.snapshot(()=>({cur,yaw,pitch,fov,byLook,fit,zoom,s:S.map(s=>[s.text,s.sent,s.y,s.p])}))
+const start=d=>{if(d?.s){d.s.forEach((a,i)=>{S[i].text=a[0];S[i].sent=a[1];if(a.length>2){[,,S[i].y,S[i].p]=a;place(S[i])}});({yaw,pitch,fov}=d);zoom=d.zoom||1;mode(d.byLook)}fit=d?.fit??true;view();select(d?.cur??1);if(fit)seeAll(true);requestAnimationFrame(tick)}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{})
+}
+</script></body></html>
