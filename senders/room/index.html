@@ -66,7 +66,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
-<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Five simulated screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Drag toward another screen to switch. Pinch in to go back.</div><button id="zfit">Fit</button><div id="now" aria-live="polite">PC 2</div>
+<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Five simulated screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit">Fit</button><div id="now" aria-live="polite">PC 2</div>
 <canvas id="hands"></canvas><div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><button id="live" hidden aria-label="Stop camera">Stop</button><button id="flip" hidden aria-label="Switch between front and back camera">Flip</button>
 <div id="modes" role="group" aria-label="Hand mode"><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false">1h</button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false">2h</button></div>
 <div id="tools"><button id="open">Open</button><button id="typeb" hidden>Type</button><button id="turn" aria-pressed="false">Rotate</button><button id="full">Full screen</button></div></div>
@@ -220,26 +220,19 @@ function openOne(i){
  if(!solo)before={full,turn,native:!document.fullscreenElement}
  fit=fit||zoom<.7;select(i);solo=bare=full=true;turn=facingUp();sharp();layout()
  if(before.native)document.documentElement.requestFullscreen?.().catch(()=>{})
- hint('Tap for buttons. Drag toward another screen to switch. Pinch in to go back.')
+ hint('Tap for buttons. Pinch in to go back.')
 }
 let tipping=0
 function closeOne(){
  if(!solo)return
  if(locked)lock(false)
+ seen.forEach(dropMouse);$('spot').hidden=true
  solo=false;full=before.full;turn=side.matches?0:before.turn;$('tip').hidden=true
  if(before.native&&document.fullscreenElement){leaving=true;document.exitFullscreen().catch(()=>{})}
  layout()
 }
 let leaving=false
 function hint(t){$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,2200)}
-// Dragging on an opened screen goes to the nearest screen on that side, as they are placed in the room.
-function toward(dx,dy){
- const flat=Math.abs(dx)>Math.abs(dy),me=S[cur];let best=-1,low=1e9
- S.forEach((s,i)=>{if(i===cur)return
-  const a=s.y-me.y,b=me.p-s.p,along=flat?a*Math.sign(dx):b*Math.sign(dy),off=Math.abs(flat?b:a)
-  if(along>4&&off<along*1.6&&along+off*2<low){low=along+off*2;best=i}})
- if(best<0){hint('No screen that way');return}
- select(best);turn=facingUp();layout();hint(S[best].n)}
 function paint(){ // the opened screen, fitted to the space
  if(!solo)return
  const c=S[cur].g.canvas,k=Math.min(room.clientWidth/c.width,(room.clientHeight-(bare?0:56))/c.height)
@@ -260,26 +253,44 @@ const fromMiddle=m=>{const b=room.getBoundingClientRect();return local(m.x-b.lef
 function grab(m){const[cx,cy]=fromMiddle(m);const b=big.getBoundingClientRect(),v=local(m.x-(b.left+b.right)/2,m.y-(b.top+b.bottom)/2);return{...m,zoom,sz,sx,sy,v,yaw,pitch,a:yaw+round(cx),e:pitch-round(cy)}}
 function apply(p,m){const k=m.d/p.d,[dx,dy]=local(m.x-p.x,m.y-p.y)
  if(p.over)return
- if(solo&&p.sz<1.1&&p.sz*k<.8){closeOne();p.over=true;return} // pinching an opened screen smaller goes back to the room
+ if(solo&&!locked&&p.sz<1.1&&p.sz*k<.8){closeOne();p.over=true;return} // pinching an opened screen smaller goes back to the room
  if(solo){sz=Math.max(1,Math.min(6,p.sz*k));const f=sz/p.sz;sx=p.sx+dx+p.v[0]*(1-f);sy=p.sy+dy+p.v[1]*(1-f);paint()}
  else{zoom=Math.max(.15,Math.min(4,p.zoom*k));fit=false;view()
   const[cx,cy]=fromMiddle(m),l=moving?180:75 // turn so that the spot between the hands stays between them
   yaw=Math.max(-l,Math.min(l,p.a-round(cx)));pitch=Math.max(-45,Math.min(45,p.e+round(cy)));view()}}
+// Hands on an opened real screen work the PC's mouse: move to point, pinch to click, hold the pinch
+// for a right click, pinch and move to drag, pinch with both hands and move them together to scroll.
+const handMouse=()=>solo&&active&&!locked&&!!S[cur].live&&!!window.spliceControl
+let pointer=null,hover={x:-9,y:-9},lostAt=-1e9
+function aimed(h,p=h){ // reach a little further than the hand, since the camera loses hands near its edges
+ if(!handMouse())return{clientX:p.x,clientY:p.y}
+ const b=room.getBoundingClientRect(),cx=(b.left+b.right)/2,cy=(b.top+b.bottom)/2
+ return{clientX:Math.max(b.left,Math.min(b.right,cx+(p.x-cx)*1.35)),clientY:Math.max(b.top,Math.min(b.bottom,cy+(p.y-cy)*1.35))}}
+function dropMouse(h){if(h.mouse?.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
+function pointing(){ // the open hand moves the PC's pointer
+ if(!handMouse())return
+ if(!seen.includes(pointer))pointer=seen.find(h=>!h.wait)||null
+ const h=pointer;if(!h||h.pin||h.wait||h.little)return
+ const e=aimed(h),at=where(e);if(!inside(at)){$('spot').hidden=true;return}
+ spot(e);if(Math.hypot(at.x-hover.x,at.y-hover.y)>.003){hover=at;tell('move',at)}}
 // Locked: the view stays put and touches work the PC's mouse. Tap to click, hold for a right click,
 // drag to drag, two fingers to scroll. The PC only listens if 'control' was chosen there.
-let locked=false,touch=null,sending=false
+let locked=false,firm=false,resume=false,touch=null,sending=false
 const line=[],fingers=new Map()
 let again={t:-1e9}
-function lock(v){
+function lock(v,button){ // the button also shuts out every hand gesture. The middle finger only swaps hands for touch.
  if(v&&!window.spliceControl){hint('View only. On the PC, close Splice XR, start it again and type control.');return}
  if(v&&!S[cur].live){hint('No picture from this screen');return}
  if(!v&&touch?.kind==='drag')tell('up',touch.at)
  clearTimeout(touch?.timer);touch=null;fingers.clear();locked=v;$('spot').hidden=true
+ if(v){resume=active&&!!button;firm=!!button;if(active)control(false,true)} // hands or touch, one at a time
+ else firm=false
  $('lock').setAttribute('aria-pressed',v);$('shackle').setAttribute('d',v?'M8 11V8a4 4 0 0 1 8 0v3':'M8 11V8a4 4 0 0 1 7.5-2')
  $('lock').setAttribute('aria-label',v?'Unlock the view':'Lock the view and use the mouse')
- hint(v?'Mouse on. Tap to click, hold to right click, drag, or scroll with two fingers.':'Mouse off')
+ hint(v?'Touch works the PC. Tap to click, hold to right click, or drag. Two fingers scroll, or pinch to zoom.':'Touch no longer works the PC')
+ if(!v&&resume){resume=false;if(wanted)control(true)}
 }
-$('lock').onclick=()=>lock(!locked)
+$('lock').onclick=()=>lock(!locked,true)
 function where(e){ // a touch as a fraction of the PC's screen, whatever way up and however far zoomed in
  const b=big.getBoundingClientRect(),[x,y]=local(e.clientX-(b.left+b.right)/2,e.clientY-(b.top+b.bottom)/2)
  return{x:x/(parseFloat(big.style.width)*sz)+.5,y:y/(parseFloat(big.style.height)*sz)+.5}}
@@ -288,6 +299,7 @@ const held=v=>Math.max(0,Math.min(1,v))
 function spot(e,down){const b=room.getBoundingClientRect(),[x,y]=local(e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2)
  $('spot').hidden=false;$('spot').className=down?'down':'';$('spot').style.transform=`translate(${x+room.clientWidth/2}px,${y+room.clientHeight/2}px)`}
 function tell(kind,p,more){
+ if(performance.now()-lostAt<1500)return
  const e={slot:cur,kind,x:held(p.x),y:held(p.y),...more},last=line.at(-1)
  // only the newest position matters, and scrolling adds up, but clicks are never merged or reordered
  if(last&&kind==='move'&&last.kind==='move')line[line.length-1]=e
@@ -301,10 +313,11 @@ async function pump(){
   try{const r=await fetch('/mouse',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(e),redirect:'error',signal:AbortSignal.timeout(4000)})
    if(r.status===409)hint('Windows did not accept that here')
    else if(!r.ok)throw Error(r.status)}
-  catch{line.length=0;if(locked){lock(false);hint('Lost the mouse. Reload the page if it does not come back.')}}}
+  catch{line.length=0;lostAt=performance.now();if(!locked)hint('Lost the mouse. Reload the page if it does not come back.');if(locked){lock(false);hint('Lost the mouse. Reload the page if it does not come back.')}}}
  sending=false}
-setInterval(()=>{if(touch?.kind==='drag')tell('move',touch.at)},500) // so the PC knows a still finger is still down
-const mean=()=>{const a=[...fingers.values()];return{clientX:a.reduce((n,p)=>n+p.clientX,0)/a.length,clientY:a.reduce((n,p)=>n+p.clientY,0)/a.length}}
+setInterval(()=>{if(touch?.kind==='drag')tell('move',touch.at);for(const h of seen)if(h.mouse?.kind==='drag')tell('move',h.mouse.at)},500) // so the PC knows a still finger is still down
+const mean=()=>{const a=[...fingers.values()],x=a.reduce((n,p)=>n+p.clientX,0)/a.length,y=a.reduce((n,p)=>n+p.clientY,0)/a.length
+ return{clientX:x,clientY:y,x,y,d:a.length>1?Math.max(20,Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY)):20}}
 function touched(e){
  if(!locked||!solo||e.target.closest('#lock'))return
  e.stopImmediatePropagation();e.preventDefault()
@@ -314,10 +327,15 @@ function touched(e){
   fingers.set(e.pointerId,p)
   if(fingers.size===1){const at=where(p);if(!inside(at)){touch={kind:'none'};return}
    spot(p);touch={kind:'tap',at,from:p,id:e.pointerId,timer:setTimeout(()=>{if(touch?.kind==='tap'){touch.kind='done';tell('right',at);spot(p,true);navigator.vibrate?.(15)}},550)}}
-  else if(touch&&touch.kind!=='none'){clearTimeout(touch.timer);if(touch.kind==='drag')tell('up',touch.at);touch={kind:'scroll',at:touch.at,last:mean()}}
+  else if(touch&&touch.kind!=='none'){clearTimeout(touch.timer);if(touch.kind==='drag')tell('up',touch.at);touch={kind:'two',at:touch.at,view:grab(mean())}}
  }else if(e.type==='pointermove'){
   if(!fingers.has(e.pointerId)||!touch)return
   fingers.set(e.pointerId,p)
+  // two fingers spreading or closing zoom the view, and two moving together scroll the PC
+  if(touch.kind==='two'&&fingers.size===2){const m=mean(),v=touch.view
+   if(Math.abs(m.d-v.d)>18)touch.kind='zoom';else if(Math.hypot(m.x-v.x,m.y-v.y)>14){touch.kind='scroll';touch.last=m}
+   $('spot').hidden=true}
+  if(touch.kind==='zoom'&&fingers.size===2)apply(touch.view,mean())
   if(touch.kind==='scroll'&&fingers.size>1){const m=mean(),[dx,dy]=local(m.clientX-touch.last.clientX,m.clientY-touch.last.clientY);touch.last=m;if(dx||dy)tell('scroll',touch.at,{dx:-dx*5,dy:dy*5})}
   else if(touch.kind==='tap'&&Math.hypot(p.clientX-touch.from.clientX,p.clientY-touch.from.clientY)>9){clearTimeout(touch.timer);touch.kind='drag';tell('down',touch.at)}
   if(touch.kind==='drag'&&e.pointerId===touch.id){touch.at=where(p);tell('move',touch.at);spot(p,true)}
@@ -328,7 +346,7 @@ function touched(e){
     const n=performance.now(),two=n-again.t<450&&Math.hypot(p.clientX-again.x,p.clientY-again.y)<28 // fingers wander, so a double tap uses the first spot
     if(!two)again={x:p.clientX,y:p.clientY,at:touch.at};again.t=two?-1e9:n;tell('click',again.at)}}
   else if(touch.kind==='drag'&&e.pointerId===touch.id)tell('up',touch.at)
-  else if(fingers.size){if(touch.kind==='scroll')touch.last=mean();return}
+  else if(fingers.size>1){if(touch.kind==='scroll')touch.last=mean();return}
   if(!fingers.size)touch=null;else touch.kind='done'
   $('spot').className=''
  }}
@@ -349,8 +367,7 @@ room.onpointermove=e=>{if(pts.has(e.pointerId))pts.set(e.pointerId,{x:e.clientX,
  fit=false;const lim=moving?[180,80,80]:[60,32,30];yaw=Math.max(-lim[0],Math.min(lim[0],drag.yaw-dx*d));pitch=Math.max(-lim[1],Math.min(lim[2],drag.pitch+dy*d));view()}
 const lift=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null}
 room.onpointerup=e=>{clearTimeout(hold);lift(e);if(!drag)return
- if(solo){if(sz===1&&Math.hypot(drag.dx,drag.dy)>50)toward(drag.dx,drag.dy)
-  else if(drag.far<10){bare=!bare;layout()
+ if(solo){if(drag.far<10){bare=!bare;layout()
    if(e.timeStamp-tapped<320){tapped=0;const p=grab({x:e.clientX,y:e.clientY,d:1});apply(p,{...p,d:sz>1?.01:2.5})}else tapped=e.timeStamp}}
  else if(drag.far<10){const i=at(e);if(i>=0)openOne(i)}
  drag=null}
@@ -509,13 +526,18 @@ let finder=null,wanted=false,seen=[],two=null,lastRun=0,lastFrame=-1
 const ink=$('hands').getContext('2d')
 function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width}
 $('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
-const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open screen, pinch and drag toward another screen to switch to it. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. Pinching with both hands zooms in on the spot between them. Clap, or touch your thumb to your pinky, to see all the screens.'
+const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. Pinching with both hands zooms in on the spot between them. Clap, or touch your thumb to your pinky, to see all the screens.'
 const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
 // Hands are always drawn, but they only act on the screens while control is on.
 let active=false,flip={from:0,last:-1e9,done:false}
-function control(on){
+function control(on,quiet){
+ const pc=solo&&!!S[cur].live&&!!window.spliceControl
+ if(on&&locked)lock(false)
  seen.forEach(h=>{h.spent=true;release(h);h.wait=true});two=null;busy=false;paths=[];active=on
- $('handact').setAttribute('aria-pressed',on);$('hh').textContent=on?guide:paused;hint(on?'Hand control on':'Hand control off')}
+ $('handact').setAttribute('aria-pressed',on);$('hh').textContent=on?guide:paused;$('spot').hidden=true
+ if(quiet)return
+ if(pc&&!on)lock(true)
+ else hint(!on?'Hand control off':pc?'Hands work the PC. Pinch to click, hold to right click, or move to drag.':'Hand control on')}
 $('handact').onclick=()=>control(!active)
 const reach=(q,tip,mid)=>far(q[tip],q[0])/Math.max(.001,far(q[mid],q[0])) // about 1 when curled, 1.7 or more when straight
 function middleUp(q){const m=reach(q,12,9),rest=Math.max(reach(q,8,5),reach(q,16,13),reach(q,20,17));return m>1.45&&rest<1.35&&rest<m*.78}
@@ -575,6 +597,7 @@ function clapped(now){
  if(speed<2.5||!(last.d<.95||pair.length<2&&last.d<1.75))return false
  quiet=now+1200;paths=[];return true}
 function readHands(list,now){
+ if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
  let up=false,all=false;seen=[]
  for(const m of list){
@@ -593,42 +616,60 @@ function readHands(list,now){
   if(little<.32&&gap>.48&&reach(q,8,5)>1.35&&reach(q,12,9)>1.35){h.little||=now;h.spent=true;release(h,now)
    if(active&&!h.wait&&!h.sent&&now-h.little>=110)h.sent=all=true;continue}
   if(little>.45){h.little=0;h.sent=false}
-  if(!active||h.wait||h.little||locked&&!h.pin)continue
+  if(!active||h.wait||h.little)continue
+  if(!h.pin&&gap>.5)h.open={x:h.x,y:h.y,t:now}
   if(!h.pin&&gap<.3)press(h,now);else if(h.pin&&gap>.48)release(h,now)
  }
  for(const o of left)if(now-o.at<250)seen.push(o);else{o.spent=true;release(o,now)} // forgive a few missed frames
  if(flipped(up,now)){control(!active);show();return}
- if(!active||locked){seen.forEach(h=>{h.spent=true});two=null;show();return}
+ if(!active){show();return}
  if(clapped(now)||all){
   seen.forEach(h=>h.spent=true);two=null;busy=false;closeOne();
   seeAll();$('now').textContent='All screens';setTimeout(()=>$('now').textContent=S[cur].n,1100);show();return}
  const pins=seen.filter(h=>h.pin)
  if(pins.length===2){const[a,b]=pins,m={x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(30,Math.hypot(a.x-b.x,a.y-b.y))}
-  a.spent=b.spent=true;busy='view';two?apply(two,m):two=grab(m)}
+  dropMouse(a);dropMouse(b);a.spent=b.spent=true;busy='view'
+  if(!two){two=grab(m);two.at=where({clientX:m.x,clientY:m.y});two.last=m}
+  else if(!handMouse())apply(two,m)
+  else{ // hands moving apart or together zoom the view, and hands moving side by side scroll the PC
+   if(!two.kind){if(Math.abs(m.d/two.d-1)>.18)two.kind='zoom';else if(Math.hypot(m.x-two.x,m.y-two.y)>18)two.kind='scroll'}
+   if(two.kind==='zoom')apply(two,m)
+   else if(two.kind){const[dx,dy]=local(m.x-two.last.x,m.y-two.last.y);tell('scroll',two.at,{dx:-dx*5,dy:dy*5});two.last=m}}}
  else{two=null;if(pins[0])carry(pins[0]);else busy=false}
+ pointing()
  show()
 }
 function press(h,now){
- const e={clientX:h.x,clientY:h.y},b=room.getBoundingClientRect()
+ const pc=handMouse(),from=pc&&h.open&&now-h.open.t<250&&Math.hypot(h.open.x-h.x,h.open.y-h.y)<45?h.open:h // closing the fingers shifts the hand
+ const e=aimed(h,from)
+ h.mouse=null
  Object.assign(h,{pin:true,spent:false,moved:false,t0:now,x0:h.x,y0:h.y,yaw,pitch,sx,sy})
- h.button=document.elementsFromPoint(h.x,h.y).find(n=>n.matches?.('#lock,#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
+ h.button=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.matches?.('#lock,#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
  h.screen=h.button||solo?-1:at(e)
+ if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p};spot(e,true)}else h.spent=true}
  if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
 }
 function carry(h){
  if(h.spent||h.button)return
+ if(h.mouse){const m=h.mouse,far=Math.hypot(h.x-h.x0,h.y-h.y0);busy='solo'
+  if(m.kind==='tap'&&far>18){m.kind='drag';tell('down',m.at)}
+  else if(m.kind==='tap'&&performance.now()-h.t0>750){m.kind='done';tell('right',m.at)}
+  if(m.kind==='drag'){const e=aimed(h);m.at=where(e);tell('move',m.at);spot(e,true)}
+  return}
  const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=1/(scale*rad)
  if(!h.moved&&Math.hypot(dx,dy)<16&&!(h.screen>=0&&Math.hypot(yaw-h.yaw,pitch-h.pitch)>5))return // turning the phone while holding a screen carries it too
  if(!h.moved){h.moved=true;if(h.screen>=0)select(h.screen)}
- if(solo){busy='solo';if(sz>1){sx=h.sx+dx;sy=h.sy+dy;paint()}else if(Math.hypot(dx,dy)>60){h.spent=true;toward(dx,dy)}}
+ if(solo){busy='solo';if(sz>1){sx=h.sx+dx;sy=h.sy+dy;paint()}}
  else if(h.screen>=0){busy='screen';const s=S[h.screen] // stays under the hand even if the view turns meanwhile
   s.y=Math.max(-75,Math.min(75,h.py+(yaw-h.yaw)+dx*d));s.p=Math.max(-32,Math.min(32,h.pp+(pitch-h.pitch)-dy*d));place(s)}
  else{busy='view';yaw=Math.max(-75,Math.min(75,h.yaw-dx*d));pitch=Math.max(-32,Math.min(30,h.pitch+dy*d));view()}
 }
 function release(h,now){
  if(!h.pin)return
- h.pin=false;busy=false
+ h.pin=false;busy=false;$('spot').className=''
+ const m=h.mouse;dropMouse(h)
  if(h.spent)return
+ if(m){if(m.kind==='tap')tell('click',m.at);return}
  if(h.moved)return
  if(h.button)h.button.click()
  else if(solo)closeOne()
