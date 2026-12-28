@@ -1,0 +1,167 @@
+"""Windows-only, local capture A/B on a moving test card owned by this process.
+Run python tests/capture_bench.py in a disposable environment with windows-capture 2.0.1.
+No files, network connections, global window discovery or input injection.
+"""
+import json
+import math
+from pathlib import Path
+import sys
+import threading
+from time import perf_counter as clock
+
+BITS = 16
+
+
+def marker(data, width, height):
+    """Decode the central row of a BGRA test card. Ignore borders and incomplete repaints."""
+    if width < 400 or height < 300 or len(data) != width * height * 4:
+        return None
+    value = 0
+    for i in range(BITS + 2):
+        x = (2*i + 1)*width // (2*(BITS + 2))
+        v = data[(height//2 * width + x)*4]
+        if 45 < v < 210:
+            return None
+        value |= int(v >= 210) << i
+    if value & 1 == 0 or value >> (BITS+1):
+        return None
+    gray = value >> 1
+    number = 0
+    while gray:
+        number ^= gray
+        gray >>= 1
+    return number
+
+
+def percentile(values, fraction):
+    return round(1000 * sorted(values)[math.ceil(len(values)*fraction)-1], 2) if values else None
+
+
+def report(times, samples, start, end):
+    source = {i: t for i, t in enumerate(times) if start <= t < end}
+    arrivals, ages, seen = [], [], set()
+    invalid = repeated = 0
+    for number, at in samples:
+        if not start <= at < end:
+            continue
+        if number not in source or at < source[number]:
+            invalid += 1
+        elif number in seen:
+            repeated += 1
+        else:
+            seen.add(number)
+            arrivals.append(at)
+            ages.append(at-source[number])
+    gaps = [b-a for a, b in zip(arrivals, arrivals[1:])]
+    return dict(source_fps=round(len(source)/(end-start), 2),
+                unique_fps=round(len(seen)/(end-start), 2),
+                unseen=len(source)-len(seen), repeats=repeated, invalid_or_boundary=invalid,
+                age_ms_p50=percentile(ages, .5), age_ms_p95=percentile(ages, .95),
+                gap_ms_p95=percentile(gaps, .95))
+
+
+def main():
+    if sys.platform != "win32":
+        raise SystemExit("Requires Windows and a local graphical session.")
+    import tkinter as tk
+    import ctypes
+    from ctypes import wintypes
+    import os
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "senders"))
+    from splicesend.windows import ProgramWindow
+    from splicesend.wgc import WindowCapture
+
+    class TestCard(ProgramWindow):
+        def find(self):
+            handle, process = self.key
+            pid = wintypes.DWORD()
+            self._u.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            if pid.value != process:
+                return None
+            bounds = self._usable(handle)
+            return bounds and (handle, *bounds[:2])
+
+    window = TestCard("", "test card")
+    root = tk.Tk()
+    root.title("Splice XR capture test")
+    root.geometry("960x540")
+    root.resizable(False, False)
+    canvas = tk.Canvas(root, highlightthickness=0, background="#253858")
+    canvas.pack(fill="both", expand=True)
+    tile = canvas.create_rectangle(0, 0, 1, 1, outline="", fill="#6195aa")
+    bars = [canvas.create_rectangle(0, 0, 1, 1, outline="") for _ in range(BITS+2)]
+    root.update()
+    hwnd = window._u.GetAncestor(root.winfo_id(), 2)
+    if not hwnd or not window._usable(hwnd):
+        raise SystemExit("Test window unavailable")
+    window.key = (hwnd, os.getpid())
+    times, failures = [], []
+    cancel, finished = threading.Event(), threading.Event()
+    root.protocol("WM_DELETE_WINDOW", cancel.set)
+    origin = clock()
+
+    def animate():
+        if finished.is_set():
+            root.destroy()
+            return
+        number = len(times)
+        code = ((number ^ (number >> 1)) << 1) | 1  # only one bar changes each tick
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        left = abs((number*5) % (2*(width-120)) - (width-120))
+        canvas.coords(tile, left, 0, left+120, height)
+        for i, bar in enumerate(bars):
+            canvas.coords(bar, i*width/len(bars), height*.42, (i+1)*width/len(bars), height*.58)
+            canvas.itemconfigure(bar, fill="white" if code & (1 << i) else "black")
+        times.append(clock())
+        # Skip missed deadlines instead of trying to catch up in a burst.
+        now = clock()
+        target = origin + (int((now-origin)*60)+1)/60
+        root.after(max(1, round((target-now)*1000)), animate)
+
+    def measure(name):
+        samples = []
+        capture = WindowCapture(window, method=name)
+        start = clock() + 1
+        end = start + 6
+        costs = []
+        try:
+            while not cancel.is_set() and clock() < end:
+                began = clock()
+                shot = capture.read()
+                at = clock()
+                if shot is None:
+                    continue
+                width, height, data = shot
+                if start <= at < end:
+                    costs.append(at-began)
+                samples.append((marker(data, width, height), at))
+        finally:
+            capture.close()
+        if not cancel.is_set():
+            stats = report(times.copy(), samples, start, end)
+            stats.update(read_ms_p50=percentile(costs, .5), read_ms_p95=percentile(costs, .95))
+            print(json.dumps(dict(method=name, **stats)), flush=True)
+            if not stats["unique_fps"]:
+                failures.append(name + " returned no valid frames")
+
+    def run():
+        try:
+            for name in ("PrintWindow", "WGC"):
+                if not cancel.is_set():
+                    measure(name)
+        except Exception as error:
+            failures.append(str(error))
+        finally:
+            finished.set()
+
+    animate()
+    worker = threading.Thread(target=run)
+    worker.start()
+    root.mainloop()
+    worker.join()
+    if cancel.is_set() or failures:
+        raise SystemExit("; ".join(failures) or "Cancelled")
+
+
+if __name__ == "__main__":
+    main()
