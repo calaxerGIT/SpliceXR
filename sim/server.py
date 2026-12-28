@@ -13,6 +13,7 @@ class Desk:
         self.lock = threading.Lock()
         self.focus = None
         self.priority = (None,0)
+        self.asked = {}      # slot: (when a viewer last asked for it, seconds since the time before)
         self.token = ""
         self.screens = [dict(log=[], count=0, text="", scroll=0, point=None,
                              live=None, was_live=False, number=0, until=0, generation=0) for _ in names]
@@ -151,7 +152,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(status=404)
         self.frame(int(self.path[-1]))
 
+    def wanted(self, slot):
+        """Remember that somebody looks at this screen, so that the sender need not work for screens nobody sees."""
+        now, asked = time.monotonic(), self.server.desk.asked
+        asked[slot] = now, now - asked.get(slot, (-1e9,))[0]
+
     def frame(self, i):
+        self.wanted(i)
         quality = self.headers.get("X-Five-Quality")
         if quality in ("mobile","economy","swift","full"):
             with self.server.desk.lock:

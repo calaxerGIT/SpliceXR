@@ -188,11 +188,17 @@ class Speed:
 
     def __init__(self, sent, path=None, every=10.0):
         self.sources, self.sent, self._path, self._every, self._lines = [], sent, path, every, 0
+        self.phone = None
 
     def now(self):
         return {str(s.slot): dict(taken=s.stats.captured, made=s.stats.encoded, grab=round(s.stats.grab_time, 3),
                                   encode=round(s.stats.encode_time, 3), bytes=s.stats.bytes, sent=self.sent.get(s.slot, 0))
                 for source in self.sources for s in source()}
+
+    def heard(self, net):
+        """What the phone measured itself: [pictures drawn so far, reply ms, load ms, asks for smaller pictures]."""
+        if type(net) is list and len(net) == 4 and all(type(n) in (int, float) and 0 <= n < 1e9 for n in net):
+            self.phone = net
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
@@ -202,20 +208,28 @@ class Speed:
             file = open(self._path, "w", encoding="utf-8")
         except OSError:
             return
-        before = self.now()
+        before, drawn = self.now(), 0
         with file:
             while self._lines < 5000:
                 time.sleep(self._every)
                 now = self.now()
                 for slot, n in now.items():
-                    o = before.get(slot, dict.fromkeys(n, 0))
+                    o = before.get(slot, {**dict.fromkeys(n, 0), "sent": n["sent"]})
+                    if n["taken"] < o["taken"]:      # a different window on the same screen: it counts from zero
+                        o = {**dict.fromkeys(n, 0), "sent": o["sent"]}
                     d = {k: n[k] - o[k] for k in n}
                     if d["sent"] > 0 and d["taken"] > 0:
                         self._lines += 1
                         print(f"{time.strftime('%H:%M:%S')} screen {slot}: taken {d['taken']/self._every:.1f}/s in "
                               f"{d['grab']/d['taken']*1000:.0f} ms, made {d['made']/self._every:.1f}/s in "
                               f"{d['encode']/max(1, d['made'])*1000:.0f} ms, sent {d['sent']/self._every:.1f}/s", file=file, flush=True)
-                before = now
+                before.update(now)
+                if self.phone and self.phone[0] != drawn:
+                    n, reply, load, small = self.phone
+                    if n > drawn:
+                        print(f"{time.strftime('%H:%M:%S')} phone: drew {(n-drawn)/self._every:.1f}/s, reply {reply:.0f} ms, "
+                              f"load {load:.0f} ms{', smaller pictures' if small else ''}", file=file, flush=True)
+                    drawn = n
 
 
 class Phone(Handler):
@@ -268,8 +282,10 @@ class Phone(Handler):
             if slot >= SIDE or self.newest(slot):
                 return self.flow(slot)
         if self.path == f"/frame/{SIDE}" and self.server.side:
+            self.wanted(SIDE)
             return self.side_frame()
         if self.path in POPS and self.server.popouts:
+            self.wanted(POPS[self.path])
             return self.pop_frame()
         if self.path in FRAMES:
             return self.frame(int(self.path[-1]))
@@ -289,6 +305,7 @@ class Phone(Handler):
         viewer, tier = self.headers["X-Splice-Viewer"], self.headers.get("X-Five-Quality")
         if not re.fullmatch(r"[a-z0-9]{6,20}", viewer) or tier not in ("full", "swift"):
             return self.reply(status=400)
+        self.wanted(slot)
         with self.server.desk.lock:
             self.server.desk.priority = (slot, time.monotonic() + 5)
         began = time.monotonic()
@@ -335,8 +352,10 @@ class Phone(Handler):
                 if not 0 < size <= 16384:
                     raise ValueError
                 body = self.rfile.read(size)
-                if type(json.loads(body)) is not dict:
+                state = json.loads(body)
+                if type(state) is not dict:
                     raise ValueError
+                self.server.speed.heard(state.get("net"))
             except (ValueError, TypeError):
                 return self.reply(status=400)
             return self.reply(json.dumps({"watching": self.server.mirror.put(body), "build": build_of([ROOM / "index.html"])}).encode())
@@ -609,11 +628,13 @@ def share(argv=None):
             raise SystemExit("Nothing was shared.")
         return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on])
     mouse, side, feed, window = None, None, None, None
+    watched = Priority(8765).start()
+    watched.asked = {}      # filled in by the servers: which screens somebody looks at
     if windows and not args.no_discord:
         from splicesend.windows import ProgramWindow, WindowBackend
         window, side = ProgramWindow(*PROGRAM), SideFeed()
-        feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=30, background_fps=10,
-                      priority=Priority(8765).start())
+        feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=45, background_fps=10,
+                      priority=watched)
     apps = popouts = None
     if answer == "control":
         from splicesend.apps import Apps
@@ -631,9 +652,10 @@ def share(argv=None):
         apps.icons = Icons(apps.desktop.paths)
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
         apps.nudge = mouse.nudge
-        popouts = Popouts(apps, mouse, Priority(8765).start())
+        popouts = Popouts(apps, mouse, watched)
     try:
         srv = server(share=True)
+        srv.desk.asked = watched.asked
     except OSError as e:
         raise SystemExit("Port 8765 is busy. Close the other Splice XR window first.") from e
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -672,8 +694,8 @@ def share(argv=None):
                 cli.halt()
         threading.Thread(target=watch, daemon=True).start()
     try:
-        code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", "--background-fps", "10", *maps]),
-                       boost=apps.boost if apps else None, started=monitors.extend,
+        code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "45", "--background-fps", "10", *maps]),
+                       boost=apps.boost if apps else None, asked=watched.asked, started=monitors.extend,
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
                        + " Press Ctrl+C to stop.")
     except (cli.UsageError, CaptureError) as e:
