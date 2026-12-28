@@ -92,7 +92,7 @@ Windows can refuse foreground changes, particularly across privilege levels. Min
 
 ## Pointer tuning and verification
 
-Each hand has its own time-based 1€ filter. In an open PC screen a pinch takes its target from the previous 400 ms of open-hand aiming, with recent samples weighted more heavily. Moving during the first 250 ms still clicks once on release. After that, moving beyond 60 px in 1h or 22 px in 2h starts dragging. Holding still for 750 ms right-clicks. The visible ring follows the fingertip midpoint and fills briefly when a click fires.
+Each hand has its own time-based 1€ filter. In an open PC screen a pinch takes its target from the previous 400 ms of open-hand aiming, with recent samples weighted more heavily. Only samples within 14 px of where the hand ended up count, so a pinch straight after a sweep is not pulled back along the way. Moving during the first 250 ms still clicks once on release. After that, moving beyond 60 px in 1h or 22 px in 2h starts dragging. Holding still for 750 ms right-clicks. The visible ring follows the fingertip midpoint and fills briefly when a click fires.
 
 **Simulation.** Run `node tools/check_pointer.cjs` from senders. With alternating 46/54 ms frames and 3 px sinusoidal noise, mean absolute still error fell from 0.79 to 0.42 px. At 500 px/s the moving error fell from 20.47 to 6.61 px, roughly 41 to 13 ms of equivalent lag. This measures filter response only. The test also checks the three gestures in each mode.
 

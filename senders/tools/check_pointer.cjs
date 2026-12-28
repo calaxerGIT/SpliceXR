@@ -4,13 +4,13 @@ const html=require('node:fs').readFileSync('room/index.html','utf8')
 const section=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
 const code=section('const HAND=', 'function readHands')+section('function press(h,now)','const BONES')
 const events=[]
-const {press,carry,release,euro,mode}=Function('assert','events',`
+const {press,carry,release,euro,openAim,mode}=Function('assert','events',`
 let handed=1,busy=false,solo=true,yaw=0,pitch=0,sx=0,sy=0
 const document={elementsFromPoint:()=>[]},$=()=>({}),handMouse=()=>true,inside=()=>true
 const aimed=(h,p=h)=>p,where=p=>({x:p.x,y:p.y}),tell=(kind,p)=>events.push([kind,p.x])
 const dropMouse=h=>{if(h.mouse.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
 ${code}
-return {press,carry,release,euro,mode:n=>handed=n}
+return {press,carry,release,euro,openAim,mode:n=>handed=n}
 `)(assert,events)
 for(const n of [1,2]){
  mode(n)
@@ -21,7 +21,7 @@ for(const n of [1,2]){
   h.x+=distance
   carry(h,800+ms)
   release(h,800+ms)
-  assert.equal(events[0][1],108)
+  assert.equal(events[0][1],110) // 90 px was still on the way there, so it does not count
   return events.map(e=>e[0])
  }
  assert.deepEqual(gesture(150,250),['click'])
@@ -45,3 +45,8 @@ for(const [label,samples] of [['still',rows.slice(10,100)],['moving',rows.slice(
  assert(mean[1]<mean[0])
 }
 assert.equal(euro(prev,42,time+500).pos,42)
+// A pinch straight after a fast sweep lands where the hand arrived. Steady samples are still averaged.
+const sweep={history:[0,60,120,180,198].map((x,i)=>({x,y:0,t:i*50}))}
+assert.equal(openAim(sweep,250).x,198)
+const still={history:[102,98,102,98].map((x,i)=>({x,y:0,t:i*50}))}
+assert(Math.abs(openAim(still,200).x-100)<1.5)

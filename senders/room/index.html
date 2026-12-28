@@ -850,7 +850,7 @@ function clapped(now){
  const speed=(way[0].d-last.d)/Math.max(.03,(last.t-way[0].t)/1000)
  if(speed<2.5||!(last.d<.95||pair.length<2&&last.d<1.75))return false
  quiet=now+1200;paths=[];return true}
-const HAND={history:400,drag:250,right:750,lost:250,flash:120,one:60,two:22}
+const HAND={history:400,near:14,drag:250,right:750,lost:250,flash:120,one:60,two:22}
 function euro(prev,value,now){
  const dt=prev&&(now-prev.time)/1000
  if(!dt||dt<0||dt>HAND.lost/1000)return {time:now,raw:value,pos:value,speed:0}
@@ -859,8 +859,10 @@ function euro(prev,value,now){
  return {time:now,raw:value,speed,pos:prev.pos+alpha(1.15+.022*Math.abs(speed))*(value-prev.pos)}
 }
 function openAim(h,now){
+ // Only the aiming around where the hand ended up. A sweep on the way there would pull the click back.
  let x=0,y=0,total=0
- for(const p of h.history||[]){
+ const all=h.history||[],end=all.at(-1),from=all.findLastIndex(p=>Math.hypot(p.x-end.x,p.y-end.y)>HAND.near)+1
+ for(const p of all.slice(from)){
   const weight=Math.max(0,1-(now-p.t)/HAND.history)**2
   x+=weight*p.x;y+=weight*p.y;total+=weight
  }
