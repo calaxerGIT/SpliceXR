@@ -2,13 +2,14 @@ package dev.splice.moon
 
 import android.media.MediaCodec
 import android.media.MediaFormat
-import android.os.SystemClock
+
 import android.view.Surface
 import com.limelight.nvstream.av.video.VideoDecoderRenderer
 import com.limelight.nvstream.jni.MoonBridge
 
 /** One H.264 decoder. Moonlight delivers SPS, PPS and picture data separately. */
 internal class Avc(private val surface: Surface, private val report: (String) -> Unit) : VideoDecoderRenderer() {
+    private lateinit var stats: DecodeStats
     private var codec: MediaCodec? = null
     private var sps: ByteArray? = null
     private var pps: ByteArray? = null
@@ -31,23 +32,20 @@ internal class Avc(private val surface: Surface, private val report: (String) ->
 
     override fun start() {
         val decoder = codec ?: return
+        stats = DecodeStats(System.nanoTime() / 1000)
         running = true
         draining = kotlin.concurrent.thread(name = "Splice AVC output") {
             val info = MediaCodec.BufferInfo()
-            var since = SystemClock.elapsedRealtime()
-            var frames = 0
             try {
                 while (running) {
                     val index = decoder.dequeueOutputBuffer(info, 10_000)
-                    if (index < 0) continue
-                    decoder.releaseOutputBuffer(index, true)
-                    frames++
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - since >= 1000) {
-                        report("View only · ${frames * 1000 / (now - since)} decoded fps")
-                        frames = 0
-                        since = now
+                    val now = System.nanoTime() / 1000
+                    if (index >= 0) {
+                        val picture = info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0
+                        if (picture) stats.decoded(info.presentationTimeUs, now)
+                        decoder.releaseOutputBuffer(index, picture)
                     }
+                    stats.sample(now)?.let(report)
                 }
             } catch (_: IllegalStateException) {
                 if (running) report("Decoder stopped. Close and reopen the test.")
@@ -61,15 +59,16 @@ internal class Avc(private val surface: Surface, private val report: (String) ->
             MoonBridge.BUFFER_TYPE_SPS -> sps = data.copyOf(length)
             MoonBridge.BUFFER_TYPE_PPS -> pps = data.copyOf(length)
             MoonBridge.BUFFER_TYPE_PICDATA -> {
-                val decoder = codec ?: return MoonBridge.DR_NEED_IDR
+                stats.picture(frame)
+                val decoder = codec ?: return rejectPicture()
                 try {
                     val index = decoder.dequeueInputBuffer(10_000)
-                    if (index < 0) return MoonBridge.DR_NEED_IDR
+                    if (index < 0) return rejectPicture()
                     val input = checkNotNull(decoder.getInputBuffer(index))
                     input.clear()
                     if (length + (sps?.size ?: 0) + (pps?.size ?: 0) > input.remaining()) {
                         decoder.queueInputBuffer(index, 0, 0, 0, 0)
-                        return MoonBridge.DR_NEED_IDR
+                        return rejectPicture()
                     }
                     sps?.let { input.put(it) }
                     pps?.let { input.put(it) }
@@ -78,11 +77,16 @@ internal class Avc(private val surface: Surface, private val report: (String) ->
                     sps = null
                     pps = null
                 } catch (_: IllegalStateException) {
-                    return MoonBridge.DR_NEED_IDR
+                    return rejectPicture()
                 }
             }
         }
         return MoonBridge.DR_OK
+    }
+
+    private fun rejectPicture(): Int {
+        stats.reject()
+        return MoonBridge.DR_NEED_IDR
     }
 
     override fun stop() {

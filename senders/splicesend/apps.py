@@ -1,0 +1,183 @@
+"""Private, on-demand Windows app switcher for the phone control session."""
+import ctypes
+import io
+import secrets
+import threading
+import time
+from ctypes import wintypes
+
+from PIL import Image
+
+from .icons import code
+from .monitors import CaptureError
+from .windows import ProgramWindow, _MonitorInfo
+
+
+def shortcut(program, title):
+    """Classify locally. Never expose the executable path to the page."""
+    program = program.casefold()
+    browser = program in {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe",
+                          "opera.exe", "vivaldi.exe", "arc.exe", "browser.exe"}
+    if browser and "youtube" in title.casefold():
+        return "youtube", True
+    if browser:
+        return "browser", True
+    if program in {"discord.exe", "discordptb.exe", "discordcanary.exe"}:
+        return "discord", False
+    if program.startswith("ableton live ") and program.endswith(".exe"):
+        return "ableton", False
+    if program == "explorer.exe":
+        return "explorer", False
+    return None, False
+
+
+class Desktop(ProgramWindow):
+    def __init__(self):
+        super().__init__("", "app")
+        self.paths = {}   # code: program path, for its icon
+        u, H = self._u, wintypes.HWND
+        for fn, args, result in (
+                (u.GetWindowTextW, [H, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+                (u.GetWindowLongW, [H, ctypes.c_int], wintypes.LONG),
+                (u.GetWindow, [H, wintypes.UINT], H),
+                (u.GetShellWindow, [], H),
+                (u.GetForegroundWindow, [], H),
+                (u.SetForegroundWindow, [H], wintypes.BOOL),
+                (u.ShowWindowAsync, [H, ctypes.c_int], wintypes.BOOL)):
+            fn.argtypes, fn.restype = args, result
+
+    def _icon(self, pid):
+        text, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        process = self._k.OpenProcess(0x1000, False, pid)
+        if not process:
+            return None
+        ok = self._k.QueryFullProcessImageNameW(process, 0, text, ctypes.byref(size))
+        self._k.CloseHandle(process)
+        if not ok:
+            return None
+        if len(self.paths) > 300:
+            self.paths.clear()
+        self.paths[code(text.value)] = text.value
+        return code(text.value)
+
+    def windows(self):
+        self._names.clear()
+        handles = []
+        self._u.EnumWindows(self._u._each(lambda h, _: handles.append(h) or True), 0)
+        return handles
+
+    def describe(self, hwnd, screens):
+        u = self._u
+        if not u.IsWindowVisible(hwnd) or hwnd == u.GetShellWindow():
+            return
+        style = u.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+        if style & 0x80 or (u.GetWindow(hwnd, 4) and not style & 0x40000):
+            return  # tool or owned popup without WS_EX_APPWINDOW
+        hidden, pid = wintypes.DWORD(), wintypes.DWORD()
+        if self._d.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(hidden), 4) or hidden.value:
+            return
+        title = ctypes.create_unicode_buffer(256)
+        if not u.GetWindowTextW(hwnd, title, len(title)) or not title.value.strip():
+            return
+        if not u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)):
+            return
+        # Windows uses the pre-minimize rectangle for minimized windows.
+        info = _MonitorInfo(ctypes.sizeof(_MonitorInfo))
+        if not u.GetMonitorInfoW(u.MonitorFromWindow(hwnd, 0), ctypes.byref(info)):
+            return
+        r = info.monitor
+        slot = screens.get((r.left, r.top, r.right - r.left, r.bottom - r.top))
+        if slot is not None:
+            minimized = bool(u.IsIconic(hwnd))
+            rect = wintypes.RECT()
+            bounds = None
+            if not minimized and u.GetWindowRect(hwnd, ctypes.byref(rect)):
+                w, h = r.right - r.left, r.bottom - r.top
+                bounds = [max(0, (rect.left-r.left)/w), max(0, (rect.top-r.top)/h),
+                          min(1, (rect.right-r.left)/w), min(1, (rect.bottom-r.top)/h)]
+            group, browser = shortcut(self._program(hwnd), title.value)
+            return (hwnd, pid.value), dict(icon=self._icon(pid.value), group=group, browser=browser, title=title.value, slot=slot, minimized=minimized, bounds=bounds)
+
+    def picture(self, hwnd):
+        bounds = self._usable(hwnd)
+        if not bounds:
+            raise CaptureError("Window unavailable")
+        return self.capture(hwnd, *bounds[:2])
+
+    def activate(self, hwnd, nudge=None):
+        u = self._u
+        if u.IsIconic(hwnd):
+            u.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
+            for _ in range(20):
+                if not u.IsIconic(hwnd):
+                    break
+                time.sleep(.02)
+        for _ in range(3):   # Windows refuses a background program unless it made the latest input
+            if nudge:
+                nudge()
+            u.SetForegroundWindow(hwnd)
+            for _ in range(10):
+                if u.GetForegroundWindow() == hwnd and not u.IsIconic(hwnd):
+                    return True
+                time.sleep(.02)
+        return False
+
+
+class Apps:
+    def __init__(self, screens, monitors, desktop=None):
+        self.slots, self.monitors = {v: k for k, v in screens.items()}, monitors
+        self.desktop = desktop or Desktop()
+        self.ids, self.nudge = {}, None
+        self.lock = threading.Lock()
+        self.captures = threading.BoundedSemaphore(2)
+
+    def screens(self):
+        return {m.rect: self.slots[m.id] for m in self.monitors() if m.id in self.slots}
+
+    def listing(self):
+        with self.lock:
+            screens, current, cards = self.screens(), {}, []
+            for hwnd in self.desktop.windows():
+                item = self.desktop.describe(hwnd, screens)
+                if item:
+                    key, card = item
+                    token = self.ids.get(key) or secrets.token_urlsafe(18)
+                    current[key] = token
+                    cards.append(dict(card, id=token))
+            self.ids = current
+            return cards
+
+    def key(self, token):
+        """(window, process) for a card's id, or None."""
+        with self.lock:
+            return next((k for k, v in self.ids.items() if v == token), None)
+
+    def resolve(self, token):
+        key = self.key(token)
+        item = key and self.desktop.describe(key[0], self.screens())
+        if not item or item[0] != key:
+            raise CaptureError("Window changed")
+        return key[0], item[1]
+
+    def preview(self, token):
+        if not self.captures.acquire(False):
+            raise CaptureError("Busy")
+        try:
+            hwnd, card = self.resolve(token)
+            if card["minimized"]:
+                raise CaptureError("Minimized")
+            w, h, pixels = self.desktop.picture(hwnd)
+            self.resolve(token)
+            image = Image.frombytes("RGB", (w, h), pixels, "raw", "BGRX")
+            image.thumbnail((400, 240), Image.Resampling.BILINEAR)
+            data = io.BytesIO()
+            image.save(data, "JPEG", quality=68)
+            return data.getvalue()
+        finally:
+            self.captures.release()
+
+    def focus(self, token):
+        hwnd, _ = self.resolve(token)
+        if not self.desktop.activate(hwnd, self.nudge):
+            raise CaptureError("Windows refused focus")
+        return self.resolve(token)[1]["slot"]

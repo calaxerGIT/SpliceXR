@@ -169,7 +169,12 @@ class ProgramWindow:
         if not at:
             raise CaptureError(f"{self.label} is not open, or it is minimized")
         hwnd, frame, outer = at
+        return self.capture(hwnd, frame, outer)
+
+    def capture(self, hwnd, frame, outer):
         width, height = outer.right - outer.left, outer.bottom - outer.top
+        if width <= 0 or height <= 0 or width * height > 34_000_000:
+            raise CaptureError("Unexpected window size")
         screen = self._u.GetDC(None)
         dc = self._g.CreateCompatibleDC(screen)
         bits = ctypes.c_void_p()

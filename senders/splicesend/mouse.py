@@ -126,6 +126,10 @@ class WindowsPointer:
         right ^= bool(self._user.GetSystemMetrics(23))   # buttons swapped for a left-handed mouse
         return self._send(((_RDOWN if down else _RUP) if right else (_DOWN if down else _UP), 0, 0, 0))
 
+    def nudge(self):
+        """An empty mouse event. Windows lets the program behind the latest input bring a window forward."""
+        return self._send((0, 0, 0, 0))
+
     def wheel(self, dx, dy):
         events = [(f, 0, 0, v) for f, v in ((_WHEEL, dy), (_HWHEEL, dx)) if v]
         return self._send(*events) if events else True
@@ -147,6 +151,19 @@ class Mouse:
         self._sent, self._alt = None, False
         self._held, self._news, self._found, self._at = False, 0, {}, -1e9
         threading.Thread(target=self._watch, daemon=True).start()
+
+    def attach(self, slot, window):
+        with self._lock:
+            self._windows[slot] = window
+
+    def detach(self, slot):
+        with self._lock:
+            self._let_go()
+            self._windows.pop(slot, None)
+
+    def nudge(self):
+        with self._lock:
+            return self._pointer.nudge()
 
     def _place(self, slot, x, y):
         if slot in self._windows:

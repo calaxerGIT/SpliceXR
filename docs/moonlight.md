@@ -27,3 +27,14 @@ Omit the Gradle property to return to the usual build. No migration is needed. T
 [Moonlight Android v12.2](https://github.com/moonlight-stream/moonlight-android/tree/b48494cb96bff23d8886c4775cc4f39a1075495d) supplies the pairing and connection code. The script checks SHA-256 for the source archive and matching non-root release APK. It extracts only the arm64-v8a and x86_64 Moonlight core libraries from the APK. It selects Java networking and crypto sources, excludes mDNS and disables verbose request logging and the path that would quit another host application. See the [upstream license](https://github.com/moonlight-stream/moonlight-android/blob/v12.2/LICENSE.txt) and upstream build instructions before distributing binaries. This repository change publishes integration source only.
 
 The native client has process-wide connection state. The test deliberately owns one connection. Validate pairing, video output, host session cleanup, thermal behavior and VPN transport on real equipment before integrating with the workspace. The test panel does not participate in the phone app preview scheduler.
+
+## Reading the overlay
+
+Each second the panel reports decoder output rate and mean time from input queue submission to output dequeue (monotonic PTS, including thread scheduling). A stalled decoder shows zero fps and no delay sample. Session totals separate gaps in incoming picture numbers from pictures refused locally. Gaps can include recovery skips. Neither counter detects losses before the first or after the last picture, silent codec losses or compositor drops. These are client measurements only.
+
+Run the synthetic counter check from the repository root with a JDK:
+
+```
+javac -d /tmp/moon-check moonlight/src/main/java/dev/splice/moon/DecodeStats.java tests/DecodeStatsCheck.java
+java -cp /tmp/moon-check dev.splice.moon.DecodeStatsCheck
+```
