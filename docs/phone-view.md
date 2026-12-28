@@ -27,7 +27,7 @@ phone hands or touch -> POST /mouse -> mouse.py -> Windows
 
 1. `install-windows.bat`, then sign in to Tailscale on the PC and the phone with the same account.
 2. `python get_hands.py` in `senders`, once.
-3. `start-phone.bat`. Answer `share` (view only), `control` (also the mouse) or `always` (control, and do not ask again).
+3. `start-phone.bat`. Answer `share` (view only), `control` (mouse and app switching) or `always` (control, and do not ask again).
 4. Open the printed `https://...ts.net/` address in Safari.
 
 Restart by running it again: it replaces the running copy. While it runs, it restarts itself when its own `.py` files change and still parse. This is off when run as administrator, since anything able to write to the folder would gain those rights.
@@ -69,3 +69,19 @@ Hand control starts off. A raised middle finger turns it on and off. On an opene
 - A quick pinch with a moving hand becomes a drag instead of a click. Seen on the real PC.
 - Browsers and Discord may stop drawing when their window is fully covered.
 - iPhone Safari allows one camera at a time and asks again after each reload.
+
+## Switch Windows apps without the taskbar
+
+Start the Windows phone sender with **control**. This permission (including remembered **always**) lets your signed-in phone see app titles and covered windows on the shared monitors. Use **share** for view only. The local friends viewer has no access to the picker, although it will see the resulting desktop when you switch.
+
+Open a live PC monitor, then tap once on the unlocked full view or press **Apps** beside the lock. A double tap still zooms. While locked, tap **Apps** to browse and tap the picture to click the PC. Use the arrows for more windows. **Desktop** dismisses the grid without switching. Select a card to restore and focus its window and follow it to its monitor. The lock state stays the same. Use touch for the cards. Hand mouse events pause during selection.
+
+The owner phone page uses POST /apps, /preview and /focus with the same origin, account and control token as /mouse. Window IDs expire when a refresh drops the window or the sender restarts. These routes are separate from the relay. No additional port or service is needed.
+
+Press **Pin** on a card to keep it responsive while visible. Pins persist for this page session until the window disappears. **All screens** returns to the multi-monitor room, stops all app preview requests (including pinned windows) and resumes the complete desktops. No app selection is required.
+
+Only six visible previews refresh, with at most two concurrent captures. The scheduler targets 15 polls/s for a pin, 12 for sustained motion, 8 for the last 20 seconds after a selection, and 1 for idle apps. It samples changes across the picture, so animation can count as video and a tiny video may go undetected. Cards share a budget of roughly 30 requests/s. Unchanged JPEGs return an empty 204 response. Windows still performs capture and compression for these checks. Desktop polling pauses in the grid.
+
+In the room, the selected desktop targets 30 polls/s while changing and 4 when still. Input wakes it immediately. Other desktops target 5 while changing or recently selected and 1 while idle. These are polling ceilings. Actual frame rate depends on PC capture, the link and browser decoding. No extra frames queue up behind a slow response.
+
+Windows can refuse foreground changes, particularly across privilege levels. Minimized windows have a restore card. Small, protected or GPU-rendered windows may return no preview or black pixels. Background processes, hidden desktops and tool windows are excluded. Verify on Windows with two windows from the same app, a minimized window, and windows on different displays. Close a window during preview and verify its card disappears.
