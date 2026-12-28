@@ -9,7 +9,7 @@ import com.limelight.nvstream.jni.MoonBridge
 
 /** One H.264 decoder. Moonlight delivers SPS, PPS and picture data separately. */
 internal class Avc(private val surface: Surface, private val report: (String) -> Unit) : VideoDecoderRenderer() {
-    private lateinit var stats: DecodeStats
+    private var stats = DecodeStats(System.nanoTime() / 1000)
     private var codec: MediaCodec? = null
     private var sps: ByteArray? = null
     private var pps: ByteArray? = null
@@ -31,8 +31,8 @@ internal class Avc(private val surface: Surface, private val report: (String) ->
     }
 
     override fun start() {
-        val decoder = codec ?: return
         stats = DecodeStats(System.nanoTime() / 1000)
+        val decoder = codec ?: return
         running = true
         draining = kotlin.concurrent.thread(name = "Splice AVC output") {
             val info = MediaCodec.BufferInfo()
