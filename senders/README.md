@@ -95,4 +95,4 @@ $env:PYTHONPATH=".;tests"; python -m unittest discover -s tests
 
 ## Licences of dependencies
 
-[mss](https://github.com/BoboTiG/python-mss) (MIT) captures the screen. [Pillow](https://github.com/python-pillow/Pillow) (MIT-CMU) encodes JPEG. ffmpeg is optional, is run as a separate program and is not included. The repository has no licence file yet, so this code does not claim one.
+[mss](https://github.com/BoboTiG/python-mss) (MIT) captures the screen. [Pillow](https://github.com/python-pillow/Pillow) (MIT-CMU) encodes JPEG. ffmpeg is optional, is run as a separate program and is not included. This code follows the repository's licence, GPLv3.
