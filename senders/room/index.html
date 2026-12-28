@@ -1305,13 +1305,28 @@ const twice=(a,b,asp)=>{const d=(p,q)=>Math.hypot((p.x-q.x)*asp,p.y-q.y),L=Math.
 const straight=q=>far(q[8],q[5])/Math.max(.01,far(q[9],q[0])) // drops when the index finger bends
 function hidden(h,q,m,gap,now){
  const e=straight(q),f=faces(q);h.turns=(h.turns||[]).filter(t=>now-t.t<HAND.turning);h.turns.push({t:now,f,e,open:gap>.48})
- if(gap>.48){h.fake=false;return false}
+ const w=m.world,contact=h.contact
+ h.contact=null
+ // Use unflattened model coordinates to distinguish contact from overlap during a turn.
+ const distance=(a,b)=>Math.hypot(w[a].x-w[b].x,w[a].y-w[b].y,w[a].z-w[b].z)
+ const separation=w&&distance(4,8)/Math.max(.03,distance(5,17))
+ if(gap>.48){
+  h.openPose=separation>.5?{time:now,index:distance(5,8)}:null
+  h.fake=false;return false
+ }
  if(h.pin||gap>=.3)return!!h.fake
  const spread=ms=>{const a=h.turns.filter(t=>now-t.t<ms).map(t=>t.f);return Math.max(...a)-Math.min(...a)}
- const opens=h.turns.filter(t=>t.open).map(t=>t.e).sort((a,b)=>a-b),was=opens[opens.length>>1],w=m.world
+ const opens=h.turns.filter(t=>t.open).map(t=>t.e).sort((a,b)=>a-b),was=opens[opens.length>>1]
  // turned a lot just now, or turned a little while the index finger stayed as straight as before
  if(spread(450)>HAND.turn||was&&spread(HAND.turning)>HAND.sway&&e>was*(1-HAND.bend))h.fake=true
  else if(w&&far(w[4],w[8])>HAND.apart*Math.max(.03,far(w[5],w[17])))return true // the tracker's own guess in metres
+ // A turn used to veto the whole hold. Recover only after a recent open hand,
+ // real index flexion and two consecutive close samples with a steady palm.
+ if(h.fake&&separation<.26&&h.openPose&&now-h.openPose.time<HAND.history&&
+    distance(5,8)<h.openPose.index*(1-HAND.bend)){
+  if(contact&&now-contact.time<150&&Math.abs(f-contact.f)<HAND.sway)h.fake=false
+  else h.contact={time:now,f}
+ }
  return!!h.fake}
 function openAim(h,now){
  // Only the aiming around where the hand ended up. A sweep on the way there would pull the click back.
@@ -1388,7 +1403,7 @@ function readHands(list,now){
    release(h,now)
   }
  }
- for(const o of left)if(now-o.at<HAND.lost)seen.push(o);else{o.spent=true;release(o,now)} // forgive a few missed frames
+ for(const o of left)if(now-o.at<HAND.lost){o.contact=null;o.openPose=null;seen.push(o)}else{o.spent=true;release(o,now)} // forgive a few missed frames
  if(flipped(up,now)){control(!active);show();return}
  if(!active){show();return}
  if(session){two=null;busy=false // the shortcuts window takes the hands while it is open

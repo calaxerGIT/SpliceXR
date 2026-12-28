@@ -36,6 +36,27 @@ window.testPair=(mode)=>{
   if(mode==='lost'&&t===100)pair.pop()
   readHands(t===100?pair.reverse():pair,1000+t)
  }
+ if(mode.startsWith('turn')){
+  // A low hand rotates during closure. Use the real page's hidden() guard.
+  const sample=(t,closed)=>{
+   const m=hand(310,closed,298)
+   if(closed)m[0].x+=.12
+   if(mode!=='turn-no-depth'){
+    const w=m.world=m.map(p=>({...p}))
+    w[5]={x:0,y:0,z:0};w[17]={x:.08,y:0,z:0}
+    w[8]={x:0,y:closed&&mode!=='turn-straight'?.05:.08,z:0}
+    w[4]={x:closed?.006:.064,y:w[8].y,z:mode==='turn-overlap'&&closed?.04:0}
+   }
+   readHands([m],1000+t)
+   return seen[0].pin
+  }
+  sample(0,false)
+  if(sample(50,true))throw Error('single ambiguous frame triggered a press')
+  if(mode==='turn-lost')readHands([],1075)
+  const confirmed=sample(100,true)
+  sample(150,false)
+  return {confirmed}
+ }
  frame(0,false,false)
  frame(50,true,true)
  if(mode==='shade')setShade(true)
@@ -55,7 +76,8 @@ html = html.replace("function watch(now){", driver + "\nfunction watch(now){")
 base = "http://127.0.0.1/"
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-    for mode in ("both", "right-first", "lost", "scroll", "zoom", "shade", "limit", "late", "failure"):
+    for mode in ("both", "right-first", "lost", "scroll", "zoom", "shade", "limit", "late", "failure",
+                 "turn", "turn-overlap", "turn-straight", "turn-no-depth", "turn-lost"):
         page = browser.new_page(viewport={"width": 852, "height": 393}, service_workers="block")
         events, errors = [], []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -81,6 +103,11 @@ with sync_playwright() as pw:
         actions = [e for e in events if e["kind"] != "move"]
         print(mode, actions, state)
         assert not errors, errors
+        if mode.startswith("turn"):
+            assert state["confirmed"] == (mode == "turn")
+            assert [e["kind"] for e in actions] == (["click"] if mode == "turn" else [])
+            page.close()
+            continue
         if mode in ("both", "right-first", "limit"):
             assert [e["kind"] for e in actions] == ["click", "click"]
             a, b = actions
