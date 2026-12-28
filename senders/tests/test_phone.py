@@ -1,0 +1,132 @@
+import http.client
+import json
+import threading
+import unittest
+
+import phone
+from server import Desk
+
+
+class PhoneLink(unittest.TestCase):
+    def setUp(self):
+        self.srv = phone.phone_server(Desk(), "me@example.com", 0)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def ask(self, path, method="GET", body=None, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=5)
+        c.request(method, path, body, headers={k.replace("_", "-"): v for k, v in headers.items()})
+        r = c.getresponse()
+        body = r.read()
+        c.close()
+        return r.status, body
+
+    def test_only_the_owner(self):
+        for path in ("/", "/lab", "/check", "/frame/0", "/hands/vision.js"):
+            self.assertEqual(self.ask(path)[0], 403)
+            self.assertEqual(self.ask(path, Tailscale_User_Login="other@example.com")[0], 403)
+            self.assertEqual(self.ask(path, Tailscale_User_Login="me@example.com", Tailscale_Funnel_Request="?1")[0], 403)
+            # The hand files are downloaded separately, so a fresh copy does not have them.
+            absent = path.startswith("/hands/") and not (phone.ROOM / path[1:]).exists()
+            self.assertEqual(self.ask(path, Tailscale_User_Login="Me@example.com")[0], 404 if absent else 200)
+
+    def test_view_only(self):
+        for path in ("/input", "/share/0"):
+            self.assertEqual(self.ask(path, "POST", Tailscale_User_Login="me@example.com")[0], 403)
+        self.assertEqual(self.ask("/sender", Tailscale_User_Login="me@example.com")[0], 404)
+
+    def test_room(self):
+        me = {"Tailscale_User_Login": "me@example.com"}
+        self.assertIn(b"window.spliceLive=true", self.ask("/", **me)[1])
+        for path in ("/hands/../../phone.py", "/hands/%2e%2e/index.html", "/hands/", "/hands/x"):
+            self.assertEqual(self.ask(path, **me)[0], 404)
+
+    def test_lab_skips_the_key_form(self):
+        page = self.ask("/lab", Tailscale_User_Login="me@example.com")[1]
+        self.assertIn(b"const remote=true", page)
+        self.assertIn(b"unlock.requestSubmit()", page)
+
+    def test_mouse_needs_everything(self):
+        class Fake:
+            log = []
+
+            def act(self, *a):
+                self.log.append(a)
+                return True
+        good = {"Tailscale_User_Login": "me@example.com", "Origin": "https://pc.tail1.ts.net",
+                "X_Splice_Control": self.srv.token}
+        body = b'{"slot":0,"kind":"click","x":0.5,"y":0.25}'
+        self.assertIn(b"window.spliceControl=null", self.ask("/", **good)[1])
+        self.assertEqual(self.ask("/mouse", "POST", body, **good)[0], 403)   # off unless chosen on the PC
+        self.srv.mouse, self.srv.origin = Fake(), "https://pc.tail1.ts.net"
+        self.assertIn(self.srv.token.encode(), self.ask("/", **good)[1])
+        for bad in ({"Tailscale_User_Login": "other@example.com"}, {"Origin": "https://evil.example"},
+                    {"X_Splice_Control": "x"}, {"Tailscale_Funnel_Request": "?1"}):
+            self.assertEqual(self.ask("/mouse", "POST", body, **{**good, **bad})[0], 403)
+        for wrong in (b"[]", b"{}", b"no", b'{"slot":"0","kind":"click","x":0,"y":0}', b"x" * 600):
+            self.assertEqual(self.ask("/mouse", "POST", wrong, **good)[0], 400)
+        self.assertEqual(Fake.log, [])
+        self.assertEqual(self.ask("/mouse", "POST", body, **good)[0], 200)
+        self.assertEqual(Fake.log, [(0, "click", .5, .25, 0, 0)])
+
+    def test_click_log(self):
+        import tempfile
+        from pathlib import Path
+
+        class Fake:
+            answer = True
+
+            def act(self, *a):
+                if isinstance(self.answer, Exception):
+                    raise self.answer
+                return self.answer
+
+            def where(self):
+                return ""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "log.txt"
+            self.srv.mouse, self.srv.origin, self.srv.log = Fake(), "https://pc.tail1.ts.net", phone.ClickLog(path)
+            good = {"Tailscale_User_Login": "me@example.com", "Origin": "https://pc.tail1.ts.net",
+                    "X_Splice_Control": self.srv.token}
+            body = b'{"slot":0,"kind":"click","x":0.5,"y":0.25}'
+            for answer, code, word in ((True, 200, "done"), (False, 409, "NOT accepted"), ("admin", 409, "BLOCKED"),
+                                       (OSError("boom"), 500, "boom")):
+                Fake.answer = answer
+                self.assertEqual(self.ask("/mouse", "POST", body, **good)[0], code)
+                self.assertIn(word, path.read_text())
+            code, said = self.ask("/mouse", "POST", body, **{**good, "Origin": "https://x"})
+            self.assertEqual(code, 403)
+            self.assertIn(b"another address", said)
+            self.assertIn("https://x", path.read_text())
+            self.assertNotIn(self.srv.token, path.read_text())
+            self.srv.log._file.close()
+
+    def test_side_screen_and_live_view(self):
+        me = {"Tailscale_User_Login": "me@example.com"}
+        self.assertEqual(self.ask("/frame/5", **me)[0], 404)
+        side, mirror = phone.SideFeed(), phone.Mirror()
+        self.srv.side, self.srv.mirror, self.srv.origin = side, mirror, "https://pc.tail1.ts.net"
+        self.assertEqual(self.ask("/frame/5", **me)[0], 503)
+        side.publish(5, b"jpeg")
+        self.assertEqual(self.ask("/frame/5", **me), (200, b"jpeg"))
+        self.assertEqual(self.ask("/frame/5")[0], 403)
+        good = {**me, "Origin": self.srv.origin, "X_Splice_Mirror": self.srv.mirror_token}
+        for bad in ({"X_Splice_Mirror": "x"}, {"Origin": "https://x"}, {"Tailscale_User_Login": "other@example.com"}):
+            self.assertEqual(self.ask("/mirror", "POST", b"{}", **{**good, **bad})[0], 403)
+        self.assertEqual(self.ask("/mirror", "POST", b"[]", **good)[0], 400)
+        self.assertEqual(self.ask("/mirror", "POST", b'{"yaw":1}', **good), (200, json.dumps({"watching": False, "build": phone.build_of([phone.ROOM / "index.html"])}).encode()))
+        self.assertEqual(mirror.get(), b'{"yaw":1}')
+        self.assertIn(b'"watching": true', self.ask("/mirror", "POST", b"{}", **good)[1])
+        self.assertEqual(self.ask("/mirror", **me)[0], 404)   # only the PC's own window reads it
+
+    def test_account(self):
+        s = {"BackendState": "Running", "Self": {"UserID": 7, "DNSName": "pc.tail1.ts.net."},
+             "User": {"7": {"LoginName": "me@example.com"}}}
+        self.assertEqual(phone.account(s), ("me@example.com", "pc.tail1.ts.net"))
+        with self.assertRaises(ValueError):
+            phone.account({**s, "BackendState": "NeedsLogin"})
+
+
+if __name__ == "__main__":
+    unittest.main()

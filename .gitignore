@@ -16,3 +16,6 @@ __pycache__/
 *.py[cod]
 .venv/
 .DS_Store
+senders/mouse-log.txt
+senders/remembered.txt
+senders/room/hands/

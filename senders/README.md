@@ -1,8 +1,10 @@
 # Splice XR desktop senders
 
-Shares up to three Windows monitors and one Linux display with the local Splice XR relay. **View only.** There is no code here that accepts or injects input.
+Shares up to three Windows monitors and one Linux display with the local Splice XR relay. `python -m splicesend` is **view only**.
 
-Nothing is captured until you name a monitor and type `share`. There is no autostart, tray icon or background service, and the terminal shows a status line while sharing.
+The phone starter, `phone.py`, can also let your own phone use a Windows PC's mouse, if you choose that on the PC. See [the phone view guide](../docs/phone-view.md).
+
+Nothing is captured until you name a monitor and type `share`. The phone starter can remember your answer if you type `always`. There is no autostart, tray icon or background service, and the terminal shows a status line while sharing.
 
 ## Set up
 

@@ -1,0 +1,498 @@
+"""Share this PC's monitors and watch them from your own phone.
+
+View only unless you type 'control' at the start, which also lets your phone use this PC's mouse
+until this window closes. The only keys it can press are those for switching programs (Alt+Tab).
+
+    python phone.py            share up to three monitors, left to right
+    python phone.py --local    this PC only, no phone link
+
+The phone link uses Tailscale Serve: HTTPS, reachable only by devices signed in to your own
+Tailscale account. Nothing listens on the local network or the public internet.
+"""
+import argparse
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "sim"))
+sys.path.insert(0, str(HERE))
+
+from server import Handler, server  # noqa: E402
+from splicesend import cli  # noqa: E402
+from splicesend.mouse import SWITCH, Mouse  # noqa: E402
+from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
+from splicesend.priority import Priority  # noqa: E402
+from splicesend.stream import Stream  # noqa: E402
+
+PHONE_PORT = 8767
+WATCH_PORT = 8768      # a window on this PC that mirrors the phone, for showing friends
+FRAMES = [f"/frame/{i}" for i in range(5)]
+ROOM = HERE / "room"
+SIDE = 5                                  # the slot after the relay's own five
+PROGRAM = ("Discord.exe", "Discord")      # gets a tall screen of its own while its window is open
+TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
+         "vision_wasm_internal.wasm": "application/wasm", "hand_landmarker.bin": "application/octet-stream",
+         "LICENSE.txt": "text/plain; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8"}
+
+
+UPDATED = 75            # exit code: new files are here, start again
+REMEMBER = HERE / "remembered.txt"
+
+
+def program_files():
+    return sorted([*HERE.glob("*.py"), *(HERE / "splicesend").glob("*.py"), *(HERE.parent / "sim").glob("*.py")])
+
+
+def build_of(files):
+    """A short name for the contents of these files. None while one of them cannot be read."""
+    total = hashlib.sha256()
+    try:
+        for f in files:
+            total.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
+    except OSError:
+        return None
+    return total.hexdigest()[:12]
+
+
+def wait_for_update(stop, settle=3.0, every=1.0):
+    """Return once the program's own files have changed, have stopped changing and all still parse."""
+    first = last = build_of(program_files())
+    since = time.monotonic()
+    told = None
+    while not stop.wait(every):
+        now = build_of(program_files())
+        if now != last:
+            last, since = now, time.monotonic()
+        elif now and now != first and now != told and time.monotonic() - since >= settle:
+            try:
+                for f in program_files():
+                    compile(f.read_text(encoding="utf-8"), str(f), "exec")
+                return True
+            except (SyntaxError, ValueError, OSError) as e:
+                told = now
+                print(f"The new version has a mistake, so this one keeps running: {e}", flush=True)
+    return False
+
+
+def is_admin():
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
+def keep_running(choice, extra):
+    """Run the sharing part, and run it again when its files are updated. The answer given at the
+    start, and the page's tokens, carry over, so the phone does not have to reload."""
+    env = {**os.environ, "SPLICE_TOKENS": secrets.token_urlsafe(24) + " " + secrets.token_urlsafe(24)}
+    fresh = False   # True for a version that has only just arrived
+    while True:
+        began = time.monotonic()
+        child = subprocess.Popen([sys.executable, "phone.py", "--run", choice, *extra], cwd=HERE, env=env)
+        while True:
+            try:
+                code = child.wait()
+                break
+            except KeyboardInterrupt:
+                continue   # the sharing part got it too, and is stopping
+        if code == UPDATED:
+            print("\nUpdated. Starting the new version.\n", flush=True)
+            fresh = True
+            continue
+        if code == 0 or not fresh or time.monotonic() - began > 30:
+            return code
+        print("This version stopped with an error. Waiting for a fixed one. Press Ctrl+C to quit.", flush=True)
+        try:
+            wait_for_update(threading.Event())
+        except KeyboardInterrupt:
+            return code
+
+
+class SideFeed:
+    """Keeps the newest picture of the side screen. The relay has no slot for it."""
+
+    def __init__(self):
+        self._lock, self._now, self._count = threading.Lock(), None, 0
+
+    def publish(self, slot, jpeg):
+        with self._lock:
+            self._count += 1
+            self._now = time.monotonic() + 1.5, self._count, jpeg
+
+    def latest(self):
+        with self._lock:
+            return self._now[1:] if self._now and self._now[0] > time.monotonic() else None
+
+
+class Mirror:
+    """The phone's latest view: where it looks, what is open, and the drawn hands. No camera picture."""
+
+    def __init__(self):
+        self._lock, self._now, self._asked = threading.Lock(), None, -1e9
+
+    def put(self, state):
+        with self._lock:
+            self._now = time.monotonic(), state
+            return time.monotonic() - self._asked < 3
+
+    def get(self):
+        with self._lock:
+            self._asked = time.monotonic()
+            return self._now[1] if self._now and time.monotonic() - self._now[0] < 4 else None
+
+
+class ClickLog:
+    """What happened to each click, in the window and in mouse-log.txt next to this file. It holds
+    times, kinds, positions and results. It starts afresh each time and stops at 3000 lines."""
+
+    def __init__(self, path):
+        self._file, self._lock, self._last, self._lines = open(path, "w", encoding="utf-8"), threading.Lock(), {}, 0
+
+    def note(self, kind, text, every=0.0):
+        now = time.monotonic()
+        with self._lock:
+            if now - self._last.get(kind, -1e9) < every or self._lines >= 3000:
+                return
+            self._last[kind], self._lines = now, self._lines + 1
+            line = f"{time.strftime('%H:%M:%S')} {kind}: {text}"
+            try:
+                self._file.write(line + "\n")
+                self._file.flush()
+            except OSError:
+                pass
+        if every == 0:
+            print("mouse  " + line, flush=True)
+
+
+class Phone(Handler):
+    """What the phone sees. Tailscale adds the login header itself and strips any copy a client
+    sends. Funnel (public) requests carry no login, so they are refused too."""
+
+    def allowed(self):
+        logins = self.headers.get_all("Tailscale-User-Login", [])
+        return len(logins) == 1 and "Tailscale-Funnel-Request" not in self.headers and \
+            secrets.compare_digest(logins[0].lower().encode(), self.server.login.lower().encode())
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.reply(status=403)
+        if self.path == "/":  # the five screens in space, with this PC's real pictures
+            page = (ROOM / "index.html").read_text(encoding="utf-8")
+            token = json.dumps(self.server.token) if self.server.mouse else "null"
+            side = json.dumps(PROGRAM[1] if self.server.side else None)
+            page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
+                                f"window.spliceSide={side};window.spliceMirror="
+                                f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
+                                f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
+            return self.reply(page.encode(), 200, "text/html; charset=utf-8")
+        if self.path.startswith("/hands/") and self.path[7:] in TYPES:
+            file = ROOM / "hands" / self.path[7:]
+            return self.reply(file.read_bytes(), 200, TYPES[file.name]) if file.exists() else self.reply(status=404)
+        if self.path == "/lab":  # the plain viewer
+            page = (HERE.parent / "sim" / "index.html").read_text(encoding="utf-8")
+            page = page.replace("const remote=false", "const remote=true")
+            # Tailscale has already identified the viewer, so skip the viewer key form.
+            head, end, tail = page.rpartition("</script>")
+            page = head + "\nunlock.querySelector('input').required=false;unlock.requestSubmit()\n" + end + tail
+            return self.reply(page.encode(), 200, "text/html; charset=utf-8")
+        if self.path == "/check":
+            return self.reply(b"{}")
+        if self.path == f"/frame/{SIDE}" and self.server.side:
+            return self.side_frame()
+        if self.path in FRAMES:
+            return self.frame(int(self.path[-1]))
+        self.reply(status=404)
+
+    def side_frame(self):
+        now, mode = self.server.side.latest(), self.headers.get("X-Five-Quality")
+        if now is None:
+            return self.reply(status=503)
+        if mode == "full":
+            with self.server.desk.lock:
+                self.server.desk.priority = (SIDE, time.monotonic() + 5)
+        tag = f'"{now[0]}-{mode if mode == "preview" else "full"}"'
+        if self.headers.get("If-None-Match") == tag:
+            return self.reply(status=304, ETag=tag, Mode="VIEW")
+        return self.reply(now[1], 200, "image/jpeg", Mode="VIEW", ETag=tag)
+
+    def do_POST(self):
+        if self.path == "/mirror" and self.allowed() and self.server.mirror and \
+                (self.headers.get("Origin") or "").lower() == self.server.origin.lower() and secrets.compare_digest(
+                    self.headers.get("X-Splice-Mirror", "").encode(), self.server.mirror_token.encode()):
+            try:
+                size = int(self.headers["Content-Length"])
+                if not 0 < size <= 16384:
+                    raise ValueError
+                body = self.rfile.read(size)
+                if type(json.loads(body)) is not dict:
+                    raise ValueError
+            except (ValueError, TypeError):
+                return self.reply(status=400)
+            return self.reply(json.dumps({"watching": self.server.mirror.put(body), "build": build_of([ROOM / "index.html"])}).encode())
+        """Mouse only, and only after 'control' was typed on this PC. The token comes from our own
+        page and the origin must be ours, so another site open on the phone cannot send clicks."""
+        log = self.server.log
+        why = None
+        if not self.allowed():
+            why = "not your Tailscale account"
+        elif not self.server.mouse or self.path != "/mouse":
+            why = "mouse control was not chosen on this PC"
+        elif (self.headers.get("Origin") or "").lower().rstrip("/") != self.server.origin.lower():
+            why = "it came from another address"
+            log and log.note("refused", f"origin {self.headers.get('Origin')!a} instead of {self.server.origin}", 5)
+        elif not secrets.compare_digest(self.headers.get("X-Splice-Control", "").encode(), self.server.token.encode()):
+            why = "the page is from before the last restart, so reload it"
+        if why:
+            log and log.note("refused", why, 5)
+            return self.reply(json.dumps({"why": why}).encode(), 403)
+        try:
+            size = int(self.headers["Content-Length"])
+            if not 0 < size <= 512:
+                raise ValueError
+            e = json.loads(self.rfile.read(size))
+            slot = e["slot"]
+            if type(slot) is not int:
+                raise ValueError
+            if e["kind"] in SWITCH:
+                done = self.server.mouse.switch(e["kind"], e.get("dx", 0))
+            else:
+                done = self.server.mouse.act(slot, e["kind"], e["x"], e["y"], e.get("dx", 0), e.get("dy", 0))
+        except CaptureError as e:
+            log and log.note("failed", f"{e}", 5)
+            return self.reply(status=409)
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            log and log.note("bad request", repr(e), 5)
+            return self.reply(status=400)
+        except Exception as e:
+            log and log.note("failed", repr(e), 5)
+            return self.reply(json.dumps({"why": "error on the PC: " + repr(e)}).encode(), 500)
+        if log:
+            result = {True: "done", False: "NOT accepted by Windows"}.get(done, "BLOCKED, that window runs as administrator")
+            quiet = 2 if e["kind"] in ("move", "scroll", "tabstep") else 0
+            log.note(e["kind"], f"{e['x']:.3f} {e['y']:.3f} {result}" + self.server.mouse.where(), quiet)
+        if done == "admin":
+            return self.reply(b'{"why":"admin"}', 409)
+        self.reply(b"{}", 200 if done else 409)
+
+
+class Watch(Phone):
+    """The mirror window. Only this PC can open it, and it can only look."""
+
+    def allowed(self):
+        return self.local_host()
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.reply(status=403)
+        if self.path == "/":
+            page = (ROOM / "index.html").read_text(encoding="utf-8")
+            side = json.dumps(PROGRAM[1] if self.server.side else None)
+            page = page.replace("<style>", "<script>window.spliceLive=true;window.spliceWatch=true;window.spliceControl="
+                                f"null;window.spliceSide={side}</script><style>", 1)
+            page = page.replace("<title>Splice XR phone demo</title>", "<title>Splice XR live view</title>")
+            return self.reply(page.encode(), 200, "text/html; charset=utf-8")
+        if self.path == "/mirror":
+            state = self.server.mirror.get()
+            return self.reply(state) if state else self.reply(status=503)
+        if self.path == f"/frame/{SIDE}" and self.server.side:
+            return self.side_frame()
+        if self.path in FRAMES:
+            return self.frame(int(self.path[-1]))
+        self.reply(status=404)
+
+    def do_POST(self):
+        self.reply(status=403)
+
+
+def watch_server(desk, side, mirror, port=WATCH_PORT):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Watch)
+    srv.desk, srv.side, srv.mirror, srv.share = desk, side, mirror, False
+    return srv
+
+
+def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
+    srv.desk, srv.login, srv.share = desk, login, False
+    srv.side, srv.mirror = side, mirror
+    kept = os.environ.get("SPLICE_TOKENS", "").split()   # the same after an update, so open pages keep working
+    tokens = kept if len(kept) == 2 and min(map(len, kept)) >= 32 else [secrets.token_urlsafe(24) for _ in range(2)]
+    srv.mirror_token = tokens[0]
+    srv.mouse, srv.origin, srv.token, srv.log = mouse, origin, tokens[1], None
+    return srv
+
+
+def find_tailscale():
+    return shutil.which("tailscale") or next(
+        (str(p) for p in [Path(r"C:\Program Files\Tailscale\tailscale.exe")] if p.exists()), None)
+
+
+def account(status):
+    """(login, address) of this PC, from `tailscale status --json`."""
+    me = status.get("Self") or {}
+    login = (status.get("User") or {}).get(str(me.get("UserID")), {}).get("LoginName", "")
+    name = (me.get("DNSName") or "").rstrip(".")
+    if status.get("BackendState") != "Running" or "@" not in login or not name:
+        raise ValueError
+    return login, name
+
+
+def phone_link(desk, mouse=None, side=None, mirror=None):
+    """Start the phone link. Returns the running Tailscale process, or None."""
+    exe = find_tailscale()
+    if not exe:
+        print("\nPhone link: Tailscale is not installed on this PC. Get it from https://tailscale.com/download,\n"
+              "sign in with the same account here and on the phone, then start this again.")
+        return None
+    try:
+        login, name = account(json.loads(subprocess.run(
+            [exe, "status", "--json"], capture_output=True, timeout=15, check=True).stdout))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
+        return None
+    srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
+    if mouse:
+        try:
+            srv.log = ClickLog(HERE / "mouse-log.txt")
+            srv.log.note("start", "administrator" if mouse.admin else "normal", 0.001)
+        except OSError as e:
+            print(f"No click log: {e}")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print(f"\nPhone link: https://{name}/  (only for {login})\n"
+          "If Tailscale prints a link below, open it once to switch on HTTPS.", flush=True)
+    # In the foreground, so the link ends with this program.
+    return subprocess.Popen([exe, "serve", str(PHONE_PORT)])
+
+
+def share(argv=None):
+    p = argparse.ArgumentParser(description="Share this PC's monitors with your own phone.")
+    p.add_argument("--local", action="store_true", help="no phone link")
+    p.add_argument("--no-discord", action="store_true", help="do not give Discord a screen")
+    p.add_argument("--ask", action="store_true", help="ask again, even if the answer is remembered")
+    p.add_argument("--run", choices=("share", "control"), help=argparse.SUPPRESS)
+    args = p.parse_args(argv)
+    reason = unsupported_reason()
+    if reason:
+        raise SystemExit(reason)
+    backend = ScreenBackend()
+    try:
+        found = sorted(backend.monitors(), key=lambda m: (m.left, m.top))[:3]
+    except CaptureError as e:
+        raise SystemExit(f"Error: {e}") from e
+    finally:
+        backend.close()
+    found_ids = {i: m.id for i, m in enumerate(found)}
+    maps = [x for i, m in enumerate(found, 1) for x in ("--map", f"pc{i}={m.id}")]
+    print("\nThese screens will be visible to your phone, and to anyone holding it:")
+    for i, m in enumerate(found, 1):
+        print(f"  pc{i}  {m.label}, {m.width} x {m.height}")
+    windows = sys.platform.startswith("win") and not args.local
+    if windows and not args.no_discord:
+        print(f"  {PROGRAM[1]}, on a screen of its own, whenever its window is open. It is made tall and narrow once.")
+    if not args.run:
+        print("\n  share    view only" + ("\n  control  view, and let your phone use this PC's mouse" if windows else ""))
+        if windows:
+            print("  always   the same as control, and do not ask again on this PC")
+    if args.run:
+        answer = args.run
+    else:
+        answer = ""
+        if REMEMBER.exists() and not args.ask and windows and REMEMBER.read_text(encoding="utf-8").strip() == "control":
+            answer = "control"
+            print(f"\nStarting with control, as you chose before. To be asked again, delete {REMEMBER.name} in the senders folder.")
+        if not answer:
+            if not sys.stdin.isatty():
+                raise SystemExit("Nothing was shared: nobody is here to confirm.")
+            answer = input("Type one of these to start: ").strip().lower()
+            if windows and answer == "always":
+                REMEMBER.write_text("control\n", encoding="utf-8")
+                answer = "control"
+        if answer != "share" and not (windows and answer == "control"):
+            raise SystemExit("Nothing was shared.")
+        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on])
+    mouse, side, feed, window = None, None, None, None
+    if windows and not args.no_discord:
+        from splicesend.windows import ProgramWindow, WindowBackend
+        window, side = ProgramWindow(*PROGRAM), SideFeed()
+        feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=30,
+                      priority=Priority(8765).start())
+    if answer == "control":
+        def now_connected():
+            with_backend = ScreenBackend()
+            try:
+                return with_backend.monitors()
+            finally:
+                with_backend.close()
+        mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
+    try:
+        srv = server(share=True)
+    except OSError as e:
+        raise SystemExit("Port 8765 is busy. Close the other Splice XR window first.") from e
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print("\nOn this PC: http://127.0.0.1:8765/")
+    mirror = Mirror()
+    link = None if args.local else phone_link(srv.desk, mouse, side, mirror)
+    if link:
+        try:
+            threading.Thread(target=watch_server(srv.desk, side, mirror).serve_forever, daemon=True).start()
+            print(f"To show friends what your phone shows, open http://127.0.0.1:{WATCH_PORT}/ here and share that window.")
+        except OSError:
+            print("The live view window is unavailable, because its port is busy.")
+    if mouse and mouse.admin:
+        print("Running as administrator, so your phone can also use administrator windows.")
+    else:   # never start a browser with administrator rights
+        webbrowser.open("http://127.0.0.1:8765/")
+    if feed:
+        feed.start()
+
+        def tell():
+            said = None
+            while True:
+                if feed.stats.state not in (said, "starting"):
+                    said = feed.stats.state
+                    print(f"{PROGRAM[1]}: {said}", flush=True)
+                time.sleep(1)
+        threading.Thread(target=tell, daemon=True).start()
+    stop, updated = threading.Event(), []
+    if is_admin():   # anything that can write to this folder would otherwise gain administrator rights
+        print("Running as administrator, so updates wait until you start it again.")
+    else:
+        def watch():
+            if wait_for_update(stop):
+                updated.append(True)
+                cli.halt()
+        threading.Thread(target=watch, daemon=True).start()
+    try:
+        code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", *maps]),
+                       banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
+                       + " Press Ctrl+C to stop.")
+    except (cli.UsageError, CaptureError) as e:
+        raise SystemExit(f"Error: {e}") from e
+    else:
+        return UPDATED if updated else code
+    finally:
+        stop.set()
+        if feed:
+            feed.stop()
+        if mouse:
+            mouse.release()
+        if link:
+            link.terminate()
+            try:
+                link.wait(5)   # so that the next one can open the same address
+            except subprocess.TimeoutExpired:
+                link.kill()
+
+
+if __name__ == "__main__":
+    sys.exit(share())
