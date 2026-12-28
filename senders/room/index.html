@@ -300,6 +300,12 @@ function vertical(v){column=v;try{localStorage.setItem('splice-vertical',v?'on':
 function seeAll(now){restack();const f=fitted();if(now){yaw=f.y;pitch=f.p;zoom=f.z;view()}else aim(f);fit=true}
 // When your own PC serves this page, screens it shares show its real picture. Elsewhere this does nothing.
 const REAL=!!window.spliceLive,WATCH=!!window.spliceWatch
+function drawRoomFrame(s){
+ const pic=s.live
+ const c=s.g.canvas;if(c.width!==pic.width||c.height!==pic.height){c.width=pic.width;c.height=pic.height}
+ s.g.setTransform(1,0,0,1,0,0);s.g.drawImage(pic,0,0)
+ s.roomPending=false
+}
 function frame(s,pic){
  if(!pic&&s.pop&&!s.gone){ // minimized for now: keep its place in the room
   if(s.live&&performance.now()-s.good>2500){s.live.close?.();s.live=null;s.q=0;sharp();draw(s);if(solo&&s===S[cur])paint()}
@@ -309,8 +315,9 @@ function frame(s,pic){
  if(s.side&&!pic!==!S.includes(s))pic?arrive(s,pic):leave(s)
  if(s.side&&!pic)return
  if(!pic){if(had){s.q=0;sharp();draw(s);typebox()}return}
- const c=s.g.canvas;if(c.width!==pic.width||c.height!==pic.height){c.width=pic.width;c.height=pic.height}
- s.g.setTransform(1,0,0,1,0,0);s.g.drawImage(pic,0,0)
+ // The solo canvas covers the room. Restore the latest frame once when leaving solo.
+ s.roomPending=solo&&s===S[cur]
+ if(!s.roomPending)drawRoomFrame(s)
  const a=pic.width/pic.height,w=Math.round(Math.min(560,(s.pop?315:s.side?372:315)*a)),h=Math.round(w/a)
  if(s.side)s.tall=pic.height>=pic.width?1:0
  if(s.w!==w||s.h!==h){s.w=w;s.h=h;Object.assign(s.e.style,{width:w+'px',height:h+'px',margin:`${-h/2}px 0 0 ${-w/2}px`});if(fit&&!solo)seeAll(true)}
@@ -404,8 +411,11 @@ async function taken(s,res,vid){ // draws the picture unless a newer one is alre
  // vid: what the request was sent with. If it has changed since, this picture belongs to an older series.
  const num=Number(res.headers.get('Frame')),t=performance.now(),blob=await res.blob(),took=performance.now()-t
  s.slow=(s.slow||0)*.9+took*.1;s.bytes=(s.bytes||0)+blob.size
+ // A faster lane can win during either download or decode.
+ const stale=()=>s.paused||shade||s.gone||vid!==s.vid||num&&num<=s.num
+ if(stale())return false
  const pic=await createImageBitmap(blob)
- if(s.paused||shade||s.gone||num&&(vid!==s.vid||num<=s.num)){pic.close();return false}
+ if(stale()){pic.close();return false}
  s.num=num;const all=performance.now()-t;s.load=(s.load||all)*.9+all*.1;return pic}
 async function lane(s,i,q){ // one more request on its way, for as long as the picture keeps moving
  s.lanes=(s.lanes||0)+1;const c=new AbortController();s.extra.add(c)
@@ -463,7 +473,12 @@ if(REAL){
  if(window.spliceApps)setTimeout(()=>appRequest('popouts',null,new AbortController()).then(l=>l.forEach(o=>popped(o))).catch(()=>{}),0)
 }
 function sharp(){ // draw the opened screen at double detail so it stays clear when zoomed
- S.forEach((s,i)=>{if(s.live)return;const q=solo&&i===cur?2:1;if(s.q!==q){s.q=q;s.g.canvas.width=(s.tall?380:1120)*q;s.g.canvas.height=(s.tall?744:630)*q;s.g.scale(q,q);draw(s)}})}
+ S.forEach((s,i)=>{
+  if(s.live){
+   if(s.roomPending&&(!solo||i!==cur)&&!shade)drawRoomFrame(s)
+   return
+  }
+  const q=solo&&i===cur?2:1;if(s.q!==q){s.q=q;s.g.canvas.width=(s.tall?380:1120)*q;s.g.canvas.height=(s.tall?744:630)*q;s.g.scale(q,q);draw(s)}})}
 function under(){ // the screen whose edges contain the centre of view, else none
  return S.findIndex(s=>!hid(s)&&Math.abs(s.y-yaw)<(s.side?s.w/36:s.tall?6:16)*(s.k||1)&&Math.abs(s.p-pitch)<(s.tall?11:9.2)*(s.k||1))}
 let busy=false,drag=null,bare=false,full=false,turn=0,hold=0
@@ -493,7 +508,7 @@ function ghostFace(g,src,a){ // src: a picture, or nothing yet
  x.fillStyle='#fff';x.font='600 44px system-ui,sans-serif';x.textAlign='center';x.fillText(g.n,W/2,H/2+z*.75)}
 async function ghostLive(g){
  for(;!g.over;await new Promise(f=>setTimeout(f,g.from?120:450))){
-  if(g.from){if(g.from.live||!g.from.side)ghostFace(g,g.from.g?.canvas,(g.from.w||(g.from.tall?190:560))/(g.from.h||(g.from.tall?372:315)));continue}
+  if(g.from){if(g.from.live||!g.from.side)ghostFace(g,g.from.live||g.from.g?.canvas,(g.from.w||(g.from.tall?190:560))/(g.from.h||(g.from.tall?372:315)));continue}
   if(!g.id||document.hidden)continue
   try{const res=await fetch('/preview',{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify({id:g.id}),signal:AbortSignal.timeout(4000)})
    if(res.ok&&res.status===200){const pic=await createImageBitmap(await res.blob());if(!g.over)ghostFace(g,pic,pic.width/pic.height);pic.close()}}catch{}}}
@@ -881,14 +896,17 @@ function closeOne(keep){
 }
 let leaving=false
 function hint(t){$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,Math.max(2200,t.length*45))}
+let painted=null,paintStyle=''
 function paint(){ // the opened screen, fitted to the space
  if(!solo)return
- const c=S[cur].g.canvas,k=Math.min(room.clientWidth/c.width,(room.clientHeight-(bare?0:56))/c.height)
+ const s=S[cur],c=s.live||s.g.canvas,k=Math.min(room.clientWidth/c.width,(room.clientHeight-(bare?0:56))/c.height)
  const w=c.width*k,h=c.height*k,mx=Math.max(0,(w*sz-room.clientWidth)/2+(sz>1?30:0)),my=Math.max(0,(h*sz-room.clientHeight)/2+(sz>1?60:0))
  sx=Math.max(-mx,Math.min(mx,sx));sy=Math.max(-my,Math.min(my,sy))
  if(big.width!==c.width||big.height!==c.height){big.width=c.width;big.height=c.height}
- big.style.cssText=`width:${w}px;height:${h}px;margin-top:${bare?0:52}px;transform:translate(${sx}px,${sy}px) scale(${sz})`
- big.getContext('2d').drawImage(c,0,0)
+ const style=`width:${w}px;height:${h}px;margin-top:${bare?0:52}px;transform:translate(${sx}px,${sy}px) scale(${sz})`
+ if(style!==paintStyle)big.style.cssText=paintStyle=style
+ // Zoom and pan only change CSS. Simulated screens reuse a mutable canvas.
+ if(!s.live||painted!==s.live){big.getContext('2d').drawImage(c,0,0);painted=s.live}
 }
 const local=(x,y)=>!full||!turn?[x,y]:turn>0?[y,-x]:[-y,x] // page movement to the view's own directions
 const move=e=>local(e.clientX-drag.x,e.clientY-drag.y)
