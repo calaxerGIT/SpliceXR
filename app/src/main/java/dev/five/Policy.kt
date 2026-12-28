@@ -68,3 +68,13 @@ class FrameTraffic {
         return observations.sumOf { it.second.toLong() } * 8 / 5000
     }
 }
+
+// Local to one viewer. Solo never overrides a pause or a connectivity gate.
+data class PanelScope(val solo: Int? = null) {
+    init { require(solo == null || solo in 0..4) }
+
+    fun toggle(id: Int) = PanelScope(if (solo == id) null else id)
+    fun includes(id: Int) = solo == null || solo == id
+    fun allows(id: Int, paused: Boolean, unavailable: String?) =
+        !paused && unavailable == null && includes(id)
+}
