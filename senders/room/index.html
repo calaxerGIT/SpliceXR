@@ -283,12 +283,12 @@ function apply(p,m,hands){const k=m.d/p.d,[dx,dy]=local(m.x-p.x,m.y-p.y)
 const handMouse=()=>solo&&active&&!locked&&!!S[cur].live&&!!window.spliceControl
 let pointer=null,hover={x:-9,y:-9},lostAt=-1e9
 const aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}) // exactly where the thumb and finger meet
-function dropTab(h){if(h.tab){tell('tabcancel',h.tab.at);h.tab=null}h.long=0}
+function dropTab(h){if(h.tab){tell('tabcancel',h.tab.at);h.tab=null}}
 function dropMouse(h){dropTab(h);if(h.mouse?.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
 function pointing(){ // the open hand moves the PC's pointer
  if(!handMouse())return
  if(!seen.includes(pointer))pointer=seen.find(h=>!h.wait)||null
- const h=pointer;if(!h||h.pin||h.wait||h.little||h.tab||h.long)return
+ const h=pointer;if(!h||h.pin||h.wait||h.little||h.tab)return
  const e=aimed(h),at=where(e);if(!inside(at)){$('spot').hidden=true;return}
  if(Math.hypot(at.x-hover.x,at.y-hover.y)>.003){hover=at;tell('move',at)}}
 // Locked: the view stays put and touches work the PC's mouse. Tap to click, hold for a right click,
@@ -555,7 +555,7 @@ let finder=null,wanted=false,seen=[],two=null,lastRun=0,lastFrame=-1
 const ink=$('hands').getContext('2d')
 function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width;drawn=[]}
 $('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
-const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse, and touching your thumb to your middle finger switches programs. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. In 2h, pinching with both hands zooms in on the spot between them. Touch your thumb to your pinky, or clap in 2h, to see all the screens. In 2h, the pinky on an open screen only zooms it back out.'
+const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse, and touching your left thumb to your left pinky switches programs. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. In 2h, pinching with both hands zooms in on the spot between them. Touch your right thumb to your right pinky, or clap in 2h, to see all the screens. In 2h, the right pinky on an open screen only zooms it back out.'
 const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
 // Hands are always drawn, but they only act on the screens while control is on.
 let active=false,flip={from:0,last:-1e9,done:false}
@@ -646,22 +646,23 @@ function readHands(list,now){
   const mid=middleUp(q);up=up||mid
   if(mid){h.spent=true;release(h,now);h.wait=true} // the finger itself never clicks, nor does the hand closing after it
   else if(h.wait&&gap>.48&&reach(q,8,5)>1.4)h.wait=false
-  // Thumb to pinky with the other fingers up goes back to all the screens, once per pinch.
+  // Which hand it is, by agreement over several frames, since a single frame can be wrong.
+  if(m.side?.score>.6&&!h.tab)h.vote=Math.max(-6,Math.min(6,(h.vote||0)+(m.side.categoryName==='Left'?1:-1)))
   const little=far(q[4],q[20])/palm
-  if(little<.32&&gap>.48&&reach(q,8,5)>1.35&&reach(q,12,9)>1.35){h.little||=now;h.spent=true;release(h,now)
-   if(active&&!h.wait&&!h.sent&&now-h.little>=110)h.sent=all=true;continue}
-  if(little>.45){h.little=0;h.sent=false}
-  if(!active||h.wait||h.little){dropTab(h);continue}
-  // Thumb to middle finger, with the pointing finger up: switch programs on the PC. Move sideways to choose, let go to switch.
-  const long=far(q[4],q[12])/palm
+  // Left thumb to pinky on an open PC screen: switch programs. Move sideways to choose, let go to switch.
   if(h.tab){
-   if(long>.5||!handMouse()){tell('tabend',h.tab.at);h.tab=null;h.wait=true;continue}
+   if(little>.5||!handMouse()){tell('tabend',h.tab.at);h.tab=null;h.little=0;h.wait=true;continue}
    const n=Math.round(local(h.x-h.tab.x,h.y-h.tab.y)[0]/48);if(n!==h.tab.n){tell('tabstep',h.tab.at,{dx:Math.max(-20,Math.min(20,n-h.tab.n))});h.tab.n=n}
    continue}
-  if(!h.pin&&handMouse()&&long<.32&&gap>.42&&reach(q,8,5)>1.3&&little>.45){h.long||=now
-   if(now-h.long>=90){const at=where(aimed(h));h.tab={x:h.x,y:h.y,n:0,at:{x:held(at.x),y:held(at.y)}};h.open=null;tell('tabstart',h.tab.at);hint('Move left or right to choose, let go to switch')}
+  // Otherwise thumb to pinky with the other fingers up goes back to all the screens, once per pinch.
+  if(little<.32&&gap>.48&&reach(q,8,5)>1.35&&reach(q,12,9)>1.35){h.little||=now;h.spent=true;release(h,now)
+   if(active&&!h.wait&&!h.sent&&now-h.little>=110){
+    h.sent=true
+    if(h.vote>1&&handMouse()){const at=where(aimed(h));h.tab={x:h.x,y:h.y,n:0,at:{x:held(at.x),y:held(at.y)}};h.open=null;tell('tabstart',h.tab.at);hint('Move left or right to choose, let go to switch')}
+    else all=true}
    continue}
-  h.long=0
+  if(little>.45){h.little=0;h.sent=false}
+  if(!active||h.wait||h.little){dropTab(h);continue}
   if(!h.pin&&gap>.5)h.open={x:h.x,y:h.y,t:now}
   if(!h.pin&&gap<.3)press(h,now);else if(h.pin&&gap>.48)release(h,now)
  }
@@ -743,7 +744,8 @@ function watch(now){
  const v=$('cam')
  if(wanted&&finder&&stream&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&now-lastRun>45){
   lastRun=now;lastFrame=v.currentTime
-  try{readHands(finder.detectForVideo(v,now).landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
+  try{const r=finder.detectForVideo(v,now),side=r.handedness||r.handednesses||[]
+   r.landmarks.forEach((m,i)=>m.side=side[i]?.[0]);readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
  }
 }
 $('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;place(s)});closeOne();seeAll()}
