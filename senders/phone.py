@@ -10,6 +10,7 @@ The phone link uses Tailscale Serve: HTTPS, reachable only by devices signed in 
 Tailscale account. Nothing listens on the local network or the public internet.
 """
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -40,7 +41,7 @@ WATCH_PORT = 8768      # a window on this PC that mirrors the phone, for showing
 FRAMES = [f"/frame/{i}" for i in range(5)]
 ROOM = HERE / "room"
 SIDE = 5                                  # the slot after the relay's own five
-POPS = {f"/frame/{i}": i for i in (6, 7, 8)}   # windows pulled out of the desktop
+POPS = {f"/frame/{i}": i for i in range(6, 11)}   # windows pulled out of the desktop
 PROGRAM = ("Discord.exe", "Discord")      # gets a tall screen of its own while its window is open
 TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
          "vision_wasm_internal.wasm": "application/wasm", "hand_landmarker.bin": "application/octet-stream",
@@ -258,7 +259,7 @@ class Phone(Handler):
         if not self.allowed():
             why = "not your Tailscale account"
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
-                (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or
+                (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
                 (self.server.popouts and self.path in ("/popout", "/popin", "/popouts"))):
             why = "mouse control was not chosen on this PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
@@ -288,6 +289,11 @@ class Phone(Handler):
             if self.path == "/apps":
                 cards = self.server.apps.listing()
                 return self.reply(json.dumps(self.server.popouts.mark(cards) if self.server.popouts else cards).encode())
+            if self.path == "/icon":
+                if not isinstance(e["id"], str):
+                    raise ValueError
+                png = self.server.icons.get(e["id"])
+                return self.reply(json.dumps({"png": png and base64.b64encode(png).decode()}).encode())
             if self.path == "/popouts":
                 return self.reply(json.dumps(self.server.popouts.listing()).encode())
             if self.path == "/popin":
@@ -304,7 +310,7 @@ class Phone(Handler):
                 except CaptureError as x:
                     log and log.note("pull out", f"NOT done: {x}")
                     if str(x) == "full":
-                        return self.reply(b'{"why":"Three windows are already out. Send one back first."}', 409)
+                        return self.reply(b'{"why":"Five windows are already out. Send one back first."}', 409)
                     raise
                 log and log.note("pull out", f"done, screen {out['slot']}")
                 return self.reply(json.dumps(out).encode())
@@ -392,7 +398,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.apps = srv.popouts = None
+    srv.apps = srv.popouts = srv.icons = None
     srv.desk, srv.login, srv.share = desk, login, False
     srv.side, srv.mirror = side, mirror
     kept = os.environ.get("SPLICE_TOKENS", "").split()   # the same after an update, so open pages keep working
@@ -431,7 +437,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
-    srv.apps, srv.popouts = apps, popouts
+    srv.apps, srv.popouts, srv.icons = apps, popouts, apps and apps.icons
     if mouse:
         try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
@@ -469,7 +475,7 @@ def share(argv=None):
         print(f"  pc{i}  {m.label}, {m.width} x {m.height}")
     windows = sys.platform.startswith("win") and not args.local
     if windows:
-        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps,\n  give up to three of them a screen of their own, and launch the five preset shortcuts.")
+        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps,\n  give up to five of them a screen of their own, and launch the five preset shortcuts.")
     if windows and not args.no_discord:
         print(f"  {PROGRAM[1]}, on a screen of its own, whenever its window is open. It is made tall and narrow once.")
     if not args.run:
@@ -502,6 +508,7 @@ def share(argv=None):
     apps = popouts = None
     if answer == "control":
         from splicesend.apps import Apps
+        from splicesend.icons import Icons
         from splicesend.popout import Popouts
 
         def now_connected():
@@ -512,6 +519,7 @@ def share(argv=None):
                 with_backend.close()
         apps = Apps(found_ids, now_connected)
         apps.boost = {}
+        apps.icons = Icons(apps.desktop.paths)
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
         apps.nudge = mouse.nudge
         popouts = Popouts(apps, mouse, Priority(8765).start())

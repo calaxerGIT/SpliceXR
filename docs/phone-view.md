@@ -116,9 +116,10 @@ Each hand has its own time-based 1€ filter. In an open PC screen a pinch takes
 
 ## App windows
 
-In the shortcuts row, the button at the top left of an open app gives its window a screen of its own in the room. Up to three can be out at once, as well as Discord. Tap the button again, use **Send back** on the opened window, or carry the window by hand onto a PC monitor to put it back. The window itself is not moved or resized on the PC, and clicking it brings it to the front there.
+Tap a shortcut, or any window under **All**, to give that program a screen of its own next to the PC monitor it is on: to the right if there is room, then left, above or below. A closed preset is started first. Up to five can be out at once, as well as Discord. Tap the shortcut again to open that screen. You can also drag a shortcut out of the row, by finger or with a held pinch, and let go where the screen should be. To put a window back, tap the ✕ next to it under **All**, use **Send back** on the opened window, or carry it by hand onto a PC monitor. The window itself is not moved or resized on the PC, and clicking it brings it to the front there. Monitors the PC does not have are left out of the room.
 
-- `popout.py` captures only the chosen window (`POST /popout`, `/popin`, `/popouts`, pictures on `/frame/6` to `/frame/8`). The routes have the same checks as `/mouse`, and exist only when control was chosen on the PC. Friends watching the live view see these windows too.
+- `popout.py` captures only the chosen window (`POST /popout`, `/popin`, `/popouts`, pictures on `/frame/6` to `/frame/10`). The routes have the same checks as `/mouse`, and exist only when control was chosen on the PC. Friends watching the live view see these windows too.
+- The shortcuts use the programs' own icons, read from the PC by `icons.py` (`POST /icon`). The phone gets a short code for each program, never its path. YouTube is a web page, so it keeps a drawn icon.
 - A window is captured only while it is on a shared monitor and a page has asked for it in the last 5 seconds. A minimized window keeps its place without a picture.
 - The page remembers where each window was last put, by its short name, on that phone only.
 

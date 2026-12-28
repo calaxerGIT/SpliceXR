@@ -12,7 +12,7 @@ from .monitors import CaptureError
 from .stream import Stream
 from .windows import ProgramWindow
 
-SLOTS = (6, 7, 8)   # after the relay's five and Discord's
+SLOTS = (6, 7, 8, 9, 10)   # after the relay's five and Discord's
 LOOKING = 5         # seconds without a request before a window is no longer captured
 
 
@@ -105,7 +105,7 @@ class Popouts:
             self._sweep()
             for slot, out in self._out.items():
                 if out["key"] == key:
-                    return dict(slot=slot, label=out["label"])
+                    return dict(slot=slot, label=out["label"], near=out["near"])
             slot = next((s for s in SLOTS if s not in self._out), None)
             if slot is None:
                 raise CaptureError("full")
@@ -114,10 +114,10 @@ class Popouts:
                 self._apps.desktop.activate(hwnd, self._apps.nudge)
             feed, window = Feed(), self._window(key, label, slot, self._welcome)
             stream = Stream(slot, window.id, lambda: Backend(window, feed), feed, fps=self._fps, priority=self._priority)
-            self._out[slot] = dict(key=key, label=label, feed=feed, window=window, stream=stream)
+            self._out[slot] = dict(key=key, label=label, near=card["slot"], feed=feed, window=window, stream=stream)
             self._mouse.attach(slot, window)
             stream.start()
-            return dict(slot=slot, label=label)
+            return dict(slot=slot, label=label, near=card["slot"])   # near: the monitor it came from
 
     def close(self, slot):
         with self._lock:
@@ -144,7 +144,7 @@ class Popouts:
     def listing(self):
         with self._lock:
             self._sweep()
-            return [dict(slot=s, label=out["label"]) for s, out in sorted(self._out.items())]
+            return [dict(slot=s, label=out["label"], near=out["near"]) for s, out in sorted(self._out.items())]
 
     def mark(self, cards):
         """Note on each card which screen it is on, if any."""

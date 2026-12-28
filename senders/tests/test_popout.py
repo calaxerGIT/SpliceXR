@@ -30,7 +30,7 @@ class PopoutTest(unittest.TestCase):
     def setUp(self):
         self.apps, self.mouse = Mock(), Mock()
         self.apps.key.side_effect = lambda t: (t, 1)
-        self.apps.resolve.side_effect = lambda t: (t, dict(title=f"file - {t}", minimized=False, group=None))
+        self.apps.resolve.side_effect = lambda t: (t, dict(title=f"file - {t}", minimized=False, group=None, slot=1))
         self.out = Popouts(self.apps, self.mouse, window=Window)
         self.addCleanup(self.out.stop)
 
@@ -42,7 +42,7 @@ class PopoutTest(unittest.TestCase):
 
     def test_out_and_back(self):
         got = self.out.open("Notepad")
-        self.assertEqual(got, dict(slot=6, label="Notepad"))
+        self.assertEqual(got, dict(slot=6, label="Notepad", near=1))
         self.assertEqual(self.out.open("Notepad"), got)   # not twice
         self.assertTrue(self.wait(self.out.feed(6).latest))
         self.mouse.attach.assert_called_once()
@@ -53,8 +53,8 @@ class PopoutTest(unittest.TestCase):
         self.assertIsNone(self.out.feed(6))
         self.assertFalse(self.out.close(6))
 
-    def test_three_at_most_and_closed_ones_make_room(self):
-        self.assertEqual([self.out.open(n)["slot"] for n in "abc"], [6, 7, 8])
+    def test_five_at_most_and_closed_ones_make_room(self):
+        self.assertEqual([self.out.open(n)["slot"] for n in "abcef"], [6, 7, 8, 9, 10])
         self.assertRaisesRegex(CaptureError, "full", self.out.open, "d")
         self.out._out[7]["window"].closed = True
         self.assertIsNone(self.out.feed(7))
@@ -74,6 +74,18 @@ class PopoutTest(unittest.TestCase):
         self.assertEqual(len(backend.monitors()), 1)
         feed.asked -= LOOKING + 1
         self.assertRaises(CaptureError, backend.monitors)
+
+    def test_icons_only_for_known_programs(self):
+        from splicesend.icons import Icons, code
+        drawn = []
+        paths = {code(r"C:\A\a.exe"): r"C:\A\a.exe"}
+        icons = Icons(paths, find=lambda k: {"explorer": "x.exe"}.get(k), draw=lambda p: drawn.append(p) or b"png")
+        self.assertEqual(icons.get(code(r"c:\a\A.EXE")), b"png")
+        self.assertEqual(icons.get("explorer"), b"png")
+        self.assertEqual(icons.get("explorer"), b"png")
+        self.assertIsNone(icons.get("ableton"))         # not installed
+        self.assertIsNone(icons.get(r"C:\Windows\notepad.exe"))
+        self.assertEqual(drawn, [r"C:\A\a.exe", "x.exe"])
 
     def test_names(self):
         self.assertEqual(short("notes.txt - Notepad"), "Notepad")
@@ -103,13 +115,13 @@ class PopoutTest(unittest.TestCase):
             self.assertEqual(ask(path, dict(id="a"), **{"X-Splice-Control": "x"})[0], 403)
             self.assertEqual(ask(path, dict(id="a"), Origin="https://bad.example")[0], 403)
             self.assertEqual(ask(path, dict(id="a"), **{"Tailscale-User-Login": "other@example.com"})[0], 403)
-        self.assertEqual(json.loads(ask("/popout", dict(id="a"))[1]), dict(slot=6, label="a"))
+        self.assertEqual(json.loads(ask("/popout", dict(id="a"))[1]), dict(slot=6, label="a", near=1))
         self.assertEqual(ask("/frame/6", **{"Tailscale-User-Login": "other@example.com"})[0], 403)
         self.assertTrue(self.wait(lambda: ask("/frame/6")[1][:2] == b"\xff\xd8"))
-        self.assertEqual(json.loads(ask("/popouts", dict(id=None))[1]), [dict(slot=6, label="a")])
+        self.assertEqual(json.loads(ask("/popouts", dict(id=None))[1]), [dict(slot=6, label="a", near=1)])
         self.assertEqual(ask("/popout", dict(id=5))[0], 400)
         self.assertEqual(ask("/popin", dict(id="6"))[0], 400)
-        for n in "bc":
+        for n in "bcef":
             ask("/popout", dict(id=n))
         self.assertEqual(ask("/popout", dict(id="d"))[0], 409)
         self.assertEqual(ask("/popin", dict(id=6)), (200, b"{}"))

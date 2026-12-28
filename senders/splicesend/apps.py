@@ -8,6 +8,7 @@ from ctypes import wintypes
 
 from PIL import Image
 
+from .icons import code
 from .monitors import CaptureError
 from .windows import ProgramWindow, _MonitorInfo
 
@@ -33,6 +34,7 @@ def shortcut(program, title):
 class Desktop(ProgramWindow):
     def __init__(self):
         super().__init__("", "app")
+        self.paths = {}   # code: program path, for its icon
         u, H = self._u, wintypes.HWND
         for fn, args, result in (
                 (u.GetWindowTextW, [H, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
@@ -43,6 +45,20 @@ class Desktop(ProgramWindow):
                 (u.SetForegroundWindow, [H], wintypes.BOOL),
                 (u.ShowWindowAsync, [H, ctypes.c_int], wintypes.BOOL)):
             fn.argtypes, fn.restype = args, result
+
+    def _icon(self, pid):
+        text, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        process = self._k.OpenProcess(0x1000, False, pid)
+        if not process:
+            return None
+        ok = self._k.QueryFullProcessImageNameW(process, 0, text, ctypes.byref(size))
+        self._k.CloseHandle(process)
+        if not ok:
+            return None
+        if len(self.paths) > 300:
+            self.paths.clear()
+        self.paths[code(text.value)] = text.value
+        return code(text.value)
 
     def windows(self):
         self._names.clear()
@@ -80,7 +96,7 @@ class Desktop(ProgramWindow):
                 bounds = [max(0, (rect.left-r.left)/w), max(0, (rect.top-r.top)/h),
                           min(1, (rect.right-r.left)/w), min(1, (rect.bottom-r.top)/h)]
             group, browser = shortcut(self._program(hwnd), title.value)
-            return (hwnd, pid.value), dict(group=group, browser=browser, title=title.value, slot=slot, minimized=minimized, bounds=bounds)
+            return (hwnd, pid.value), dict(icon=self._icon(pid.value), group=group, browser=browser, title=title.value, slot=slot, minimized=minimized, bounds=bounds)
 
     def picture(self, hwnd):
         bounds = self._usable(hwnd)

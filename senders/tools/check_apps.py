@@ -57,6 +57,13 @@ def intercept(route):
             content_type="image/jpeg",
             body=preview.getvalue(),
         )
+    if key == "icon":
+        return route.fulfill(json={"png": None})
+    if key == "popouts":
+        return route.fulfill(json=[])
+    if key == "popout":   # the test page has no picture for it, so only the request counts
+        events.append((key, route.request.post_data_json))
+        return route.fulfill(json={"slot": 5 + len([e for e in events if e[0] == key]), "label": "App", "near": 2})
     if key == "launch":
         started.append(route.request.post_data_json)
         return route.fulfill(json={}, status=202)
@@ -130,16 +137,16 @@ with sync_playwright() as p:
     assert page.locator("#cards canvas").count() == 0
     page.tap("#moreApps")
     page.locator(".pin").last.tap()
+    page.locator(".pin").first.tap()
     page.tap("#moreApps")
     assert page.locator("#cards span").last.text_content() == "Editor <b>1"
-    page.locator(".pin").first.tap()
     page.tap("#apps")
     page.wait_for_timeout(650)
     assert boosted and set(boosted) == {2}
     page.tap("#apps")
     page.locator(".pick").nth(1).tap()
     page.wait_for_selector("#appTree", state="hidden")
-    assert page.locator("#now").text_content() == "PC 3"
+    page.locator("#go button").nth(3).tap()
     page.wait_for_timeout(500)
     page.touchscreen.tap(400, 190)
     page.wait_for_timeout(500)
@@ -153,7 +160,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(500)
     assert desktops[2] > baseline
     page.tap("#apps")
-    assert events == [("focus", {"id": "1"})], events
+    assert events == [("popout", {"id": "1"})], events
     page.touchscreen.tap(400, 200)
     page.wait_for_timeout(400)
     assert events[-1][0] == "mouse" and events[-1][1]["slot"] == 2
@@ -163,7 +170,7 @@ with sync_playwright() as p:
     page.wait_for_selector("#cards .pick")
     page.locator(".pick").last.tap()
     page.wait_for_selector("#appTree", state="hidden")
-    assert events[-1] == ("focus", {"id": "5"})
+    assert events[-1] == ("popout", {"id": "5"})
     page.tap("#apps")
     page.tap('[data-slot="3"]')
     assert page.locator("#now").text_content() == "Linux"
@@ -176,8 +183,7 @@ with sync_playwright() as p:
     page.tap("#cards .launch")
     page.wait_for_selector("#appTree", state="hidden")
     assert started == [{"id": "ableton", "device": "pc"}], started
-    assert events[-1] == ("focus", {"id": "2"})
-    assert page.locator("#now").text_content() == "PC 3"
+    assert events[-1] == ("popout", {"id": "2"})
     assert not any(counts) and not errors, (counts, errors)
     print(
         "Shortcuts, live desktop, pins, locked mouse, rotation and zero preview requests passed"
