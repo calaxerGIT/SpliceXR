@@ -5,7 +5,7 @@ const section=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
 const code=section('const HAND=', 'function readHands')+section('function press(h,now)','const BONES')
 const events=[]
 const {press,carry,release,euro,openAim,mode}=Function('assert','events',`
-const S=[1,2,3].map(()=>({e:{classList:{remove(){}}}}))
+const cur=0,S=[1,2,3].map(()=>({e:{classList:{remove(){}}}}))
 const cornerAt=()=>null,xNear=()=>null,holdX=()=>{},showX=()=>{},shut=()=>{},hint=()=>{}
 let session=null,handed=1,busy=false,solo=true,yaw=0,pitch=0,sx=0,sy=0
 const document={elementsFromPoint:()=>[]},$=()=>({}),handMouse=()=>true,inside=()=>true
