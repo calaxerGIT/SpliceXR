@@ -13,6 +13,8 @@ from pathlib import Path
 
 PACKAGE = "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-1.4.0.tgz"
 MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+FACE = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+FACE_HASH = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
 FILES = {   # name here: (name in the package, SHA-256)
     "vision.js": ("vision_bundle.mjs", "9d31dda2c40280ac6de56590b7a41a90f1d20587020107c7fa8d5299fa70cb8a"),
     "vision_wasm_internal.js": ("wasm/vision_wasm_internal.js", "6923fb81cd329cc178bf6431810b075a5318ed82d4727ed0c14b99b4657159bb"),
@@ -53,4 +55,12 @@ def main(folder=Path(__file__).resolve().parent / "room" / "hands"):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    result = main()
+    if not result and "--face" in sys.argv:
+        target = Path(__file__).resolve().parent / "room/hands/face_landmarker.task"
+        if not target.exists() or hashlib.sha256(target.read_bytes()).hexdigest() != FACE_HASH:
+            data = fetch(FACE)
+            if hashlib.sha256(data).hexdigest() != FACE_HASH:
+                sys.exit("Unexpected face model. Hands remain available.")
+            target.write_bytes(data)
+    sys.exit(result)

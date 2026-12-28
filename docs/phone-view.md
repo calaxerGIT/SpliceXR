@@ -74,6 +74,21 @@ Hand control starts off. A raised middle finger turns it on and off. On an opene
 - Browsers and Discord may stop drawing when their window is fully covered.
 - iPhone Safari allows one camera at a time and asks again after each reload.
 
+## Eye highlight experiment on the phone
+
+This optional outline is independent of **By looking**, which still follows the centre of the view and can change selection. Use **By tapping** if you want selection to stay fixed while you move. The amber outline never chooses a typing target or steers the mouse. Pinch on a screen to act on it. A pinch in empty space has no gaze target.
+
+1. From senders run `python get_hands.py --face` using the sender environment. The usual starter downloads only the hand assets. The extra model is checked against its SHA-256 before installation. Restart the sender and reload the phone page.
+2. Turn the phone sideways, fit all screens and start the front camera. Camera passthrough can stay hidden. Choose **Eye highlight · experiment**. The model loads locally from the sender only after opt-in. Hide everything cancels eye tracking. After showing screens again, opt in and recalibrate.
+3. Keep the phone still. Look at each of nine dots, then four check dots. The result reports the worst horizontal and vertical misses in screen pixels. A sideways miss of half the estimated column spacing or more turns the experiment off. If only vertical separation fails, ambiguous stacked targets stay unmarked.
+4. Hold your gaze for about 300 ms. A blink, lost face or uncertain target clears the outline. Locking, opening a screen, switching away from the front camera or opening Apps pauses detection. Turning the phone clears calibration. Toggle off and back on to recalibrate if it drifts.
+
+The local fit uses head direction, position and eye blendshapes. It stays in memory. Face samples, gaze coordinates, calibration and the outline are absent from the mirror payload and logs. Face inference targets 10 Hz between hand frames. With hands running the first two seconds establish a baseline. The experiment stops on a subsequent two-second window more than 20% slower. This conservative check can also trip under unrelated device load.
+
+**Simulation and browser checks.** From senders run `python tools/check_eyes.py` with Playwright Chromium. It exercises synthetic calibration and rejection, pause states, a lost face, dwell, an empty pinch, a simulated hand slowdown, missing model and disabled downloads. With the optional model installed it loads both real MediaPipe tasks. This test measures no human gaze accuracy.
+
+**Real-device checks remaining.** Try iPhone Safari with 1h and 2h. Check the reported errors, the lock, face loss, quick pinches and camera rotation. Check drift over several minutes and whether hands remain responsive. If columns cannot be separated on this phone, leave the experiment off and retain the independent pointer change. Native Galaxy XR work is deferred.
+
 ## Switch Windows apps without the taskbar
 
 Start the Windows phone sender with **control**. This permission (including remembered **always**) lets your signed-in phone see app titles and covered windows on the shared monitors. Use **share** for view only. The local friends viewer has no access to the picker, although it will see the resulting desktop when you switch.
