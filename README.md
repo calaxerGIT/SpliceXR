@@ -27,6 +27,12 @@ To compare traffic, install the browser test dependencies below and run `python 
 
 Image content, network latency and request cadence affect results. This is a local measurement. Physical cellular usage and headset interaction remain unverified.
 
+## Android XR workspaces
+
+Tap the workspace name at the right of any panel header. Choose **Work** for your original layout, **Music** for a wide PC 1 above three smaller monitors, or **Focus** for a centered PC 1 with side panels. These are starting arrangements. Move or resize any panel to save that change on this headset. Reopening the app restores the last workspace.
+
+Switching rebuilds the panels and clears input focus. Solo, pause and saver carry over during a switch. The menu also contains **Drop** for testing a connection. **Back** closes it. The ADB reset below clears all three layouts and returns to Work.
+
 ## Adaptive quality and layouts
 
 * Update both the Python relay and APK together. Existing remote profiles and the 0.4 sender protocol still work. PC 1 starts as the priority panel. Select another image to promote it. A teal header or browser star identifies priority. Selecting a real feed clears simulated input focus. Only a selected simulation can receive input.
