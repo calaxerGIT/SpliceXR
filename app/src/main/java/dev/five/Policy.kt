@@ -33,11 +33,12 @@ data class Placement(val x:Float,val y:Float,val z:Float,val w:Float,val h:Float
                      val qx:Float=0f,val qy:Float=0f,val qz:Float=0f,val qw:Float=1f) {
     fun encoded() = listOf(x,y,z,w,h,qx,qy,qz,qw).joinToString(",")
     companion object {
-        fun restore(id:Int, raw:String?):Placement {
+        fun restore(id:Int, raw:String?, fallback: Placement? = null):Placement {
             val v = raw?.split(",")?.mapNotNull { it.toFloatOrNull() }
             if(v != null && v.size==9 && v.all{it.isFinite()} && v[3]>0 && v[4]>0 &&
                 v.drop(5).sumOf{(it*it).toDouble()} in 0.98..1.02)
                 return Placement(v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8])
+            if (fallback != null) return fallback
             return if(id==4) Placement(642f,0f,0f,320f,664f)
             else Placement(if(id%2==0) -472f else 152f,if(id<2) 206f else -206f,0f,600f,386f)
         }
