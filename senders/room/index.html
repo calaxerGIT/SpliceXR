@@ -186,7 +186,7 @@ function build(s){
  $('world').append(e);s.e=e;place(s);s.g=k.getContext('2d')
  const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(S.indexOf(s));$('go').append(b);s.b=b
 }
-const hid=s=>!!(s.paused||s.none) // switched off here, or a monitor this PC does not have
+const hid=s=>!!(s.paused||s.none||s.away) // switched off here, or a monitor this PC does not have
 // Per-viewer settings. Never change the shared sender or other viewers.
 function streamSwitch(s,i){
  const key='splice-screen-'+i
@@ -1309,15 +1309,18 @@ async function mirror(){
  for(let wait=0;;){
   await new Promise(f=>setTimeout(f,wait));if(document.hidden){wait=1000;continue}
   const v={w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
-   s:S.map(s=>[s.n,near2(s.y),near2(s.p),s.pop?s.slot:0,near2(s.k||1)]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on})),
+   s:S.map(s=>[s.n,near2(s.y),near2(s.p),s.pop?s.slot:0,near2(s.k||1),hid(s)?1:0]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on})),
    spot:$('spot').hidden?null:[$('spot').style.transform.match(/-?[\d.]+/g).map(n=>Math.round(n)),$('spot').className]}
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
    const a=r.ok?await r.json():{};wait=a.watching?60:2000
    if(a.build&&window.spliceBuild&&a.build!==window.spliceBuild&&$('fresh').hidden){
     if(stream||moving||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
     else location.reload()}}catch{wait=3000}}}
+// The live view window reloads itself when this page has been updated on the PC.
+async function stayNew(){const get=()=>fetch('/',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.text():'').catch(()=>''),was=await get()
+ for(;;){await new Promise(f=>setTimeout(f,5000));const now=await get();if(was&&now.endsWith('</html>\n')&&now!==was){location.reload();return}}}
 async function watchPhone(){
- const root=document.documentElement;root.classList.add('watch');byLook=false;fit=false
+ stayNew();const root=document.documentElement;root.classList.add('watch');byLook=false;fit=false
  let to=null,size=''
  const fill=()=>{if(to)stage.style.transform=`translate(-50%,-50%) scale(${Math.min(innerWidth/to.w,innerHeight/to.h)})`};addEventListener('resize',fill)
  const ease=()=>{if(to){const k=.35;yaw+=(to.yaw-yaw)*k;pitch+=(to.pitch-pitch)*k;zoom+=(to.zoom-zoom)*k;view();if(solo){sz+=(to.sz-sz)*k;sx+=(to.sx-sx)*k;sy+=(to.sy-sy)*k;paint()}}requestAnimationFrame(ease)};ease()
@@ -1328,7 +1331,7 @@ async function watchPhone(){
    if(size!==v.w+'x'+v.h){size=v.w+'x'+v.h;stage.style.width=v.w+'px';stage.style.height=room.style.height=v.h+'px';fill()}
    for(const[n,,,k]of v.s)if(k&&pops.get(k)?.n!==n){if(pops.has(k))unpop(pops.get(k));popped({slot:k,label:n})}
    for(const[k,s]of pops)if(!v.s.some(a=>a[3]===k))unpop(s)
-   for(const[n,y,p,,k]of v.s){const s=S.find(s=>s.n===n);if(s&&(s.y!==y||s.p!==p||s.k!==k)){s.y=y;s.p=p;s.k=k;place(s)}}
+   for(const[n,y,p,,k,off]of v.s){const s=S.find(s=>s.n===n);if(s&&!!s.away!==!!off){s.away=!!off;s.syncSwitch?.()}if(s&&(s.y!==y||s.p!==p||s.k!==k)){s.y=y;s.p=p;s.k=k;place(s)}}
    const c=S.findIndex(s=>s.n===v.cur);fov=v.fov;if(c>=0&&c!==cur)select(c)
    if(solo!==v.solo&&(c>=0||!v.solo)){solo=v.solo;bare=true;layout()}
    if(first){({yaw,pitch,zoom,sz,sx,sy}=v);view()}
