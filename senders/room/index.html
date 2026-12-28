@@ -1448,7 +1448,7 @@ function readHands(list,now){
    !pairMotion(two,handPair(a,b))&&
    taps.every(({h,mouse,start})=>h.at===now&&h.t0===start&&!h.wait&&!h.little&&
     now-start<=HAND.drag&&(mouse.opened!==undefined||h.mouse===mouse)&&
-    Math.hypot(h.x-h.x0,h.y-h.y0)<=HAND.two)
+    strayed(h)<=HAND.two)
   if(!valid)two.taps=null
   else if(taps.every(t=>t.mouse.opened!==undefined)){
    // The PC has one pointer. Queue clicks in release order with a stable tie break.
@@ -1477,6 +1477,7 @@ function dockHit(p){
  return hit}
 function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');on?.classList?.add('aim')}
 function press(h,now){
+ h.from=h.physical&&{...h.physical}
  if(session){const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{at,hit:dockHit(at),from:tree.scrollLeft}});return}
  h.dock=null
  const pc=handMouse(),from=openAim(h,now)
@@ -1489,6 +1490,9 @@ function press(h,now){
  if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p,screen:S[cur]}}else h.spent=true}
  if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
 }
+// How far the hand itself moved since the pinch. The reach setting speeds the pointer up near the edges,
+// and that must not turn a quick pinch there into a drag.
+function strayed(h){const p=h.physical||h,o=h.from||{x:h.x0,y:h.y0};return Math.hypot(p.x-o.x,p.y-o.y)}
 function carry(h,now){
  if(h.dock){const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=Math.hypot(dx,dy) // a held pinch slides the row, or takes a shortcut out of it
   if(h.dock.lift){if(lifted)moveLift(h);return}
@@ -1497,7 +1501,7 @@ function carry(h,now){
   if(h.dock.moved)tree.scrollLeft=h.dock.from-dx
   return}
  if(h.spent||h.button||h.screen>=S.length)return
- if(h.mouse){const m=h.mouse,far=Math.hypot(h.x-h.x0,h.y-h.y0);busy='solo'
+ if(h.mouse){const m=h.mouse,far=strayed(h);busy='solo'
   if(m.kind==='tap'&&now-h.t0>HAND.drag&&far>(handed===1?HAND.one:HAND.two)){m.kind='drag';tell('down',m.at)}
   else if(m.kind==='tap'&&now-h.t0>=HAND.right){m.kind='done';h.flash=now+HAND.flash;tell('right',m.at)}
   if(m.kind==='drag'){const e=aimed(h);m.at=where(e);tell('move',m.at)}
