@@ -35,7 +35,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #stage.cam #solo{background:#070c1480}
 #live{position:absolute;left:8px;bottom:8px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#c4304a;color:#fff;font-size:15px;font-weight:600}
 #flip{position:absolute;left:72px;bottom:8px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#263a5a;font-size:15px}#flip[hidden]{display:none}#stage.wide #flip{left:164px;bottom:auto;top:6px}#stage.bare #flip,#stage.bare #live,#stage.bare #zoom{display:none}
-#zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}#zoom button{width:52px;height:48px;border:0;border-radius:10px;background:#263a5a;font-size:26px;line-height:1}
+#zoom{position:absolute;right:98px;bottom:8px;display:flex;gap:6px}#zoom button{width:52px;height:48px;border:0;border-radius:10px;background:#263a5a;font-size:26px;line-height:1}
 #nocam{margin:0 16px 12px;padding:14px;border-radius:12px;background:#f0c36a;color:#201804}#nocam[hidden]{display:none}#nocam p{margin:0 0 10px;font-size:15px}
 #nocam button,#nocam label{display:inline-block;min-height:44px;padding:10px 14px;margin:0 6px 0 0;border:0;border-radius:10px;background:#201804;color:#fff;font-weight:600}
 #nocam input{position:absolute;opacity:0;width:1px;height:1px}
@@ -46,7 +46,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #tools{position:absolute;right:8px;top:6px;display:flex;gap:6px}
 #tools button{min-height:44px;padding:0 13px;border:0;border-radius:10px;background:#263a5a;font-size:15px}
 #tools button[aria-pressed=true]{background:var(--on);color:#0c1420;font-weight:600}
-#tip{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:88%;padding:8px 14px;border-radius:12px;background:#0c1420e6;color:var(--ink);font-size:15px;text-align:center;pointer-events:none;z-index:2}#tip[hidden]{display:none}
+#tip{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:88%;padding:8px 14px;border-radius:12px;background:#0c1420e6;color:var(--ink);font-size:15px;text-align:center;pointer-events:none;z-index:2}#tip[hidden]{display:none}#stage:not(.bare) #tip{bottom:68px}
 #stage.bare #tools,#stage.bare #now,#stage.bare #type{display:none}
 #solo{position:absolute;inset:0;background:#070c14;display:grid;place-items:center}#solo[hidden],#tools [hidden]{display:none}
 #room{container-type:size;-webkit-touch-callout:none;position:relative;height:min(46svh,600px);overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
@@ -56,6 +56,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 .panel{backface-visibility:hidden}
 .panel canvas{display:block;width:100%;height:100%;border-radius:12px;box-shadow:0 0 0 3px #2b3d5c}
 .panel.on canvas{box-shadow:0 0 0 7px var(--on)}
+#modes{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;z-index:1}#modes button{position:relative;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:#263a5a;font-size:14px;font-weight:600}#modes button::after{content:'';position:absolute;inset:-5px -3px}#modes button[aria-pressed=true]{background:var(--on);color:#0c1420}#stage.bare #modes{display:none}
 #zfit{position:absolute;left:8px;top:6px;width:84px;height:64px;border:0;border-radius:12px;background:#263a5a;font-size:19px;font-weight:600}#stage.bare #zfit{display:none}
 #dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference}
 #now{position:absolute;left:12px;top:78px;padding:4px 12px;border-radius:99px;background:var(--on);color:#0c1420;font-weight:600;font-size:15px;pointer-events:none}
@@ -65,6 +66,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
 <div id="stage"><div id="room" tabindex="0" role="application" aria-label="Five simulated screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><div id="tip" hidden>Tap for buttons. Drag toward another screen to switch. Pinch in to go back.</div><button id="zfit">Fit</button><div id="now" aria-live="polite">PC 2</div>
 <canvas id="hands"></canvas><div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><button id="live" hidden aria-label="Stop camera">Stop</button><button id="flip" hidden aria-label="Switch between front and back camera">Flip</button>
+<div id="modes" role="group" aria-label="Hand mode"><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false">1h</button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false">2h</button></div>
 <div id="tools"><button id="open">Open</button><button id="typeb" hidden>Type</button><button id="turn" aria-pressed="false">Rotate</button><button id="full">Full screen</button></div></div>
 <div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
 <style>
@@ -207,9 +209,10 @@ function setFull(v,native){
  if(!v&&document.fullscreenElement)document.exitFullscreen().catch(()=>{})
  layout()
 }
+const side=matchMedia('(orientation:landscape)')
 // An opened screen fills the whole display. A wide one is turned on its side when the phone is upright.
 let before=null,upright=false
-const facingUp=()=>upright||S[cur].tall||innerWidth>innerHeight?0:1
+const facingUp=()=>upright||S[cur].tall||side.matches?0:1
 function openOne(i){
  if(!solo)before={full,turn,native:!document.fullscreenElement}
  fit=fit||zoom<.7;select(i);solo=bare=full=true;turn=facingUp();sharp();layout()
@@ -219,7 +222,7 @@ function openOne(i){
 let tipping=0
 function closeOne(){
  if(!solo)return
- solo=false;full=before.full;turn=innerWidth>innerHeight?0:before.turn;$('tip').hidden=true
+ solo=false;full=before.full;turn=side.matches?0:before.turn;$('tip').hidden=true
  if(before.native&&document.fullscreenElement){leaving=true;document.exitFullscreen().catch(()=>{})}
  layout()
 }
@@ -258,7 +261,7 @@ function apply(p,m){const k=m.d/p.d,[dx,dy]=local(m.x-p.x,m.y-p.y)
  else{zoom=Math.max(.15,Math.min(4,p.zoom*k));fit=false;view()
   const[cx,cy]=fromMiddle(m),l=moving?180:75 // turn so that the spot between the hands stays between them
   yaw=Math.max(-l,Math.min(l,p.a-round(cx)));pitch=Math.max(-45,Math.min(45,p.e+round(cy)));view()}}
-room.onpointerdown=e=>{if(e.target.closest('#tools,#live,#flip,#zoom,#zfit'))return
+room.onpointerdown=e=>{if(e.target.closest('#tools,#modes,#live,#flip,#zoom,#zfit'))return
  room.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
  if(pts.size>1){clearTimeout(hold);drag=null;if(pts.size===2)pinch=grab(mid());return}
  drag={x:e.clientX,y:e.clientY,yaw,pitch,far:0,dx:0,dy:0,sx,sy};$('text').blur()
@@ -292,9 +295,10 @@ $('typeb').onclick=()=>{turn=0;bare=false;layout();$('text').focus()}
 addEventListener('keydown',e=>{if(e.key==='Escape'&&full){solo?closeOne():setFull(false)}})
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)return;if(leaving){leaving=false;return}if(solo)closeOne();else if(full)setFull(false)})
 // When the phone itself is turned, the page is already the right way up, so drop our own turn.
-const side=matchMedia('(orientation:landscape)')
-const sideways=()=>{turn=solo?facingUp():0;layout();for(const t of[150,400,800])setTimeout(layout,t)} // iPhones report the new size late
-side.addEventListener('change',()=>{if(document.activeElement!==$('text'))sideways()})
+// Ask which way up the page is (side), not its size: iPhones report the new size late.
+const settle=()=>{turn=solo?facingUp():0;layout()}
+const sideways=()=>{if(document.activeElement===$('text'))return;settle();for(const t of[150,400,800,1300])setTimeout(layout,t)}
+side.addEventListener('change',sideways)
 visualViewport?.addEventListener('resize',()=>{size();paint()});visualViewport?.addEventListener('scroll',size)
 room.onpointercancel=e=>{clearTimeout(hold);lift(e);drag=null}
 addEventListener('gesturestart',e=>e.preventDefault()) // keep Safari from zooming the page instead
@@ -347,7 +351,7 @@ function tick(t){
  watch(t)
  requestAnimationFrame(tick)}
 // Camera and movement. Both need the viewer's permission and may be missing, as in the Claude app.
-let stream=null,facing='',moving=false,base=null,heard=0,both=-1e9,forHands=false
+let stream=null,facing='',moving=false,base=null,heard=0,handed=1,forHands=false
 const keep=(k,v)=>{try{if(v===undefined)return sessionStorage.getItem(k);v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch{}}
 const pair=(a,b,on)=>{$(a).setAttribute('aria-pressed',!on);$(b).setAttribute('aria-pressed',on)}
 const elsewhere='If you are in the Claude app, open this demo in Safari or Chrome instead.'
@@ -405,8 +409,8 @@ function turned(e){
  const a=e.alpha*rad,b=e.beta*rad,c=e.gamma*rad // where the back of the phone points
  const x=-(Math.cos(a)*Math.sin(c)+Math.sin(a)*Math.sin(b)*Math.cos(c)),y=-(Math.sin(a)*Math.sin(c)-Math.cos(a)*Math.sin(b)*Math.cos(c)),z=-Math.cos(b)*Math.cos(c)
  const h=Math.atan2(x,y)/rad,v=Math.asin(Math.max(-1,Math.min(1,z)))/rad
- // One hand works together with moving the phone. With two hands up, the phone's movement is ignored.
- if(!base||drag||pinch||busy==='view'||heard<aiming||active&&heard-both<900){base={h:h-yaw,v:v-pitch};return} // dragging or jumping sets a new starting point
+ // In 1h mode the phone's movement turns the view as well. In 2h mode it is ignored.
+ if(!base||drag||pinch||busy==='view'||heard<aiming||wanted&&handed===2){base={h:h-yaw,v:v-pitch};return} // dragging or jumping sets a new starting point
  const near=d=>((d%360)+540)%360-180
  yaw+=near(h-base.h-yaw)*.4;yaw=near(yaw);pitch+=(v-base.v-pitch)*.4;view()
 }
@@ -431,9 +435,9 @@ async function moveOn(turnTo){
 // Hands. The model runs in the page. Each hand becomes one pointer that is either open or pinched.
 let finder=null,wanted=false,seen=[],two=null,lastRun=0,lastFrame=-1
 const ink=$('hands').getContext('2d')
-function handsOff(){wanted=false;seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;both=-1e9;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width}
+function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width}
 $('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
-const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open screen, pinch and drag toward another screen to switch to it. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. With one hand up, moving your phone also turns the view. With both hands up it does not, and pinching with both zooms in on the spot between them. Clap, or touch your thumb to your pinky, to see all the screens.'
+const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open screen, pinch and drag toward another screen to switch to it. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. Pinching with both hands zooms in on the spot between them. Clap, or touch your thumb to your pinky, to see all the screens.'
 const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
 // Hands are always drawn, but they only act on the screens while control is on.
 let active=false,flip={from:0,last:-1e9,done:false}
@@ -461,11 +465,19 @@ async function load(){
  const make=delegate=>lib.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetBuffer:model.slice(),delegate},runningMode:'VIDEO',numHands:2})
  finder=await make('GPU').catch(()=>make('CPU'))
 }
-$('handon').onclick=async()=>{
+function modeUI(){$('h1').setAttribute('aria-pressed',wanted&&handed===1);$('h2').setAttribute('aria-pressed',wanted&&handed===2)}
+async function handMode(n){ // choosing a mode also starts the hands if they are off
+ handed=n;base=null;modeUI()
+ if(!wanted)return startHands()
+ if(n===1&&!moving){await moveOn(false);forHands=moving}
+ hint(n===1?'One hand, and move the phone to look around':'Two hands, phone movement off')}
+$('h1').onclick=()=>handMode(1);$('h2').onclick=()=>handMode(2)
+$('handon').onclick=()=>startHands()
+async function startHands(){
  if(wanted)return
- if(!moving){await moveOn(false);forHands=moving} // asked first, because Safari only allows it straight after a tap
+ if(handed===1&&!moving){await moveOn(false);forHands=moving} // asked first, because Safari only allows it straight after a tap
  if(!stream&&!await camOn('environment')){$('hh').textContent='Hand tracking needs the camera. See the note under Background.';return}
- wanted=true;pair('handoff','handon',true)
+ wanted=true;pair('handoff','handon',true);modeUI()
  try{await load();if(wanted){$('handact').hidden=false;control(false);hint('Raise your middle finger to turn on hand control')}}
  catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking could not start on this device.'}
 }
@@ -515,7 +527,6 @@ function readHands(list,now){
  for(const o of left)if(now-o.at<250)seen.push(o);else{o.spent=true;release(o,now)} // forgive a few missed frames
  if(flipped(up,now)){control(!active);show();return}
  if(!active){show();return}
- if(seen.filter(h=>h.at===now).length===2)both=performance.now()
  if(clapped(now)||all){
   seen.forEach(h=>h.spent=true);two=null;busy=false;closeOne();
   seeAll();$('now').textContent='All screens';setTimeout(()=>$('now').textContent=S[cur].n,1100);show();return}
@@ -528,7 +539,7 @@ function readHands(list,now){
 function press(h,now){
  const e={clientX:h.x,clientY:h.y},b=room.getBoundingClientRect()
  Object.assign(h,{pin:true,spent:false,moved:false,t0:now,x0:h.x,y0:h.y,yaw,pitch,sx,sy})
- h.button=document.elementsFromPoint(h.x,h.y).find(n=>n.matches?.('#tools button,#zfit,#live,#flip,#zoom button'))
+ h.button=document.elementsFromPoint(h.x,h.y).find(n=>n.matches?.('#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
  h.screen=h.button||solo?-1:at(e)
  if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
 }
