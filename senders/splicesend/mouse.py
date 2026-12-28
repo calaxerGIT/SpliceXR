@@ -152,6 +152,15 @@ class Mouse:
         self._held, self._news, self._found, self._at = False, 0, {}, -1e9
         threading.Thread(target=self._watch, daemon=True).start()
 
+    def attach(self, slot, window):
+        with self._lock:
+            self._windows[slot] = window
+
+    def detach(self, slot):
+        with self._lock:
+            self._let_go()
+            self._windows.pop(slot, None)
+
     def nudge(self):
         with self._lock:
             return self._pointer.nudge()

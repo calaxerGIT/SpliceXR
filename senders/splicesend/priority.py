@@ -20,7 +20,7 @@ class Priority:
             c.request("GET", "/priority")
             r = c.getresponse()
             slot = json.loads(r.read(256))["slot"] if r.status == 200 else None
-            return slot if type(slot) is int and 0 <= slot < 6 else None   # 5 is the starter's side screen
+            return slot if type(slot) is int and 0 <= slot < 9 else None   # from 5 on: the starter's window screens
         except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
             return None
         finally:

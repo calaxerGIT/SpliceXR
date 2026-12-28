@@ -131,9 +131,13 @@ class Apps:
             self.ids = current
             return cards
 
-    def resolve(self, token):
+    def key(self, token):
+        """(window, process) for a card's id, or None."""
         with self.lock:
-            key = next((k for k, v in self.ids.items() if v == token), None)
+            return next((k for k, v in self.ids.items() if v == token), None)
+
+    def resolve(self, token):
+        key = self.key(token)
         item = key and self.desktop.describe(key[0], self.screens())
         if not item or item[0] != key:
             raise CaptureError("Window changed")

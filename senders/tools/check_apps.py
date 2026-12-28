@@ -165,19 +165,14 @@ with sync_playwright() as p:
     page.wait_for_selector("#appTree", state="hidden")
     assert events[-1] == ("focus", {"id": "5"})
     page.tap("#apps")
-    page.tap("#pcGroup summary")
-    assert page.locator("#cards").is_hidden()
-    page.locator("details summary").nth(1).tap()
     page.tap('[data-slot="3"]')
     assert page.locator("#now").text_content() == "Linux"
     assert not started
     page.tap("#apps")
-    page.locator("details summary").nth(2).tap()
     page.tap('[data-slot="4"]')
     assert page.locator("#now").text_content() == "iPhone"
     assert not started
     page.tap("#apps")
-    page.tap("#pcGroup summary")
     page.tap("#cards .launch")
     page.wait_for_selector("#appTree", state="hidden")
     assert started == [{"id": "ableton", "device": "pc"}], started

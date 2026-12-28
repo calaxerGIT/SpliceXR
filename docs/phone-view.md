@@ -113,3 +113,15 @@ Each hand has its own time-based 1€ filter. In an open PC screen a pinch takes
 **Simulation.** Run `node tools/check_pointer.cjs` from senders. With alternating 46/54 ms frames and 3 px sinusoidal noise, mean absolute still error fell from 0.79 to 0.42 px. At 500 px/s the moving error fell from 20.47 to 6.61 px, roughly 41 to 13 ms of equivalent lag. This measures filter response only. The test also checks the three gestures in each mode.
 
 **Physical checks remaining.** On iPhone, verify hand identity after occlusion, fingertip alignment, drag thresholds, small targets and actual end-to-end latency. Try two-hand zoom, Alt+Tab, a disconnect mid-drag, the lock and the app grid.
+
+## App windows
+
+In the shortcuts row, the button at the top left of an open app gives its window a screen of its own in the room. Up to three can be out at once, as well as Discord. Tap the button again, use **Send back** on the opened window, or carry the window by hand onto a PC monitor to put it back. The window itself is not moved or resized on the PC, and clicking it brings it to the front there.
+
+- `popout.py` captures only the chosen window (`POST /popout`, `/popin`, `/popouts`, pictures on `/frame/6` to `/frame/8`). The routes have the same checks as `/mouse`, and exist only when control was chosen on the PC. Friends watching the live view see these windows too.
+- A window is captured only while it is on a shared monitor and a page has asked for it in the last 5 seconds. A minimized window keeps its place without a picture.
+- The page remembers where each window was last put, by its short name, on that phone only.
+
+The shortcuts are one row that slides sideways. With hand control on, pinch a shortcut to use it, hold a pinch and move to slide the row, and pinch outside to close it. The typing bar appears only after tapping **Type**, on the simulated screens.
+
+**Checked:** unit tests, a simulated run in Chrome with simulated hands, and choosing and clicking a covered window under Wine. **Not checked:** window pictures from real programs, and any of this on an iPhone.
