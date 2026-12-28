@@ -23,7 +23,7 @@ button,input{font:inherit;color:inherit}
 #dock.open{pointer-events:auto}
 #apps{pointer-events:auto;flex:none;width:58px;height:40px;display:grid;place-items:center;padding:0;border:none;background:none}
 #apps svg{padding:4px 15px;border-radius:20px;transition:transform .18s}
-#apps[aria-expanded=true] svg{transform:rotate(180deg);color:var(--on)}
+#apps[aria-expanded=true] svg{transform:rotate(180deg)}
 #appTree{pointer-events:auto;display:flex;align-items:center;gap:2px;max-width:100%;overflow:auto hidden;overscroll-behavior:contain;scrollbar-width:none;border-radius:22px;padding:1px 6px;animation:unfold .16s ease-out}#appTree::-webkit-scrollbar{display:none}
 /* clear glass: what is behind stays visible, blurred and darkened just enough to read on */
 #appTree,#apps svg{color:#fff;background:linear-gradient(155deg,#ffffff2e,#ffffff0d 38%,#ffffff05 62%,#ffffff1f);-webkit-backdrop-filter:blur(14px) saturate(1.8) brightness(.42);backdrop-filter:blur(14px) saturate(1.8) brightness(.42);border:1px solid #ffffff3d;box-shadow:inset 0 1px 1px #ffffff80,inset 0 -1px 1px #ffffff2e,inset 0 0 22px #ffffff14,0 10px 34px #0005}
@@ -32,16 +32,16 @@ button,input{font:inherit;color:inherit}
 @media (prefers-reduced-transparency:reduce){#appTree,#apps svg{background:#101d31;-webkit-backdrop-filter:none;backdrop-filter:none}}
 #appTree button{flex:none;border:0;background:transparent;padding:0;font-size:12px;line-height:15px;border-radius:14px}
 #cards{flex:none;display:flex;gap:2px}#cards>div{position:relative}
-#cards .pick,#appTree .device{display:grid;place-items:center;width:44px;height:42px}
+#appTree .device b{color:#fff;background:#ffffff24;border:1px solid #ffffff2e}#cards .pick,#appTree .device{position:relative;display:grid;place-items:center;width:44px;height:42px}
 #cards.list>div{display:flex;align-items:center}#cards.list .pick{width:auto;padding:0 8px;font-size:13px}#cards.list b,#cards:not(.list) :is(span,.pin,.out),.device span{display:none}
-#appTree b{width:28px;height:28px;display:grid;place-items:center;color:#07111f;background:#d3a1ff;border-radius:9px;font-size:14px}#cards b svg{width:18px;height:18px}
+#appTree b{width:28px;height:28px;display:grid;place-items:center;color:#07111f;border-radius:9px;font-size:14px}#cards b svg{width:18px;height:18px}
 #appTree span{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#cards .shut b,.device.shut b{opacity:.5}#cards .pick:not(.shut) b{box-shadow:0 0 0 2px #ffffffc0}#cards .away b{box-shadow:0 0 0 2px var(--on)!important}
+#cards .shut b,.device.shut b{opacity:.5}#cards .pick:not(.shut)::after{content:'';position:absolute;left:50%;bottom:1px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#ffffffb0}#cards .away::after{width:12px!important;margin-left:-6px!important;border-radius:3px!important}#cards.list .pick::after{display:none}
 #appTree .pin,#appTree .out{width:34px;height:42px;font-size:15px}
-#cards :is(.pin,.out)[aria-pressed=true]{color:var(--on)}#appTree [hidden]{display:none}#moreApps{width:40px;height:42px;font-weight:700}
+#cards :is(.pin,.out)[aria-pressed=true]{color:var(--on)}#appTree [hidden]{display:none}#moreApps{width:40px;height:42px;display:grid;place-items:center}
 #appTree button:enabled:is(:active,:focus-visible){background:#ffffff26}@media(hover:hover){#appTree button:enabled:hover{background:#ffffff26}}
 #appTree,#appTree *{touch-action:none}#appTree b.own,#lifted b.own{background:none!important}#appTree b img{width:28px;height:28px;display:block;-webkit-user-drag:none}#lifted b img{width:38px;height:38px}
-#lifted{position:absolute;left:0;top:0;width:150px;height:92px;margin:-46px 0 0 -75px;display:grid;place-content:center;justify-items:center;gap:4px;pointer-events:none;border-radius:14px;color:#fff;font-size:13px;background:#0c142066;border:2px solid var(--on);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}#lifted b{width:38px;height:38px;display:grid;place-items:center;border-radius:11px;color:#07111f}#lifted svg{width:23px;height:23px}
+#lifted{position:absolute;left:0;top:0;width:150px;height:92px;margin:-46px 0 0 -75px;display:grid;place-content:center;justify-items:center;gap:4px;pointer-events:none;border-radius:14px;color:#fff;font-size:13px;background:#0c142066;border:1px solid #ffffff80;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}#lifted b{width:38px;height:38px;display:grid;place-items:center;border-radius:11px;color:#07111f}#lifted svg{width:23px;height:23px}
 #dock.lifting #appTree{opacity:.35}
 #dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
 #appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
@@ -57,7 +57,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #stage.full.turn{width:var(--vh,100dvh);height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}
 #stage.full.turn.ccw{transform:translateY(var(--vh,100dvh)) rotate(-90deg)}
 #stage.full #room{flex:1;height:auto}
-#stage.wide #tools{flex-direction:column;top:8px}#stage.wide #zoom{flex-direction:column-reverse;right:auto;left:8px}#stage.wide #live{left:100px;bottom:auto;top:6px}
+#stage.wide #tools{flex-direction:column}#stage.wide #zoom{flex-direction:column-reverse;right:auto;left:10px}#stage.wide #live{left:10px;bottom:auto;top:54px}
 @media(orientation:landscape) and (max-height:560px){ /* phone on its side: screens on the left, controls on the right */
  body{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:start}
  body>header,body>main,body>#nocam{grid-column:2}
@@ -69,10 +69,15 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #hands{position:absolute;left:0;top:0;z-index:13;pointer-events:none}
 .turn #cam{inset:auto;left:50%;top:50%;width:100cqh;height:100cqw;transform:translate(-50%,-50%) rotate(-90deg)}
 #stage.cam #solo{background:#070c1480}
-#live{position:absolute;left:8px;bottom:8px;min-height:44px;padding:0 14px;border:0;border-radius:10px;background:#c4304a;color:#fff;font-size:15px;font-weight:600}
+:is(#tools,#zoom,#modes) button,#zfit,#live,#flip,#lock,#fresh{position:relative;width:34px;height:34px;padding:0;border:1px solid #ffffff38;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(155deg,#ffffff33,#ffffff0f 45%,#ffffff1c);-webkit-backdrop-filter:blur(9px) saturate(1.7) brightness(.5);backdrop-filter:blur(9px) saturate(1.7) brightness(.5);box-shadow:inset 0 1px 1px #ffffff70,inset 0 -1px 1px #ffffff26,0 3px 12px #0005}
+:is(#tools,#zoom,#modes) button::after,#zfit::after,#live::after,#flip::after,#lock::after,#fresh::after{content:'';position:absolute;inset:-5px}
+:is(#tools,#zoom,#modes) button[aria-pressed=true],#lock[aria-pressed=true]{background:#fffffff0;color:#0c1420}:is(#tools,#zoom,#modes) button:active,#zfit:active,#flip:active,#live:active{background:#ffffff70}
+#stage button svg{display:block}#stage :is(#tools,#modes) [hidden],#zfit[hidden],#fresh[hidden]{display:none}
+@media (prefers-reduced-transparency:reduce){:is(#tools,#zoom,#modes) button,#zfit,#live,#flip,#lock,#fresh{background:#263a5a;-webkit-backdrop-filter:none;backdrop-filter:none}}
+#live{position:absolute;left:10px;bottom:10px;color:#ff9aa8}
 #cam.unseen{opacity:0}
-#flip{position:absolute;right:8px;top:58px;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#263a5acc}#flip svg{display:block;margin:auto}#flip::after{content:'';position:absolute;inset:-4px}#flip:disabled{opacity:.5}#flip[hidden]{display:none}#stage.wide:not(.bare) #flip{right:10px;top:auto;bottom:100px}#stage.bare #flip{right:4px;top:4px;z-index:3}#stage.bare #live,#stage.bare #zoom{display:none}
-#zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}#zoom button{width:52px;height:48px;border:0;border-radius:10px;background:#263a5a;font-size:26px;line-height:1}
+#flip{position:absolute;right:10px;top:54px}#flip:disabled{opacity:.5}#flip[hidden]{display:none}#stage.wide:not(.bare) #flip{top:auto;bottom:98px}#stage.bare #flip{right:8px;top:8px;z-index:3}#stage.bare #live,#stage.bare #zoom{display:none}
+#zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:10px}
 #nocam{margin:0 16px 12px;padding:14px;border-radius:12px;background:#f0c36a;color:#201804}#nocam[hidden]{display:none}#nocam p{margin:0 0 10px;font-size:15px}
 #nocam button,#nocam label{display:inline-block;min-height:44px;padding:10px 14px;margin:0 6px 0 0;border:0;border-radius:10px;background:#201804;color:#fff;font-weight:600}
 #nocam input{position:absolute;opacity:0;width:1px;height:1px}
@@ -80,9 +85,8 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #stage.turn #type{display:none}
 #type{width:100%;max-width:1240px;margin:auto;padding:12px 16px 10px}
 .full #type{padding:8px 12px max(8px,env(safe-area-inset-bottom))}.full #tl{position:absolute;clip-path:inset(50%)}
-#tools{position:absolute;right:8px;top:6px;display:flex;gap:6px}
-#tools button{min-height:44px;padding:0 13px;border:0;border-radius:10px;background:#263a5a;font-size:15px}
-#tools button[aria-pressed=true]{background:var(--on);color:#0c1420;font-weight:600}
+#tools{position:absolute;right:10px;top:10px;display:flex;gap:10px}
+
 #tip{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:88%;padding:8px 14px;border-radius:12px;background:#0c1420e6;color:var(--ink);font-size:15px;text-align:center;pointer-events:none;z-index:2}#tip[hidden]{display:none}#stage:not(.bare) #tip,#stage.real #tip{bottom:68px}
 #stage.bare #tools,#stage.bare #now,#stage:not(.typing) #type{display:none}
 #solo{position:absolute;inset:0;background:#070c14;display:grid;place-items:center}#solo[hidden],#tools [hidden]{display:none}
@@ -92,31 +96,31 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #scene{position:absolute;inset:0;overflow:hidden;isolation:isolate}#dot,#now,#zfit,#solo,#zoom,#live,#flip,#tools{z-index:1}
 #world,.panel{position:absolute;left:50%;top:50%;transform-style:preserve-3d}
 .panel{backface-visibility:hidden}
-.corner{position:absolute;width:58px;height:58px;border:0 solid var(--on);border-radius:22px;opacity:0;pointer-events:none;transition:opacity .15s}.panel.sizing .corner{opacity:.8}.panel .corner.near{opacity:1;border-color:#fff}.watch .corner{display:none}
+.corner{position:absolute;width:58px;height:58px;border:0 solid #ffffffd0;border-radius:22px;opacity:0;pointer-events:none;transition:opacity .15s}.panel.sizing .corner{opacity:.8}.panel .corner.near{opacity:1;border-color:#fff}.watch .corner{display:none}
 .panel canvas{display:block;width:100%;height:100%;border-radius:12px;box-shadow:0 0 0 3px #2b3d5c}
-.panel.on canvas{animation:picked 1.4s ease-out}.panel.sizing canvas{box-shadow:0 0 0 7px var(--on);animation:none}.panel.calm canvas{animation:none}
-@keyframes picked{0%,45%{box-shadow:0 0 0 7px var(--on)}}
+.panel.on canvas{animation:picked 1.4s ease-out}.panel.sizing canvas{box-shadow:0 0 0 5px #ffffffc8;animation:none}.panel.calm canvas{animation:none}
+@keyframes picked{0%,35%{box-shadow:0 0 0 5px #ffffffa0}}
 .shutx{position:absolute;z-index:1;top:calc(5px*var(--u,2)/var(--k,1));right:calc(22px*var(--u,2)/var(--k,1));width:calc(20px*var(--u,2)/var(--k,1));height:calc(20px*var(--u,2)/var(--k,1));padding:0;border:0;border-radius:50%;background:#0c1420d0;color:#fff;opacity:0;pointer-events:none;transition:opacity .15s}.shutx.show,.shutx:focus-visible{opacity:.9}.shutx svg{display:block;width:100%;height:100%}.shutx circle{stroke-dasharray:32;stroke-dashoffset:32}.shutx.holding{background:#0c1420;opacity:1}.shutx.holding circle{stroke-dashoffset:0;transition:stroke-dashoffset 1s linear}
-#lock{display:none;position:absolute;left:4px;top:4px;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#263a5acc;z-index:3}#lock svg{display:block;margin:auto}#stage.bare.real #lock{display:block}#lock::after{content:'';position:absolute;inset:-4px}#stage.real:not(.bare) #lock{display:none}#lock[aria-pressed=true]{background:var(--on);color:#0c1420}
+#lock{display:none;position:absolute;left:8px;top:8px;z-index:3}#stage.bare.real #lock{display:grid}#stage.real:not(.bare) #lock{display:none}
 #spot{position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px;border:2px solid #fff;outline:2px solid #0c1420;border-radius:50%;pointer-events:none;z-index:2}#spot.down{background:#66e3cb99}#spot[hidden]{display:none}
 .watch,.watch body{height:100%;overflow:hidden}.watch header,.watch main,.watch #type,.watch #nocam,.watch #stage button,.watch #now,.watch #dot,.watch #tip,.watch #tools,.watch #zoom,.watch #modes{display:none!important}
 .watch #stage{position:fixed;left:50%;top:50%;margin:0;pointer-events:none}.watch.lost #stage{visibility:hidden}.watch.lost body::before{content:'Waiting for your phone. Open Splice XR on it.';position:fixed;inset:0;display:grid;place-items:center;font-size:24px;color:var(--soft)}
-#fresh{position:absolute;left:50%;top:8px;transform:translateX(-50%);min-height:40px;padding:0 16px;border:0;border-radius:99px;background:var(--on);color:#0c1420;font-weight:600;font-size:15px;z-index:4}#fresh[hidden]{display:none}#stage:not(.bare):not(.wide) #fresh{top:auto;bottom:64px}
-#modes{position:absolute;left:10px;bottom:8px;display:flex;flex-direction:column;gap:8px;z-index:1}#stage:not(.wide):not(.bare) #live{left:58px}#stage.wide:not(.bare) #modes{left:auto;right:12px;bottom:10px}#stage.bare #modes{left:auto;bottom:auto;right:6px;top:56px;gap:10px;z-index:3}#modes [hidden]{display:none!important}#modes svg{display:block;margin:auto}#modes button{position:relative;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:#263a5a;font-size:14px;font-weight:600}#modes button::after{content:'';position:absolute;inset:-4px -8px}#modes button[aria-pressed=true]{background:var(--on);color:#0c1420}
-#zfit{position:absolute;left:8px;top:6px;width:84px;height:64px;border:0;border-radius:12px;background:#263a5a;font-size:19px;font-weight:600}#stage.bare #zfit{display:none}
+#fresh{position:absolute;left:50%;top:10px;transform:translateX(-50%);width:44px;height:44px;z-index:4;animation:fresh 1.6s ease-in-out infinite}@keyframes fresh{50%{box-shadow:0 0 0 7px #ffffff2e,inset 0 1px 1px #ffffff70}}#stage:not(.bare):not(.wide) #fresh{top:auto;bottom:64px}
+#modes{position:absolute;left:10px;bottom:10px;display:flex;flex-direction:column;gap:10px;z-index:1}#stage:not(.wide):not(.bare) #live{left:56px}#stage.wide:not(.bare) #modes{left:auto;right:10px}#stage.bare #modes{left:auto;bottom:auto;right:8px;top:52px;z-index:3}
+#zfit{position:absolute;left:10px;top:10px}#zfit::after{inset:-10px}#stage.bare #zfit{display:none}
 #dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference}
-#now{position:absolute;left:12px;top:78px;padding:4px 12px;border-radius:99px;background:var(--on);color:#0c1420;font-weight:600;font-size:15px;pointer-events:none}
+#now{position:absolute;left:54px;top:14px;padding:3px 11px;border-radius:99px;background:#0c1420b0;border:1px solid #ffffff26;color:#fff;font-size:13px;pointer-events:none}
 </style>
 <header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
-<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit">Fit</button><button id="fresh" hidden>Update ready</button><div id="now" aria-live="polite">PC 2</div>
-<div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><button id="live" hidden aria-label="Stop camera">Stop</button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
-<div id="modes" role="group" aria-label="Hand mode"><button id="tall" hidden aria-label="Fit the screens to an upright phone" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9h12M6 15h12"/></svg></button><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false">1h</button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false">2h</button></div>
-<div id="tools"><button id="popin" hidden>Send back</button><button id="open">Open</button><button id="typeb" hidden>Type</button><button id="turn" aria-pressed="false">Rotate</button><button id="full">Full screen</button></div></div>
+<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit"></button><button id="fresh" hidden></button><div id="now" aria-live="polite">PC 2</div>
+<div id="zoom"><button id="zout" aria-label="Zoom out"></button><button id="zin" aria-label="Zoom in"></button></div><button id="live" hidden aria-label="Stop camera"></button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
+<div id="modes" role="group" aria-label="Hand mode"><button id="tall" hidden aria-label="Fit the screens to an upright phone" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9h12M6 15h12"/></svg></button><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false"></button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false"></button></div>
+<div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
 <canvas id="hands"></canvas><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
-<button id="moreApps">All</button><div id="cards"></div>
-<button class="device" data-slot="3" aria-label="Linux, simulated"><b>▣</b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b>▯</b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b>1</b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b>2</b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b>3</b><span>PC 3</span></button>
+<button id="moreApps"></button><div id="cards"></div>
+<button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
 <button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
 <div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
@@ -150,6 +154,18 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 <script>
 {
 const $=i=>document.getElementById(i),R=1000,rad=Math.PI/180
+// The controls are icons. Each keeps a spoken name.
+const ICON={fit:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/>',stop:'<path d="M9 7h5v5M14 16v1H4V8M14 11l6-3v8l-3-1.5M4 4l16 16"/>',
+ open:'<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>',back:'<path d="M14.5 5.5L8 12l6.5 6.5"/>',full:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',exit:'<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
+ type:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/>',turn:'<rect x="9" y="8" width="9" height="13" rx="1.8"/><path d="M4 13V9a5 5 0 0 1 5-5h2M9 1.8L11.2 4 9 6.2"/>',
+ into:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 7.5v6M9.5 11l2.5 2.5 2.5-2.5M9 20.5h6"/>',less:'<path d="M6 12h12"/>',more:'<path d="M6 12h12M12 6v12"/>',fresh:'<path d="M12 4v10M8 10.5l4 4 4-4M5 19.5h14"/>',
+ one:'<path transform="translate(-1.5 2.6) scale(.9)" d="M7.2 13V7a1.4 1.4 0 0 1 2.8 0v4M10 11V5a1.4 1.4 0 0 1 2.8 0v6M12.8 11V5.8a1.4 1.4 0 0 1 2.8 0V12M15.6 12V8.6a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8c-2.6 0-4.2-1-5.4-2.9l-3-4.6a1.4 1.4 0 0 1 2.3-1.6l1.5 1.9"/><text x="20.3" y="9.2" text-anchor="middle" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">1</text>',two:'<path transform="translate(-1.5 2.6) scale(.9)" d="M7.2 13V7a1.4 1.4 0 0 1 2.8 0v4M10 11V5a1.4 1.4 0 0 1 2.8 0v6M12.8 11V5.8a1.4 1.4 0 0 1 2.8 0V12M15.6 12V8.6a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8c-2.6 0-4.2-1-5.4-2.9l-3-4.6a1.4 1.4 0 0 1 2.3-1.6l1.5 1.9"/><text x="20.3" y="9.2" text-anchor="middle" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">2</text>',
+ all:'<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+ linux:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'}
+const svg=(n,z=18)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`
+function face(b,icon,name){if(b.dataset.icon===icon)return;b.dataset.icon=icon;b.innerHTML=svg(icon);if(name){b.setAttribute('aria-label',name);b.title=name}}
+for(const[i,n,name]of[['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
+for(const b of document.querySelectorAll('.device'))b.firstElementChild.innerHTML=svg(b.dataset.slot==='3'?'linux':b.dataset.slot==='4'?'phone':'pc',17)
 const S=[
  {n:'PC 1',c:'#66e3cb',y:-27,p:9.7},{n:'PC 2',c:'#92acff',y:6.5,p:9.7},{n:'PC 3',c:'#ffbb77',y:-27,p:-9.7},
  {n:'Linux',c:'#d3a1ff',y:6.5,p:-9.7},{n:'iPhone',c:'#ff93ac',y:30,p:0,tall:1}]
@@ -611,8 +627,7 @@ function browseApps(){
   cards.replaceChildren()
   cards.classList.toggle('list',more)
   for(const b of tree.querySelectorAll('.device')){const s=S[b.dataset.slot];b.hidden=more||b.dataset.slot<3&&!s.paused;b.classList.toggle('shut',!!s.paused)}
-  $('moreApps').textContent=more?'Back':'All'
-  $('moreApps').setAttribute('aria-label',more?'Back to shortcuts':'All windows')
+  face($('moreApps'),more?'back':'all',more?'Back to shortcuts':'All windows')
   const used=new Set()
   if(!more)for(const [key,label,icon,color] of defaults){
    const matches=items.filter(w=>w.group===key||(key==='browser'&&w.browser))
@@ -659,8 +674,8 @@ function layout(){
  // full screen fills the page itself, so it also works where the browser has no full-screen mode
  stage.classList.toggle('full',full);stage.classList.toggle('turn',full&&!!turn);stage.classList.toggle('ccw',full&&turn<0)
  document.documentElement.style.overflow=full?'hidden':''
- $('solo').hidden=!solo;$('open').textContent=solo?'Back':'Open';$('popin').hidden=!(solo&&S[cur].pop);$('open').setAttribute('aria-pressed',solo)
- $('full').textContent=full?'Exit':'Full screen';$('turn').setAttribute('aria-pressed',full&&!!turn)
+ $('solo').hidden=!solo;face($('open'),solo?'back':'open',solo?'Back to all screens':'Open');$('popin').hidden=!(solo&&S[cur].pop);$('open').setAttribute('aria-pressed',solo)
+ face($('full'),full?'exit':'full',full?'Exit full screen':'Full screen');$('turn').setAttribute('aria-pressed',full&&!!turn)
  stage.classList.toggle('col',columnOn());size();stage.classList.toggle('wide',(full||lying.matches)&&room.clientWidth>room.clientHeight*1.5)
  if(fit)seeAll(true);else if(stacked!==columnOn())seeAll(true);view();paint()
 }
@@ -1299,7 +1314,7 @@ async function mirror(){
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
    const a=r.ok?await r.json():{};wait=a.watching?60:2000
    if(a.build&&window.spliceBuild&&a.build!==window.spliceBuild&&$('fresh').hidden){
-    if(stream||moving||document.activeElement===$('text'))$('fresh').hidden=false // a reload makes Safari ask for the camera again, so wait for a tap
+    if(stream||moving||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
     else location.reload()}}catch{wait=3000}}}
 async function watchPhone(){
  const root=document.documentElement;root.classList.add('watch');byLook=false;fit=false

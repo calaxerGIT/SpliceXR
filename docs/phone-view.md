@@ -142,3 +142,7 @@ Bring a hand near the top right corner of a screen in the room, or touch there, 
 ## Vertical
 
 With the phone upright, the button above 1h stacks the screens in one column that fills the phone, and opened screens stay upright instead of turning on their side. Tap it again to go back. The page remembers the choice, and keeps separate places and sizes for each layout. Turning the phone sideways uses the usual layout. Checked in Chrome with simulated touches and hands, not on an iPhone.
+
+## Controls
+
+The controls over the room are small round icons in clear glass, 34 points across with a larger touch area. Each has a spoken name for VoiceOver. A filled white one is on. In the shortcuts row a dot under an icon means the program is open, and a short bar means it has its own screen.
