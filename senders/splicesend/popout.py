@@ -1,0 +1,153 @@
+"""Chosen program windows, each on a screen of its own in the phone's room.
+
+Only windows the app list offers can be chosen, so they must be on a shared monitor, and one that moves
+to a monitor that is not shared stops sending. Nothing about the window itself is changed.
+"""
+import ctypes
+import threading
+import time
+from ctypes import wintypes
+
+from .monitors import CaptureError
+from .stream import Stream
+from .windows import ProgramWindow
+
+SLOTS = (6, 7, 8, 9, 10)   # after the relay's five and Discord's
+LOOKING = 5         # seconds without a request before a window is no longer captured
+
+
+def short(title, known=None):
+    """'notes.txt - Notepad' becomes 'Notepad'."""
+    name = known or title.replace(" \u2014 ", " - ").replace(" \u2013 ", " - ").rsplit(" - ", 1)[-1].strip() or title.strip()
+    return name if len(name) <= 20 else name[:19].rstrip() + "\u2026"
+
+
+class Feed:
+    """The newest picture of one window, and when somebody last asked for it."""
+
+    def __init__(self):
+        self._lock, self._now, self._count = threading.Lock(), None, 0
+        self.asked = time.monotonic()
+
+    def publish(self, slot, jpeg):
+        with self._lock:
+            self._count += 1
+            self._now = time.monotonic() + 1.5, self._count, jpeg
+
+    def latest(self):
+        with self._lock:
+            self.asked = time.monotonic()
+            return self._now[1:] if self._now and self._now[0] > self.asked else None
+
+    def watched(self):
+        return time.monotonic() - self.asked < LOOKING
+
+
+class OneWindow(ProgramWindow):
+    """One particular window, never another one of the same program."""
+
+    def __init__(self, key, label, slot, welcome):
+        super().__init__("", label)
+        self.key, self.id, self._welcome = key, f"window-{slot}", welcome
+        self.program, self._ok = self._program(key[0]), (-1e9, False)
+
+    def gone(self):
+        pid = wintypes.DWORD()
+        return not self._u.GetWindowThreadProcessId(self.key[0], ctypes.byref(pid)) or pid.value != self.key[1]
+
+    def find(self):
+        if self.gone():
+            return None
+        if time.monotonic() - self._ok[0] > 1:   # still a normal window on a shared monitor?
+            self._ok = time.monotonic(), self._welcome(self.key)
+        seen = self._usable(self.key[0]) if self._ok[1] else None
+        return seen and (self.key[0], seen[0], seen[1])
+
+
+class Backend:
+    """The same interface as ScreenBackend, for one chosen window."""
+
+    def __init__(self, window, feed):
+        self._window, self._feed = window, feed
+
+    def monitors(self):
+        if not self._feed.watched():
+            raise CaptureError("nobody is looking")
+        at = self._window.monitor()
+        if at is None:
+            raise CaptureError("the window is minimized or not on a shared screen")
+        return [at]
+
+    def grab(self, monitor):
+        return self._window.grab()
+
+    def close(self):
+        pass
+
+
+class Popouts:
+    def __init__(self, apps, mouse, priority=None, window=OneWindow, fps=30):
+        self._apps, self._mouse, self._priority, self._window, self._fps = apps, mouse, priority, window, fps
+        self._lock, self._out = threading.RLock(), {}
+
+    def _welcome(self, key):
+        try:
+            item = self._apps.desktop.describe(key[0], self._apps.screens())
+        except CaptureError:
+            return False
+        return bool(item) and item[0] == key
+
+    def open(self, token):
+        """Give the window a screen. Returns its slot and short name."""
+        hwnd, card = self._apps.resolve(token)
+        key = self._apps.key(token)
+        with self._lock:
+            self._sweep()
+            for slot, out in self._out.items():
+                if out["key"] == key:
+                    return dict(slot=slot, label=out["label"], near=out["near"])
+            slot = next((s for s in SLOTS if s not in self._out), None)
+            if slot is None:
+                raise CaptureError("full")
+            label = short(card["title"], {"youtube": "YouTube", "discord": "Discord", "ableton": "Ableton"}.get(card.get("group")))
+            if card["minimized"]:
+                self._apps.desktop.activate(hwnd, self._apps.nudge)
+            feed, window = Feed(), self._window(key, label, slot, self._welcome)
+            stream = Stream(slot, window.id, lambda: Backend(window, feed), feed, fps=self._fps, priority=self._priority)
+            self._out[slot] = dict(key=key, label=label, near=card["slot"], feed=feed, window=window, stream=stream)
+            self._mouse.attach(slot, window)
+            stream.start()
+            return dict(slot=slot, label=label, near=card["slot"])   # near: the monitor it came from
+
+    def close(self, slot):
+        with self._lock:
+            out = self._out.pop(slot, None)
+        if out:
+            self._mouse.detach(slot)
+            out["stream"].stop(0)
+        return bool(out)
+
+    def stop(self):
+        for slot in list(self._out):
+            self.close(slot)
+
+    def _sweep(self):
+        for slot in [s for s, out in self._out.items() if out["window"].gone()]:
+            self.close(slot)
+
+    def feed(self, slot):
+        """The feed, or None once the window has been closed or sent back."""
+        with self._lock:
+            self._sweep()
+            return self._out[slot]["feed"] if slot in self._out else None
+
+    def listing(self):
+        with self._lock:
+            self._sweep()
+            return [dict(slot=s, label=out["label"], near=out["near"]) for s, out in sorted(self._out.items())]
+
+    def mark(self, cards):
+        """Note on each card which screen it is on, if any."""
+        with self._lock:
+            at = {out["key"]: s for s, out in self._out.items()}
+        return [dict(c, out=at.get(self._apps.key(c["id"]))) for c in cards]

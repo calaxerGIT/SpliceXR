@@ -113,3 +113,32 @@ Each hand has its own time-based 1€ filter. In an open PC screen a pinch takes
 **Simulation.** Run `node tools/check_pointer.cjs` from senders. With alternating 46/54 ms frames and 3 px sinusoidal noise, mean absolute still error fell from 0.79 to 0.42 px. At 500 px/s the moving error fell from 20.47 to 6.61 px, roughly 41 to 13 ms of equivalent lag. This measures filter response only. The test also checks the three gestures in each mode.
 
 **Physical checks remaining.** On iPhone, verify hand identity after occlusion, fingertip alignment, drag thresholds, small targets and actual end-to-end latency. Try two-hand zoom, Alt+Tab, a disconnect mid-drag, the lock and the app grid.
+
+## App windows
+
+Tap a shortcut, or any window under **All**, to give that program a screen of its own next to the PC monitor it is on: to the right if there is room, then left, above or below. A closed preset is started first. Up to five can be out at once, as well as Discord. Tap the shortcut again to open that screen. You can also drag a shortcut out of the row, by finger or with a held pinch, and let go where the screen should be. To put a window back, tap the ✕ next to it under **All**, use **Send back** on the opened window, or carry it by hand onto a PC monitor. The window itself is not moved or resized on the PC, and clicking it brings it to the front there. Monitors the PC does not have are left out of the room.
+
+- `popout.py` captures only the chosen window (`POST /popout`, `/popin`, `/popouts`, pictures on `/frame/6` to `/frame/10`). The routes have the same checks as `/mouse`, and exist only when control was chosen on the PC. Friends watching the live view see these windows too.
+- The shortcuts use the programs' own icons, read from the PC by `icons.py` (`POST /icon`). The phone gets a short code for each program, never its path. YouTube is a web page, so it keeps a drawn icon.
+- A window is captured only while it is on a shared monitor and a page has asked for it in the last 5 seconds. A minimized window keeps its place without a picture.
+- The page remembers where each window was last put, by its short name, on that phone only.
+
+The shortcuts are one row that slides sideways. With hand control on, pinch a shortcut to use it, hold a pinch and move to slide the row, and pinch outside to close it. The typing bar appears only after tapping **Type**, on the simulated screens.
+
+**Checked:** unit tests, a simulated run in Chrome with simulated hands, and choosing and clicking a covered window under Wine. **Not checked:** window pictures from real programs, and any of this on an iPhone.
+
+## Screen sizes
+
+Drag any corner of a screen in the room to make it bigger or smaller, from 0.4 to 3 times its usual size. It works with a finger or a pinch, and the opposite corner stays where it is. The corner a pinch would take lights up. Places and sizes are remembered on that phone, and **Put screens back** resets them. This changes only the view in the room, never the window or the resolution on the PC. Checked in Chrome with simulated touches and hands, not on an iPhone.
+
+## Hidden thumb
+
+When the hand turns so that the index finger hides the thumb, the tracker tends to put the two fingertips together, which used to click. A pinch is now ignored if the hand turned a lot in the last 0.45 s, or turned a little in the last 1.5 s while the index finger stayed straight, until the fingers open again. With a simple simulated hand whose hidden thumb snaps to the finger, false clicks fell from 100% of twists to 10% or less, and all simulated real pinches still clicked. It has not been measured with a real hand.
+
+## Closing screens
+
+Bring a hand near the top right corner of a screen in the room, or touch there, and a small ✕ appears. Hold a finger or a pinch on it for one second to close the screen. A shorter press does nothing, and moving off it cancels. An app window goes back to the PC's desktop, and any other screen is switched off on that phone. A closed monitor, Linux or iPhone screen waits, dimmed, in the shortcuts row. Tap it there to bring it back. The coloured outline shows briefly when a screen is chosen and while it is being resized.
+
+## Vertical
+
+With the phone upright, the button above 1h stacks the screens in one column that fills the phone, and opened screens stay upright instead of turning on their side. Tap it again to go back. The page remembers the choice, and keeps separate places and sizes for each layout. Turning the phone sideways uses the usual layout. Checked in Chrome with simulated touches and hands, not on an iPhone.

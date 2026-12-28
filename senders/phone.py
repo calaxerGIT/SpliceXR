@@ -10,6 +10,7 @@ The phone link uses Tailscale Serve: HTTPS, reachable only by devices signed in 
 Tailscale account. Nothing listens on the local network or the public internet.
 """
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -40,6 +41,7 @@ WATCH_PORT = 8768      # a window on this PC that mirrors the phone, for showing
 FRAMES = [f"/frame/{i}" for i in range(5)]
 ROOM = HERE / "room"
 SIDE = 5                                  # the slot after the relay's own five
+POPS = {f"/frame/{i}": i for i in range(6, 11)}   # windows pulled out of the desktop
 PROGRAM = ("Discord.exe", "Discord")      # gets a tall screen of its own while its window is open
 TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
          "vision_wasm_internal.wasm": "application/wasm", "hand_landmarker.bin": "application/octet-stream",
@@ -211,6 +213,8 @@ class Phone(Handler):
             return self.reply(b"{}")
         if self.path == f"/frame/{SIDE}" and self.server.side:
             return self.side_frame()
+        if self.path in POPS and self.server.popouts:
+            return self.pop_frame()
         if self.path in FRAMES:
             slot = int(self.path[-1])
             if self.server.apps and slot < 3 and self.headers.get("X-Splice-Pin") == "1":
@@ -218,13 +222,17 @@ class Phone(Handler):
             return self.frame(slot)
         self.reply(status=404)
 
-    def side_frame(self):
-        now, mode = self.server.side.latest(), self.headers.get("X-Five-Quality")
+    def pop_frame(self):
+        feed = self.server.popouts.feed(POPS[self.path])
+        return self.side_frame(feed, POPS[self.path]) if feed else self.reply(status=404)
+
+    def side_frame(self, feed=None, slot=SIDE):
+        now, mode = (feed or self.server.side).latest(), self.headers.get("X-Five-Quality")
         if now is None:
             return self.reply(status=503)
         if mode == "full":
             with self.server.desk.lock:
-                self.server.desk.priority = (SIDE, time.monotonic() + 5)
+                self.server.desk.priority = (slot, time.monotonic() + 5)
         tag = f'"{now[0]}-{mode if mode == "preview" else "full"}"'
         if self.headers.get("If-None-Match") == tag:
             return self.reply(status=304, ETag=tag, Mode="VIEW")
@@ -251,7 +259,8 @@ class Phone(Handler):
         if not self.allowed():
             why = "not your Tailscale account"
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
-                (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch"))):
+                (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
+                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts"))):
             why = "mouse control was not chosen on this PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -278,7 +287,33 @@ class Phone(Handler):
                     return self.reply(b'{"why":"Could not open this app. Check its installation on the PC."}', 409)
                 return self.reply(b"{}", 202)
             if self.path == "/apps":
-                return self.reply(json.dumps(self.server.apps.listing()).encode())
+                cards = self.server.apps.listing()
+                return self.reply(json.dumps(self.server.popouts.mark(cards) if self.server.popouts else cards).encode())
+            if self.path == "/icon":
+                if not isinstance(e["id"], str):
+                    raise ValueError
+                png = self.server.icons.get(e["id"])
+                return self.reply(json.dumps({"png": png and base64.b64encode(png).decode()}).encode())
+            if self.path == "/popouts":
+                return self.reply(json.dumps(self.server.popouts.listing()).encode())
+            if self.path == "/popin":
+                if type(e["id"]) is not int:
+                    raise ValueError
+                done = self.server.popouts.close(e["id"])
+                log and log.note("send back", "done" if done else "it was already back")
+                return self.reply(b"{}")
+            if self.path == "/popout":
+                if not isinstance(e["id"], str):
+                    raise ValueError
+                try:
+                    out = self.server.popouts.open(e["id"])
+                except CaptureError as x:
+                    log and log.note("pull out", f"NOT done: {x}")
+                    if str(x) == "full":
+                        return self.reply(b'{"why":"Five windows are already out. Send one back first."}', 409)
+                    raise
+                log and log.note("pull out", f"done, screen {out['slot']}")
+                return self.reply(json.dumps(out).encode())
             if self.path in ("/preview", "/focus"):
                 token = e["id"]
                 if not isinstance(token, str):
@@ -344,6 +379,8 @@ class Watch(Phone):
             return self.reply(state) if state else self.reply(status=503)
         if self.path == f"/frame/{SIDE}" and self.server.side:
             return self.side_frame()
+        if self.path in POPS and self.server.popouts:
+            return self.pop_frame()
         if self.path in FRAMES:
             return self.frame(int(self.path[-1]))
         self.reply(status=404)
@@ -352,16 +389,16 @@ class Watch(Phone):
         self.reply(status=403)
 
 
-def watch_server(desk, side, mirror, port=WATCH_PORT):
+def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Watch)
-    srv.desk, srv.side, srv.mirror, srv.share = desk, side, mirror, False
+    srv.desk, srv.side, srv.mirror, srv.share, srv.popouts = desk, side, mirror, False, popouts
     return srv
 
 
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.apps = None
+    srv.apps = srv.popouts = srv.icons = None
     srv.desk, srv.login, srv.share = desk, login, False
     srv.side, srv.mirror = side, mirror
     kept = os.environ.get("SPLICE_TOKENS", "").split()   # the same after an update, so open pages keep working
@@ -386,7 +423,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None, apps=None):
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -400,7 +437,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None):
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
-    srv.apps = apps
+    srv.apps, srv.popouts, srv.icons = apps, popouts, apps and apps.icons
     if mouse:
         try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
@@ -438,7 +475,7 @@ def share(argv=None):
         print(f"  pc{i}  {m.label}, {m.width} x {m.height}")
     windows = sys.platform.startswith("win") and not args.local
     if windows:
-        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps and launch the five preset shortcuts.")
+        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps,\n  give up to five of them a screen of their own, and launch the five preset shortcuts.")
     if windows and not args.no_discord:
         print(f"  {PROGRAM[1]}, on a screen of its own, whenever its window is open. It is made tall and narrow once.")
     if not args.run:
@@ -468,9 +505,11 @@ def share(argv=None):
         window, side = ProgramWindow(*PROGRAM), SideFeed()
         feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=30,
                       priority=Priority(8765).start())
-    apps = None
+    apps = popouts = None
     if answer == "control":
         from splicesend.apps import Apps
+        from splicesend.icons import Icons
+        from splicesend.popout import Popouts
 
         def now_connected():
             with_backend = ScreenBackend()
@@ -480,8 +519,10 @@ def share(argv=None):
                 with_backend.close()
         apps = Apps(found_ids, now_connected)
         apps.boost = {}
+        apps.icons = Icons(apps.desktop.paths)
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
         apps.nudge = mouse.nudge
+        popouts = Popouts(apps, mouse, Priority(8765).start())
     try:
         srv = server(share=True)
     except OSError as e:
@@ -489,10 +530,10 @@ def share(argv=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror = Mirror()
-    link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps)
+    link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts)
     if link:
         try:
-            threading.Thread(target=watch_server(srv.desk, side, mirror).serve_forever, daemon=True).start()
+            threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
             print(f"To show friends what your phone shows, open http://127.0.0.1:{WATCH_PORT}/ here and share that window.")
         except OSError:
             print("The live view window is unavailable, because its port is busy.")
@@ -533,6 +574,8 @@ def share(argv=None):
         stop.set()
         if feed:
             feed.stop()
+        if popouts:
+            popouts.stop()
         if mouse:
             mouse.release()
         if link:
