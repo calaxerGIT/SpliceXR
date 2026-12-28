@@ -99,6 +99,24 @@ class PhoneLink(unittest.TestCase):
             self.assertNotIn(self.srv.token, path.read_text())
             self.srv.log._file.close()
 
+    def test_side_screen_and_live_view(self):
+        me = {"Tailscale_User_Login": "me@example.com"}
+        self.assertEqual(self.ask("/frame/5", **me)[0], 404)
+        side, mirror = phone.SideFeed(), phone.Mirror()
+        self.srv.side, self.srv.mirror, self.srv.origin = side, mirror, "https://pc.tail1.ts.net"
+        self.assertEqual(self.ask("/frame/5", **me)[0], 503)
+        side.publish(5, b"jpeg")
+        self.assertEqual(self.ask("/frame/5", **me), (200, b"jpeg"))
+        self.assertEqual(self.ask("/frame/5")[0], 403)
+        good = {**me, "Origin": self.srv.origin, "X_Splice_Mirror": self.srv.mirror_token}
+        for bad in ({"X_Splice_Mirror": "x"}, {"Origin": "https://x"}, {"Tailscale_User_Login": "other@example.com"}):
+            self.assertEqual(self.ask("/mirror", "POST", b"{}", **{**good, **bad})[0], 403)
+        self.assertEqual(self.ask("/mirror", "POST", b"[]", **good)[0], 400)
+        self.assertEqual(self.ask("/mirror", "POST", b'{"yaw":1}', **good), (200, b'{"watching": false}'))
+        self.assertEqual(mirror.get(), b'{"yaw":1}')
+        self.assertEqual(self.ask("/mirror", "POST", b"{}", **good)[1], b'{"watching": true}')
+        self.assertEqual(self.ask("/mirror", **me)[0], 404)   # only the PC's own window reads it
+
     def test_account(self):
         s = {"BackendState": "Running", "Self": {"UserID": 7, "DNSName": "pc.tail1.ts.net."},
              "User": {"7": {"LoginName": "me@example.com"}}}

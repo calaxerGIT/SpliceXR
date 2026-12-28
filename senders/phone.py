@@ -29,13 +29,51 @@ from server import Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
 from splicesend.mouse import Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
+from splicesend.priority import Priority  # noqa: E402
+from splicesend.stream import Stream  # noqa: E402
 
 PHONE_PORT = 8767
+WATCH_PORT = 8768      # a window on this PC that mirrors the phone, for showing friends
 FRAMES = [f"/frame/{i}" for i in range(5)]
 ROOM = HERE / "room"
+SIDE = 5                                  # the slot after the relay's own five
+PROGRAM = ("Discord.exe", "Discord")      # gets a tall screen of its own while its window is open
 TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
          "vision_wasm_internal.wasm": "application/wasm", "hand_landmarker.bin": "application/octet-stream",
          "LICENSE.txt": "text/plain; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8"}
+
+
+class SideFeed:
+    """Keeps the newest picture of the side screen. The relay has no slot for it."""
+
+    def __init__(self):
+        self._lock, self._now, self._count = threading.Lock(), None, 0
+
+    def publish(self, slot, jpeg):
+        with self._lock:
+            self._count += 1
+            self._now = time.monotonic() + 1.5, self._count, jpeg
+
+    def latest(self):
+        with self._lock:
+            return self._now[1:] if self._now and self._now[0] > time.monotonic() else None
+
+
+class Mirror:
+    """The phone's latest view: where it looks, what is open, and the drawn hands. No camera picture."""
+
+    def __init__(self):
+        self._lock, self._now, self._asked = threading.Lock(), None, -1e9
+
+    def put(self, state):
+        with self._lock:
+            self._now = time.monotonic(), state
+            return time.monotonic() - self._asked < 3
+
+    def get(self):
+        with self._lock:
+            self._asked = time.monotonic()
+            return self._now[1] if self._now and time.monotonic() - self._now[0] < 4 else None
 
 
 class ClickLog:
@@ -76,7 +114,10 @@ class Phone(Handler):
         if self.path == "/":  # the five screens in space, with this PC's real pictures
             page = (ROOM / "index.html").read_text(encoding="utf-8")
             token = json.dumps(self.server.token) if self.server.mouse else "null"
-            page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token}</script><style>", 1)
+            side = json.dumps(PROGRAM[1] if self.server.side else None)
+            page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
+                                f"window.spliceSide={side};window.spliceMirror="
+                                f"{json.dumps(self.server.mirror_token if self.server.mirror else None)}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
         if self.path.startswith("/hands/") and self.path[7:] in TYPES:
             file = ROOM / "hands" / self.path[7:]
@@ -90,11 +131,38 @@ class Phone(Handler):
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
         if self.path == "/check":
             return self.reply(b"{}")
+        if self.path == f"/frame/{SIDE}" and self.server.side:
+            return self.side_frame()
         if self.path in FRAMES:
             return self.frame(int(self.path[-1]))
         self.reply(status=404)
 
+    def side_frame(self):
+        now, mode = self.server.side.latest(), self.headers.get("X-Five-Quality")
+        if now is None:
+            return self.reply(status=503)
+        if mode == "full":
+            with self.server.desk.lock:
+                self.server.desk.priority = (SIDE, time.monotonic() + 5)
+        tag = f'"{now[0]}-{mode if mode == "preview" else "full"}"'
+        if self.headers.get("If-None-Match") == tag:
+            return self.reply(status=304, ETag=tag, Mode="VIEW")
+        return self.reply(now[1], 200, "image/jpeg", Mode="VIEW", ETag=tag)
+
     def do_POST(self):
+        if self.path == "/mirror" and self.allowed() and self.server.mirror and \
+                (self.headers.get("Origin") or "").lower() == self.server.origin.lower() and secrets.compare_digest(
+                    self.headers.get("X-Splice-Mirror", "").encode(), self.server.mirror_token.encode()):
+            try:
+                size = int(self.headers["Content-Length"])
+                if not 0 < size <= 16384:
+                    raise ValueError
+                body = self.rfile.read(size)
+                if type(json.loads(body)) is not dict:
+                    raise ValueError
+            except (ValueError, TypeError):
+                return self.reply(status=400)
+            return self.reply(json.dumps({"watching": self.server.mirror.put(body)}).encode())
         """Mouse only, and only after 'control' was typed on this PC. The token comes from our own
         page and the origin must be ours, so another site open on the phone cannot send clicks."""
         log = self.server.log
@@ -138,9 +206,45 @@ class Phone(Handler):
         self.reply(b"{}", 200 if done else 409)
 
 
-def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin=""):
+class Watch(Phone):
+    """The mirror window. Only this PC can open it, and it can only look."""
+
+    def allowed(self):
+        return self.local_host()
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.reply(status=403)
+        if self.path == "/":
+            page = (ROOM / "index.html").read_text(encoding="utf-8")
+            side = json.dumps(PROGRAM[1] if self.server.side else None)
+            page = page.replace("<style>", "<script>window.spliceLive=true;window.spliceWatch=true;window.spliceControl="
+                                f"null;window.spliceSide={side}</script><style>", 1)
+            page = page.replace("<title>Splice XR phone demo</title>", "<title>Splice XR live view</title>")
+            return self.reply(page.encode(), 200, "text/html; charset=utf-8")
+        if self.path == "/mirror":
+            state = self.server.mirror.get()
+            return self.reply(state) if state else self.reply(status=503)
+        if self.path == f"/frame/{SIDE}" and self.server.side:
+            return self.side_frame()
+        if self.path in FRAMES:
+            return self.frame(int(self.path[-1]))
+        self.reply(status=404)
+
+    def do_POST(self):
+        self.reply(status=403)
+
+
+def watch_server(desk, side, mirror, port=WATCH_PORT):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Watch)
+    srv.desk, srv.side, srv.mirror, srv.share = desk, side, mirror, False
+    return srv
+
+
+def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.desk, srv.login, srv.share = desk, login, False
+    srv.side, srv.mirror, srv.mirror_token = side, mirror, secrets.token_urlsafe(24)
     srv.mouse, srv.origin, srv.token, srv.log = mouse, origin, secrets.token_urlsafe(24), None
     return srv
 
@@ -160,7 +264,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None):
+def phone_link(desk, mouse=None, side=None, mirror=None):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -173,7 +277,7 @@ def phone_link(desk, mouse=None):
     except (OSError, ValueError, subprocess.SubprocessError):
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
-    srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}")
+    srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
     if mouse:
         try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
@@ -190,6 +294,7 @@ def phone_link(desk, mouse=None):
 def main():
     p = argparse.ArgumentParser(description="Share this PC's monitors with your own phone.")
     p.add_argument("--local", action="store_true", help="no phone link")
+    p.add_argument("--no-discord", action="store_true", help="do not give Discord a screen")
     args = p.parse_args()
     reason = unsupported_reason()
     if reason:
@@ -207,13 +312,20 @@ def main():
     for i, m in enumerate(found, 1):
         print(f"  pc{i}  {m.label}, {m.width} x {m.height}")
     windows = sys.platform.startswith("win") and not args.local
+    if windows and not args.no_discord:
+        print(f"  {PROGRAM[1]}, on a screen of its own, whenever its window is open. It is made tall and narrow once.")
     print("\n  share    view only" + ("\n  control  view, and let your phone use this PC's mouse" if windows else ""))
     if not sys.stdin.isatty():
         raise SystemExit("Nothing was shared: nobody is here to confirm.")
     answer = input("Type one of these to start: ").strip().lower()
     if answer != "share" and not (windows and answer == "control"):
         raise SystemExit("Nothing was shared.")
-    mouse = None
+    mouse, side, feed, window = None, None, None, None
+    if windows and not args.no_discord:
+        from splicesend.windows import ProgramWindow, WindowBackend
+        window, side = ProgramWindow(*PROGRAM), SideFeed()
+        feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=30,
+                      priority=Priority(8765).start())
     if answer == "control":
         def now_connected():
             with_backend = ScreenBackend()
@@ -221,18 +333,36 @@ def main():
                 return with_backend.monitors()
             finally:
                 with_backend.close()
-        mouse = Mouse(found_ids, now_connected)
+        mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
     try:
         srv = server(share=True)
     except OSError as e:
         raise SystemExit("Port 8765 is busy. Close the other Splice XR window first.") from e
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
-    link = None if args.local else phone_link(srv.desk, mouse)
+    mirror = Mirror()
+    link = None if args.local else phone_link(srv.desk, mouse, side, mirror)
+    if link:
+        try:
+            threading.Thread(target=watch_server(srv.desk, side, mirror).serve_forever, daemon=True).start()
+            print(f"To show friends what your phone shows, open http://127.0.0.1:{WATCH_PORT}/ here and share that window.")
+        except OSError:
+            print("The live view window is unavailable, because its port is busy.")
     if mouse and mouse.admin:
         print("Running as administrator, so your phone can also use administrator windows.")
     else:   # never start a browser with administrator rights
         webbrowser.open("http://127.0.0.1:8765/")
+    if feed:
+        feed.start()
+
+        def tell():
+            said = None
+            while True:
+                if feed.stats.state not in (said, "starting"):
+                    said = feed.stats.state
+                    print(f"{PROGRAM[1]}: {said}", flush=True)
+                time.sleep(1)
+        threading.Thread(target=tell, daemon=True).start()
     try:
         return cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", *maps]),
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
@@ -240,6 +370,8 @@ def main():
     except (cli.UsageError, CaptureError) as e:
         raise SystemExit(f"Error: {e}") from e
     finally:
+        if feed:
+            feed.stop()
         if mouse:
             mouse.release()
         if link:

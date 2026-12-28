@@ -104,20 +104,24 @@ class WindowsPointer:
 class Mouse:
     """Points are fractions of one shared monitor, so nothing outside it can be reached."""
 
-    def __init__(self, screens, monitors, pointer=None):
-        """screens: {slot: monitor id}. monitors: function returning the current Monitors."""
+    def __init__(self, screens, monitors, pointer=None, windows=None):
+        """screens: {slot: monitor id}. monitors: function returning the current Monitors.
+        windows: {slot: ProgramWindow}."""
         if pointer is None:
             if not sys.platform.startswith("win"):
                 raise OSError("Mouse control works on Windows only.")
             pointer = WindowsPointer()
         self._screens, self._monitors, self._pointer = dict(screens), monitors, pointer
-        self._lock = threading.Lock()
+        self._lock, self._windows = threading.Lock(), dict(windows or {})
         self.admin = getattr(pointer, "admin", False)
         self._sent = None
         self._held, self._news, self._found, self._at = False, 0, {}, -1e9
         threading.Thread(target=self._watch, daemon=True).start()
 
     def _place(self, slot, x, y):
+        if slot in self._windows:
+            m = self._windows[slot].monitor()
+            return m and (m.left + min(m.width - 1, int(x * m.width)), m.top + min(m.height - 1, int(y * m.height)))
         now = time.monotonic()
         if now - self._at > 1:   # monitors can move or be unplugged
             self._found, self._at = {m.id: m for m in self._monitors()}, now
@@ -138,6 +142,8 @@ class Mouse:
                 self._let_go()
                 return False
             self._news, self._sent = time.monotonic(), spot
+            if slot in self._windows and not self._held and not self._windows[slot].reach(*spot, kind != "move"):
+                return kind == "move"   # never point at or click something else that covers the window
             if not self._held and self._pointer.refused(*spot):
                 return "admin"
             ok = self._pointer.move(*spot)

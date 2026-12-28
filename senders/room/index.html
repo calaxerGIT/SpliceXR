@@ -59,6 +59,8 @@ header p{margin:0;color:var(--soft);font-size:15px}
 .panel.on canvas{box-shadow:0 0 0 7px var(--on)}
 #lock{display:none;position:absolute;left:4px;top:4px;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#263a5acc;z-index:3}#lock svg{display:block;margin:auto}#stage.bare.real #lock{display:block}#lock::after{content:'';position:absolute;inset:-4px}#stage.real:not(.bare) #lock{display:none}#lock[aria-pressed=true]{background:var(--on);color:#0c1420}
 #spot{position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px;border:2px solid #fff;outline:2px solid #0c1420;border-radius:50%;pointer-events:none;z-index:2}#spot.down{background:#66e3cb99}#spot[hidden]{display:none}
+.watch,.watch body{height:100%;overflow:hidden}.watch header,.watch main,.watch #type,.watch #nocam,.watch #stage button,.watch #now,.watch #dot,.watch #tip,.watch #tools,.watch #zoom,.watch #modes{display:none!important}
+.watch #stage{position:fixed;left:50%;top:50%;margin:0;pointer-events:none}.watch.lost #stage{visibility:hidden}.watch.lost body::before{content:'Waiting for your phone. Open Splice XR on it.';position:fixed;inset:0;display:grid;place-items:center;font-size:24px;color:var(--soft)}
 #modes{position:absolute;right:8px;top:104px;display:flex;gap:6px;z-index:1}#stage.wide:not(.bare) #modes{right:122px;top:54px}#stage.bare #modes{right:6px;top:56px;flex-direction:column;gap:10px;z-index:3}#modes button{position:relative;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:#263a5a;font-size:14px;font-weight:600}#modes button::after{content:'';position:absolute;inset:-5px -3px}#modes button[aria-pressed=true]{background:var(--on);color:#0c1420}
 #zfit{position:absolute;left:8px;top:6px;width:84px;height:64px;border:0;border-radius:12px;background:#263a5a;font-size:19px;font-weight:600}#stage.bare #zfit{display:none}
 #dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference}
@@ -67,7 +69,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
-<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Five simulated screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit">Fit</button><div id="now" aria-live="polite">PC 2</div>
+<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit">Fit</button><div id="now" aria-live="polite">PC 2</div>
 <canvas id="hands"></canvas><div id="zoom"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><button id="live" hidden aria-label="Stop camera">Stop</button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
 <div id="modes" role="group" aria-label="Hand mode"><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false">1h</button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false">2h</button></div>
 <div id="tools"><button id="open">Open</button><button id="typeb" hidden>Type</button><button id="turn" aria-pressed="false">Rotate</button><button id="full">Full screen</button></div></div>
@@ -109,14 +111,15 @@ const FOV=[['Close-up',38,'A comfortable size for a phone screen.'],
  ['Xreal Aura, 70°',70,'What fits across the Aura’s 70° view. On the glasses this fills your vision, so it looks far larger than it does here.'],
  ['Galaxy XR, 109°',109,'What fits across the Galaxy XR’s 109° view. Nearly every screen is visible without turning your head.']]
 let fit=true,solo=false,scale=500,lens=500,zoom=1,sz=1,sx=0,sy=0,yaw=0,pitch=9,fov=0,cur=1,byLook=true,want=1,since=0,typing=false
-S.forEach((s,i)=>{
+function build(s){
  s.text='';s.sent=[];s.q=1
- const w=s.tall?190:560,h=s.tall?372:315,e=document.createElement('div')
+ const w=s.w||(s.tall?190:560),h=s.h||(s.tall?372:315),e=document.createElement('div')
  e.className='panel';e.style.cssText=`width:${w}px;height:${h}px;margin:${-h/2}px 0 0 ${-w/2}px`;s.home=[s.y,s.p]
  const k=document.createElement('canvas');k.width=s.tall?380:1120;k.height=s.tall?744:630
  e.append(k);$('world').append(e);s.e=e;place(s);s.g=k.getContext('2d')
- const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(i);$('go').append(b);s.b=b
-})
+ const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(S.indexOf(s));$('go').append(b);s.b=b
+}
+S.forEach(build)
 {const b=document.createElement('button');b.textContent='See all';b.onclick=()=>{closeOne();seeAll()};b.id='all';$('go').prepend(b)}
 FOV.forEach((f,i)=>{const b=document.createElement('button');b.textContent=f[0];b.onclick=()=>{fov=i;zoom=1;fit=false;view()};$('fov').append(b)})
 
@@ -143,7 +146,7 @@ function select(i){
 function fitted(){ // the view that holds every screen, wherever they have been moved
  const wide=stage.classList.contains('wide'),w=room.clientWidth/2-(wide?$('tools').offsetWidth+14:6),h=room.clientHeight/2-(wide?8:54),P=lens/Math.max(1,zoom)
  const ys=S.map(s=>s.y),ps=S.map(s=>s.p),corners=(y,p,back)=>S.flatMap(s=>[-1,1].flatMap(a=>[-1,1].map(b=>{
-  const u=(s.y-y)*rad,v=s.p*rad,hw=(s.tall?98:284)*a,hh=(s.tall?190:162)*b // turn each corner into the view's own directions
+  const u=(s.y-y)*rad,v=s.p*rad,hw=(s.w?s.w/2+4:s.tall?98:284)*a,hh=(s.h?s.h/2+4:s.tall?190:162)*b // turn each corner into the view's own directions
   const Y=R*Math.sin(v)+hh*Math.cos(v),n=R*Math.cos(v)-hh*Math.sin(v),X=n*Math.sin(u)+hw*Math.cos(u),D=n*Math.cos(u)-hw*Math.sin(u)
   const q=p*rad,y2=Y*Math.cos(q)-D*Math.sin(q),d=D*Math.cos(q)+Y*Math.sin(q)+back
   return[P*X/d,P*y2/d,d]})))
@@ -156,21 +159,33 @@ function fitted(){ // the view that holds every screen, wherever they have been 
  return{y,p,z:Math.max(.15,R/(R+back))}}
 function seeAll(now){const f=fitted();if(now){yaw=f.y;pitch=f.p;zoom=f.z;view()}else aim(f);fit=true}
 // When your own PC serves this page, screens it shares show its real picture. Elsewhere this does nothing.
-const REAL=!!window.spliceLive
+const REAL=!!window.spliceLive,WATCH=!!window.spliceWatch
 function frame(s,pic){
  const had=s.live;s.live?.close?.();s.live=pic
+ if(s.side&&!pic!==!S.includes(s))pic?arrive(s,pic):leave(s)
+ if(s.side&&!pic)return
  if(!pic){if(had){s.q=0;sharp();draw(s);typebox()}return}
  const c=s.g.canvas;if(c.width!==pic.width||c.height!==pic.height){c.width=pic.width;c.height=pic.height}
  s.g.setTransform(1,0,0,1,0,0);s.g.drawImage(pic,0,0)
- const a=pic.width/pic.height,w=Math.round(Math.min(560,315*a)),h=Math.round(w/a)
+ const a=pic.width/pic.height,w=Math.round(Math.min(560,(s.side?372:315)*a)),h=Math.round(w/a)
+ if(s.side)s.tall=pic.height>=pic.width?1:0
  if(s.w!==w||s.h!==h){s.w=w;s.h=h;Object.assign(s.e.style,{width:w+'px',height:h+'px',margin:`${-h/2}px 0 0 ${-w/2}px`});if(fit&&!solo)seeAll(true)}
  if(!had)typebox()
  if(solo&&s===S[cur])paint()
 }
 function typebox(){const v=!!S[cur].live;$('text').disabled=v;$('text').placeholder=v?'No typing on real screens yet':'Type here'}
+// A program's window on the PC, such as Discord, is a sixth screen to the left. It is only there while it is open.
+function arrive(s,pic){
+ const w=Math.min(560,372*pic.width/pic.height)
+ Object.assign(s,{w:Math.round(w),h:Math.round(w*pic.height/pic.width),tall:pic.height>=pic.width?1:0})
+ s.p=0;s.y=Math.max(-75,Math.min(...S.map(o=>o.y))-17.5-Math.atan(w/2/R)/rad)
+ S.push(s);build(s);if(fit&&!solo)seeAll();hint(s.n+' opened')}
+function leave(s){
+ const i=S.indexOf(s);if(cur===i){if(solo)closeOne();select(0)}
+ S.splice(i,1);s.e.remove();s.b.remove();if(fit&&!solo)seeAll();hint(s.n+' closed')}
 async function follow(s,i){
  for(let tag='',mode='';;){
-  const front=i===cur,q=front?'full':'preview';let wait=front?15:solo?1000:350
+  const front=S[cur]===s,q=front?'full':'preview';let wait=front?15:solo?1000:350
   if(document.hidden){await new Promise(f=>setTimeout(f,300));continue}
   if(q!==mode){mode=q;tag=''}
   try{
@@ -187,11 +202,12 @@ if(REAL){
  document.querySelector('header p').textContent='PC screens are live from your computer. Linux and iPhone are simulated.'
  $('real').textContent='Connected to your PC. Anyone holding this phone can see the shared screens while the page is open.'
  S.slice(0,3).forEach((s,i)=>follow(s,i))
+ if(window.spliceSide)follow({n:window.spliceSide,c:'#a9b4ff',side:1},5)
 }
 function sharp(){ // draw the opened screen at double detail so it stays clear when zoomed
  S.forEach((s,i)=>{if(s.live)return;const q=solo&&i===cur?2:1;if(s.q!==q){s.q=q;s.g.canvas.width=(s.tall?380:1120)*q;s.g.canvas.height=(s.tall?744:630)*q;s.g.scale(q,q);draw(s)}})}
 function under(){ // the screen whose edges contain the centre of view, else none
- return S.findIndex(s=>Math.abs(s.y-yaw)<(s.tall?6:16)&&Math.abs(s.p-pitch)<(s.tall?11:9.2))}
+ return S.findIndex(s=>Math.abs(s.y-yaw)<(s.side?s.w/36:s.tall?6:16)&&Math.abs(s.p-pitch)<(s.tall?11:9.2))}
 let busy=false,drag=null,bare=false,full=false,turn=0,hold=0
 const room=$('room'),stage=$('stage'),big=$('solo').firstChild
 const at=e=>S.findIndex(s=>{const b=s.e.getBoundingClientRect();return e.clientX>b.left&&e.clientX<b.right&&e.clientY>b.top&&e.clientY<b.bottom})
@@ -436,7 +452,7 @@ function draw(s){
 let last=0
 function tick(t){
  if(t-last>120&&!document.hidden){last=t
-  draw(S[cur]);paint();draw(S[(t/480|0)%5]) // the selected screen refreshes faster, as in the app
+  draw(S[cur]);paint();draw(S[(t/480|0)%S.length]) // the selected screen refreshes faster, as in the app
   if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
    if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
  watch(t)
@@ -535,7 +551,7 @@ async function moveOn(turnTo){
 // Hands. The model runs in the page. Each hand becomes one pointer that is either open or pinched.
 let finder=null,wanted=false,seen=[],two=null,lastRun=0,lastFrame=-1
 const ink=$('hands').getContext('2d')
-function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width}
+function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width;drawn=[]}
 $('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
 const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. In 2h, pinching with both hands zooms in on the spot between them. Touch your thumb to your pinky, or clap in 2h, to see all the screens. In 2h, the pinky on an open screen only zooms it back out.'
 const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
@@ -696,14 +712,18 @@ function release(h,now){
  else if(h.screen>=0)openOne(h.screen)
 }
 const BONES=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]]
+let drawn=[] // the hands as last drawn, also sent to the live view window on the PC
 function show(){
- const W=room.clientWidth,H=room.clientHeight,b=room.getBoundingClientRect(),q=Math.min(2,devicePixelRatio||1)
- ink.canvas.width=W*q;ink.canvas.height=H*q;ink.scale(q,q);ink.lineCap=ink.lineJoin='round'
+ const W=room.clientWidth,H=room.clientHeight,b=room.getBoundingClientRect()
  const loc=p=>{const[x,y]=local(p.x-b.left-b.width/2,p.y-b.top-b.height/2);return[x+W/2,y+H/2]}
- for(const h of seen){
-  const pt=h.m.map(p=>loc(toPage(p)))
-  for(const[c,w]of[['#0c1420aa',8],[h.pin?'#66e3cb':active?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...pt[i]):ink.moveTo(...pt[i]));ink.stroke()}}
-  const[x,y]=loc(h);ink.beginPath();ink.arc(x,y,h.pin?9:15,0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();h.pin?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
+ drawn=seen.map(h=>({pt:h.m.map(p=>loc(toPage(p))),at:loc(h),pin:h.pin,on:active}));trace()
+}
+function trace(){
+ const W=room.clientWidth,H=room.clientHeight,q=WATCH?3:Math.min(2,devicePixelRatio||1)
+ ink.canvas.width=W*q;ink.canvas.height=H*q;ink.scale(q,q);ink.lineCap=ink.lineJoin='round'
+ for(const h of drawn){
+  for(const[c,w]of[['#0c1420aa',8],[h.pin?'#66e3cb':h.on?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...h.pt[i]):ink.moveTo(...h.pt[i]));ink.stroke()}}
+  const[x,y]=h.at;ink.beginPath();ink.arc(x,y,h.pin?9:15,0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();h.pin?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
  }
 }
 function watch(now){
@@ -718,8 +738,36 @@ $('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;place(s)});closeOne();seeA
  if(a==='camera')$('ch').textContent='If you allowed the camera, tap the camera button again to start it.'
  if(a==='move')$('mh').textContent='If you allowed movement, tap Move my phone again to start it.'}
 const ro=new ResizeObserver(()=>{stage.classList.toggle('wide',(full||lying.matches)&&room.clientWidth>room.clientHeight*1.5);view();if(fit)seeAll(true);paint()});ro.observe(room)
+// The live view: the phone sends where it looks and what is open, and a window on the PC draws the same.
+const near2=n=>Math.round(n*100)/100
+async function mirror(){
+ for(let wait=0;;){
+  await new Promise(f=>setTimeout(f,wait));if(document.hidden){wait=1000;continue}
+  const v={w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
+   s:S.map(s=>[s.n,near2(s.y),near2(s.p)]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on})),
+   spot:$('spot').hidden?null:[$('spot').style.transform.match(/-?[\d.]+/g).map(n=>Math.round(n)),$('spot').className]}
+  try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
+   wait=r.ok&&(await r.json()).watching?60:2000}catch{wait=3000}}}
+async function watchPhone(){
+ const root=document.documentElement;root.classList.add('watch');byLook=false;fit=false
+ let to=null,size=''
+ const fill=()=>{if(to)stage.style.transform=`translate(-50%,-50%) scale(${Math.min(innerWidth/to.w,innerHeight/to.h)})`};addEventListener('resize',fill)
+ const ease=()=>{if(to){const k=.35;yaw+=(to.yaw-yaw)*k;pitch+=(to.pitch-pitch)*k;zoom+=(to.zoom-zoom)*k;view();if(solo){sz+=(to.sz-sz)*k;sx+=(to.sx-sx)*k;sy+=(to.sy-sy)*k;paint()}}requestAnimationFrame(ease)};ease()
+ for(;;){
+  try{
+   const r=await fetch('/mirror',{cache:'no-store',signal:AbortSignal.timeout(3000)});if(!r.ok)throw 0
+   const v=await r.json(),first=!to;to=v;root.classList.remove('lost')
+   if(size!==v.w+'x'+v.h){size=v.w+'x'+v.h;stage.style.width=v.w+'px';stage.style.height=room.style.height=v.h+'px';fill()}
+   for(const[n,y,p]of v.s){const s=S.find(s=>s.n===n);if(s&&(s.y!==y||s.p!==p)){s.y=y;s.p=p;place(s)}}
+   const c=S.findIndex(s=>s.n===v.cur);fov=v.fov;if(c>=0&&c!==cur)select(c)
+   if(solo!==v.solo&&(c>=0||!v.solo)){solo=v.solo;bare=true;layout()}
+   if(first){({yaw,pitch,zoom,sz,sx,sy}=v);view()}
+   drawn=v.hands;trace();$('spot').hidden=!v.spot;if(v.spot){$('spot').style.transform=`translate(${+v.spot[0][0]}px,${+v.spot[0][1]}px)`;$('spot').className=v.spot[1]==='down'?'down':''}
+  }catch{root.classList.add('lost')}
+  await new Promise(f=>setTimeout(f,root.classList.contains('lost')?700:50))}}
 window.claude?.hot?.snapshot(()=>({cur,yaw,pitch,fov,byLook,fit,zoom,s:S.map(s=>[s.text,s.sent,s.y,s.p])}))
 const start=d=>{if(d?.s){d.s.forEach((a,i)=>{S[i].text=a[0];S[i].sent=a[1];if(a.length>2){[,,S[i].y,S[i].p]=a;place(S[i])}});({yaw,pitch,fov}=d);zoom=d.zoom||1;mode(d.byLook)}fit=d?.fit??true;view();select(d?.cur??1);if(fit)seeAll(true);requestAnimationFrame(tick)}
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{})
+if(WATCH)watchPhone();else if(window.spliceMirror)mirror()
 }
 </script></body></html>
