@@ -32,6 +32,10 @@ phone hands or touch -> POST /mouse -> mouse.py -> Windows
 
 Restart by running it again: it replaces the running copy. While it runs, it restarts itself when its own `.py` files change and still parse. This is off when run as administrator, since anything able to write to the folder would gain those rights.
 
+## Screen streams
+
+Below the phone room, switch each monitor, Linux, iPhone or the optional Discord feed on or off. Disabled screens are hidden and this viewer stops fetching their frames. The camera, other viewers and PC capture remain independent. Linux and iPhone are simulated here. Switching off the selected panel moves selection to another enabled panel. You can disable every panel. Opening a shortcut explicitly re-enables its destination. The browser remembers these preferences on this device when local storage is available.
+
 ## Who may do what
 
 - Every server listens on 127.0.0.1. Tailscale Serve adds HTTPS and the `Tailscale-User-Login` header, which must be the PC owner's. Funnel requests are refused.
@@ -76,9 +80,19 @@ Start the Windows phone sender with **control**. This permission (including reme
 
 Tap the bottom-centre chevron in the room or on a full PC monitor. The floating shortcuts list keeps the desktop live and requests no app previews. Tap the chevron again, tap outside or press Escape to close it. Ordinary taps in an unlocked desktop still toggle controls. Mouse lock still lets taps work the PC.
 
-**YouTube**, **Discord**, **Ableton**, **Browser** and **File Explorer** are the five defaults. These shortcuts switch to existing windows on the PC, including minimized ones. They cannot launch a closed program or activate an inactive browser tab. For a dedicated YouTube shortcut, keep the video as the active tab of its own browser window. An unavailable default is dimmed. Use **All windows** for other programs or to distinguish several windows of the same app. Tap a star to pin a window to the list and prioritize its visible desktop. Stars last for this page session while the window remains available.
+Expand **Windows PC** to see the icon grid for all three monitors. The **Linux** and **iPhone** groups open those simulated screens locally. They have no remote launcher. The PC group shows the monitor number for an open window, **Restore** for a minimized one and **Open** for a closed preset. Tap an icon once. Splice checks for a matching window for up to 30 seconds and follows it to its monitor. If an app opens slowly, check All windows before retrying.
 
-The owner phone page uses POST /apps and /focus with the same origin, account and control token as /mouse. The existing preview endpoint remains compatible with older viewers. Selecting a shortcut follows the window to its monitor. Windows can refuse foreground changes or hide elevated windows. Only shared monitors are eligible.
+| Preset | When closed |
+| --- | --- |
+| YouTube | Opens youtube.com in the default browser. An inactive tab may result in a second tab. |
+| Discord | Uses the standard per-user Discord updater or installed Discord URI handler. |
+| Ableton | Starts the most recently modified Live executable in a standard Ableton installation under ProgramData or Program Files. |
+| Browser | Opens google.com with the Windows default browser. |
+| File Explorer | Opens the Windows user's home folder. |
+
+Use **All windows** for other programs or multiple windows. A star pins an existing window and prioritizes its visible desktop. Custom stars last while the window remains available in this session. Only the five named presets can start closed apps.
+
+POST /launch requires the same owner, origin and control token as /mouse, plus the PC device ID and a preset ID. No remote paths, commands, arguments or URLs are accepted. The sender suppresses duplicate starts for eight seconds. Use a non-administrator sender for launching. Elevated senders still support switching to existing windows. Windows may refuse focus or open a window on an unshared monitor.
 
 A pin follows its window in two independent views. In full desktop view the visible area is the selected monitor after zoom, pan and rotation. In the spatial phone room the window's projected area must intersect the room viewport, even when another monitor has focus. Either case requests up to 36 polls/s for the containing desktop with a 30 fps capture target, without starting another app stream. The sender temporarily lifts its background and idle capture limits for that monitor. This hint never changes input focus.
 

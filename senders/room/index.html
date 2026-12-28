@@ -11,6 +11,12 @@ html{scroll-padding-top:62svh}
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--on);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#streams{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:6px}
+#streams label{display:flex;align-items:center;justify-content:space-between;padding:9px 10px;background:#182842;border-radius:12px;min-height:46px;cursor:pointer;font-size:14px}
+#streams input{appearance:none;margin:0;width:40px;min-width:40px;height:24px;border:0;border-radius:20px;background:#53657f;padding:3px;cursor:pointer}
+#streams input:checked{background:var(--on)}
+#streams input:before{content:'';display:block;background:white;width:18px;height:18px;border-radius:50%}
+#streams input:checked:before{transform:translateX(16px);background:#102131}
 #dock{position:absolute;z-index:12;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:8px 12px max(5px,env(safe-area-inset-bottom))}
 #dock[hidden],#appTree[hidden]{display:none}
 #stage:not(.bare):not(.turn) #dock{bottom:66px}
@@ -18,7 +24,7 @@ button,input{font:inherit;color:inherit}
 #apps{pointer-events:auto;flex:none;width:58px;height:44px;display:grid;place-items:center;padding:0;border:none;background:none}
 #apps svg{padding:7px 15px;border-radius:20px;background:#16263bea;border:1px solid #ffffff45;box-shadow:0 3px 16px #0006;transition:transform .18s}
 #apps[aria-expanded=true] svg{transform:rotate(180deg);color:var(--on)}
-#appTree{pointer-events:auto;width:min(330px,100%);min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;border-radius:20px;padding:8px;background:#101d31f7;border:1px solid #ffffff29;box-shadow:0 8px 32px #0008;animation:unfold .16s ease-out}
+#appTree{pointer-events:auto;width:min(386px,100%);min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;border-radius:20px;padding:8px;background:#101d31f7;border:1px solid #ffffff29;box-shadow:0 8px 32px #0008;animation:unfold .16s ease-out}
 #appTree nav,#cards>div,#cards .pick{display:flex;align-items:center;gap:8px}
 #appTree nav{justify-content:space-between;padding-left:10px}
 #appTree button{border:0;background:transparent;padding:6px 10px;font-size:14px;min-height:44px;border-radius:11px}
@@ -31,6 +37,18 @@ button,input{font:inherit;color:inherit}
 #cards .pin{font-size:20px;min-width:44px}
 #cards .pin[aria-pressed=true],#moreApps{color:var(--on)}
 #appNote:not(:empty){padding:6px 10px}
+#cards b svg{width:22px;height:22px;vertical-align:middle}
+#appTree summary{cursor:pointer;padding:11px 10px;border-top:1px solid #ffffff1a;font-weight:600}
+#appTree summary::marker{color:var(--on)}
+#appTree summary small{float:right;color:var(--soft);font-weight:400;padding-top:3px}
+#cards:not(.list){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:4px 2px 10px}
+#cards:not(.list)>div{position:relative;border-radius:14px;background:#ffffff09}
+#cards:not(.list) .pick{flex-direction:column;gap:3px;padding:10px 1px;width:100%}
+#cards:not(.list) .pick b{width:36px;line-height:36px;font-size:18px;border-radius:12px}
+#cards:not(.list) .pick span{max-width:100%;font-size:13px}
+#cards:not(.list) .pin{position:absolute;top:-3px;right:-3px;min-width:30px;min-height:32px;padding:0;font-size:17px}
+#cards .launch small{color:var(--on)}
+#appTree .device{width:100%;color:var(--on);text-align:left}
 @keyframes unfold{from{opacity:0;transform:translateY(12px)}}
 @media(prefers-reduced-motion:reduce){#cards button{animation:none}}
 </style></head><body>
@@ -98,7 +116,11 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <div id="tools"><button id="open">Open</button><button id="typeb" hidden>Type</button><button id="turn" aria-pressed="false">Rotate</button><button id="full">Full screen</button></div></div>
 <div id="dock" hidden><section hidden id="appTree" aria-label="Windows shortcuts">
 <nav><strong id="dockTitle">Shortcuts</strong><button id="moreApps">All windows</button></nav>
-<div id="appNote" role="status"></div><div id="cards"></div></section>
+<details id="pcGroup" open><summary>Windows PC <small>Shared monitors</small></summary>
+<div id="appNote" role="status"></div><div id="cards"></div></details>
+<details><summary>Linux <small>Simulated</small></summary><button class="device" data-slot="3">▣　Linux desktop</button></details>
+<details><summary>iPhone <small>Simulated</small></summary><button class="device" data-slot="4">▯　iPhone screen</button></details>
+</section>
 <button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
 <div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
 <style>
@@ -111,6 +133,7 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 .hint{margin:8px 0 0;color:var(--soft);font-size:15px;max-width:68ch}
 </style>
 <main>
+<div><span class="name">Screen streams</span><div id="streams"></div><p class="hint">Switch off a screen to stop loading it here. Opening a shortcut turns its screen back on.</p></div>
 <div><span class="name">Open a screen</span><div class="row" id="go"></div></div>
 <div><span class="name">Background</span><div class="row"><button id="bgroom" aria-pressed="true">Dark room</button><button id="bgcam" aria-pressed="false">Back camera</button><button id="bgfront" aria-pressed="false">Front camera</button></div>
 <p class="hint" id="ch" aria-live="polite">Shows the screens over what your camera sees. The picture stays on your phone and is not saved.</p></div>
@@ -146,7 +169,36 @@ function build(s){
  e.append(k);$('world').append(e);s.e=e;place(s);s.g=k.getContext('2d')
  const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(S.indexOf(s));$('go').append(b);s.b=b
 }
+// Per-viewer settings. Never change the shared sender or other viewers.
+function streamSwitch(s,i){
+ const key='splice-screen-'+i
+ const label=document.createElement('label'),box=document.createElement('input')
+ box.type='checkbox';box.setAttribute('role','switch')
+ label.append(document.createTextNode(s.n),box);$('streams').append(label)
+ try{s.paused=!window.spliceWatch&&localStorage.getItem(key)==='off'}catch{}
+ function sync(){
+  box.checked=!s.paused
+  if(s.e){s.e.hidden=!!s.paused;s.b.hidden=!!s.paused}
+ }
+ s.syncSwitch=sync
+ s.enable=on=>{
+  if(on===!s.paused)return
+  s.paused=!on;sync()
+  try{localStorage.setItem(key,on?'on':'off')}catch{}
+  s.request?.abort();s.wake?.()
+  if(!on){
+   if(s===S[cur]&&solo)closeOne()
+   s.live?.close?.();s.live=null;s.pinVisible=false
+   if(s.g)s.g.clearRect(0,0,s.g.canvas.width,s.g.canvas.height)
+  }else if(s.e)draw(s)
+  if(S[cur].paused||on&&S.filter(w=>!w.paused).length===1)select(S.findIndex(w=>!w.paused))
+  if(fit&&!solo)seeAll(true)
+ }
+ box.onchange=()=>s.enable(box.checked)
+ sync()
+}
 S.forEach(build)
+S.forEach(streamSwitch)
 {const b=document.createElement('button');b.textContent='See all';b.onclick=()=>{closeOne();seeAll()};b.id='all';$('go').prepend(b)}
 FOV.forEach((f,i)=>{const b=document.createElement('button');b.textContent=f[0];b.onclick=()=>{fov=i;zoom=1;fit=false;view()};$('fov').append(b)})
 
@@ -164,6 +216,11 @@ function aim(s){fit=false;aiming=performance.now()+450;const y0=yaw,p0=pitch,z0=
  const step=t=>{const k=Math.min(1,(t-t0)/ms),q=k*(2-k);yaw=y0+(s.y-y0)*q;pitch=p0+(s.p-p0)*q;zoom=z0+(z1-z0)*q;view();if(k<1)requestAnimationFrame(step)}
  requestAnimationFrame(step)}
 function select(i){
+ if(!S[i]||S[i].paused)i=S.findIndex(w=>!w.paused)
+ $('open').disabled=i<0
+ if(i<0){
+  $('now').textContent='All screens off';$('text').disabled=true;return
+ }
  if(i!==cur){sz=1;sx=sy=0}
  if(S[cur])S[cur].recent=performance.now()+12000
  cur=want=i;S[i].boost=performance.now()+1200;sharp()
@@ -173,7 +230,9 @@ function select(i){
 }
 function fitted(){ // the view that holds every screen, wherever they have been moved
  const wide=stage.classList.contains('wide'),w=room.clientWidth/2-(wide?$('tools').offsetWidth+14:6),h=room.clientHeight/2-(wide?8:54),P=lens/Math.max(1,zoom)
- const ys=S.map(s=>s.y),ps=S.map(s=>s.p),corners=(y,p,back)=>S.flatMap(s=>[-1,1].flatMap(a=>[-1,1].map(b=>{
+ const visible=S.filter(s=>!s.paused)
+ if(!visible.length)return {y:yaw,p:pitch,z:zoom}
+ const ys=visible.map(s=>s.y),ps=visible.map(s=>s.p),corners=(y,p,back)=>visible.flatMap(s=>[-1,1].flatMap(a=>[-1,1].map(b=>{
   const u=(s.y-y)*rad,v=s.p*rad,hw=(s.w?s.w/2+4:s.tall?98:284)*a,hh=(s.h?s.h/2+4:s.tall?190:162)*b // turn each corner into the view's own directions
   const Y=R*Math.sin(v)+hh*Math.cos(v),n=R*Math.cos(v)-hh*Math.sin(v),X=n*Math.sin(u)+hw*Math.cos(u),D=n*Math.cos(u)-hw*Math.sin(u)
   const q=p*rad,y2=Y*Math.cos(q)-D*Math.sin(q),d=D*Math.cos(q)+Y*Math.sin(q)+back
@@ -201,16 +260,19 @@ function frame(s,pic){
  if(!had)typebox()
  if(solo&&s===S[cur])paint()
 }
-function typebox(){const v=!!S[cur].live;$('text').disabled=v;$('text').placeholder=v?'No typing on real screens yet':'Type here'}
+function typebox(){const v=S[cur].paused||!!S[cur].live;$('text').disabled=v;$('text').placeholder=v?'No typing on real screens yet':'Type here'}
 // A program's window on the PC, such as Discord, is a sixth screen to the left. It is only there while it is open.
 function arrive(s,pic){
  const w=Math.min(560,372*pic.width/pic.height)
  Object.assign(s,{w:Math.round(w),h:Math.round(w*pic.height/pic.width),tall:pic.height>=pic.width?1:0})
  s.p=0;s.y=Math.max(-75,Math.min(...S.map(o=>o.y))-17.5-Math.atan(w/2/R)/rad)
- S.push(s);build(s);if(fit&&!solo)seeAll();hint(s.n+' opened')}
+ S.push(s);build(s);s.syncSwitch?.();if(fit&&!solo)seeAll();hint(s.n+' opened')}
 function leave(s){
- const i=S.indexOf(s);if(cur===i){if(solo)closeOne();select(0)}
- S.splice(i,1);s.e.remove();s.b.remove();if(fit&&!solo)seeAll();hint(s.n+' closed')}
+ const i=S.indexOf(s),selected=cur===i
+ if(selected&&solo)closeOne()
+ S.splice(i,1);s.e.remove();s.b.remove()
+ if(selected){cur=0;select(0)}
+ if(fit&&!solo)seeAll();hint(s.n+' closed')}
 async function follow(s,i){
  const sleep=ms=>new Promise(resolve=>{
   const t=setTimeout(done,ms)
@@ -220,14 +282,19 @@ async function follow(s,i){
  for(let tag='',mode='',changed=0;;){
   const start=performance.now(),front=S[cur]===s,fast=!!s.pinVisible,q=front?'full':'preview'
   let wait=0
+  if(s.paused){mode=tag='';await sleep(60000);continue}
   if(document.hidden){await sleep(500);continue}
   if(q!==mode){mode=q;tag=''}
+  const controller=s.request=new AbortController()
+  const timeout=setTimeout(()=>controller.abort(),6000)
   try{
-   const res=await fetch('/frame/'+i,{headers:{'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)})
+   const res=await fetch('/frame/'+i,{headers:{'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error',signal:controller.signal})
+   if(controller.signal.aborted||s.paused){tag='';continue}
    if(res.status===304)wait=0
-   else if(res.ok&&res.headers.get('Mode')==='VIEW'){changed=performance.now();tag=res.headers.get('ETag')||'';const pic=await createImageBitmap(await res.blob());s.off=false;s.n0||=performance.now();s.count=(s.count||0)+1;frame(s,pic)}
+   else if(res.ok&&res.headers.get('Mode')==='VIEW'){changed=performance.now();tag=res.headers.get('ETag')||'';const pic=await createImageBitmap(await res.blob());if(controller.signal.aborted||s.paused){pic.close();tag='';continue}s.off=false;s.n0||=performance.now();s.count=(s.count||0)+1;frame(s,pic)}
    else{s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
-  }catch{s.off=true;tag='';frame(s,null);wait=1500}
+  }catch{tag='';if(s.paused)continue;s.off=true;frame(s,null);wait=1500}
+  finally{clearTimeout(timeout);s.request=null}
   // Measure from request start. Slow links never build a queue of frames.
   const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
   const period=fast?28:front?(hot?33:250):solo?1200:hot||now<(s.recent||0)?200:1000
@@ -239,15 +306,15 @@ if(REAL){
  document.querySelector('header p').textContent='PC screens are live from your computer. Linux and iPhone are simulated.'
  $('real').textContent='Connected to your PC. Anyone holding this phone can see the shared screens while the page is open.'
  S.slice(0,3).forEach((s,i)=>follow(s,i))
- if(window.spliceSide)follow({n:window.spliceSide,c:'#a9b4ff',side:1},5)
+ if(window.spliceSide){const extra={n:window.spliceSide,c:'#a9b4ff',side:1};streamSwitch(extra,5);follow(extra,5)}
 }
 function sharp(){ // draw the opened screen at double detail so it stays clear when zoomed
  S.forEach((s,i)=>{if(s.live)return;const q=solo&&i===cur?2:1;if(s.q!==q){s.q=q;s.g.canvas.width=(s.tall?380:1120)*q;s.g.canvas.height=(s.tall?744:630)*q;s.g.scale(q,q);draw(s)}})}
 function under(){ // the screen whose edges contain the centre of view, else none
- return S.findIndex(s=>Math.abs(s.y-yaw)<(s.side?s.w/36:s.tall?6:16)&&Math.abs(s.p-pitch)<(s.tall?11:9.2))}
+ return S.findIndex(s=>!s.paused&&Math.abs(s.y-yaw)<(s.side?s.w/36:s.tall?6:16)&&Math.abs(s.p-pitch)<(s.tall?11:9.2))}
 let busy=false,drag=null,bare=false,full=false,turn=0,hold=0
 const room=$('room'),stage=$('stage'),big=$('solo').firstChild
-const at=e=>S.findIndex(s=>{const b=s.e.getBoundingClientRect();return e.clientX>b.left&&e.clientX<b.right&&e.clientY>b.top&&e.clientY<b.bottom})
+const at=e=>S.findIndex(s=>{if(s.paused)return false;const b=s.e.getBoundingClientRect();return e.clientX>b.left&&e.clientX<b.right&&e.clientY>b.top&&e.clientY<b.bottom})
 const lying=matchMedia('(orientation:landscape) and (max-height:560px)')
 const tree=$('appTree'),cards=$('cards')
 const pinned=new Set()
@@ -279,7 +346,7 @@ function inFrame(i,bounds){
 setInterval(()=>{
  if(!window.spliceApps)return
  for(let i=0;i<3;i++){
-  const visible=windowsNow.some(w=>pinned.has(w.id)&&!w.minimized&&w.slot===i&&inFrame(i,w.bounds))
+  const visible=!S[i].paused&&windowsNow.some(w=>pinned.has(w.id)&&!w.minimized&&w.slot===i&&inFrame(i,w.bounds))
   if(visible!==!!S[i].pinVisible){S[i].pinVisible=visible;S[i].wake?.()}
  }
 },100)
@@ -292,7 +359,7 @@ setInterval(async()=>{
  }catch{windowsNow=[]}
  finally{tracking=false}
 },1500)
-function canBrowse(){return window.spliceApps&&(!solo||cur<3)}
+function canBrowse(){return !!window.spliceApps}
 function dismissApps(){
  $('dock').classList.remove('open');$('apps').setAttribute('aria-expanded','false')
  if(!session)return
@@ -304,7 +371,8 @@ async function appRequest(path,id,owner){
  owner.signal.addEventListener('abort',cancel)
  try{
   const response=await fetch('/'+path,{method:'POST',redirect:'error',cache:'no-store',signal:abort.signal,
-   headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify({id})})
+   headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(path==='launch'?{id,device:'pc'}:{id})})
+  if(!response.ok&&path==='launch')throw Error((await response.json().catch(()=>({}))).why||'Launch unavailable. Update the Windows sender.')
   if(!response.ok)throw Error(response.status===403?'Reload to reconnect':'Window unavailable')
   return await response.json()
  }finally{clearTimeout(timer);owner.signal.removeEventListener('abort',cancel)}
@@ -314,7 +382,7 @@ function browseApps(){
  if(touch||fingers.size){hint('Lift your fingers first');return}
  seen.forEach(dropMouse);seen=[];two=null;busy=false
  const owner=session=new AbortController()
- room.inert=true;tree.hidden=false;$('dock').classList.add('open')
+ room.inert=true;tree.hidden=false;tree.scrollTop=0;$('dock').classList.add('open')
  $('apps').setAttribute('aria-expanded','true');$('moreApps').focus({preventScroll:true})
  let more=false,items=[],choosing=false
  const note=t=>$('appNote').textContent=t
@@ -329,17 +397,53 @@ function browseApps(){
   }catch{if(session===owner)note('Windows could not switch. Try again.')}
   finally{choosing=false}
  }
+ async function launch(key,title){
+  if(choosing||sending)return
+  choosing=true;note('Opening '+title+' on Windows…')
+  try{
+   await appRequest('launch',key,owner)
+   const deadline=performance.now()+30000
+   while(session===owner&&performance.now()<deadline){
+    await new Promise(done=>setTimeout(done,500))
+    if(session!==owner)return
+    const list=await appRequest('apps',null,owner)
+    const found=list.find(w=>w.group===key||(key==='browser'&&w.browser))
+    if(session!==owner)return
+    if(found){
+     choosing=false
+     return choose(found.id)
+    }
+   }
+   if(session===owner)note('No matching window yet. Check the PC or All windows.')
+  }catch(err){
+   if(session===owner)note(err.message||'Could not start '+title)
+  }finally{choosing=false}
+ }
+ const glyphs={
+  youtube:'M3 5h18v14H3z M10 9l5 3-5 3z',
+  discord:'M4 5h16v12H9l-5 4z M9 10v2 M15 10v2',
+  ableton:'M3 5v14 M6 5v14 M9 5v14 M13 6h8 M13 10h8 M13 14h8 M13 18h8',
+  browser:'M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20 M2 12h20 M12 2q-9 10 0 20q9-10 0-20',
+  explorer:'M2 6h7l2 2h11v12H2z M2 11h20'
+ }
  function render(){
   const defaults=[['youtube','YouTube','▶','#ff8585'],['discord','Discord','D','#a5adff'],
    ['ableton','Ableton','|||','#e2e6eb'],['browser','Browser','◎','#87cfff'],['explorer','File Explorer','▰','#ffd179']]
-  const row=(title,icon,color,item)=>{
+  const row=(title,icon,color,item,key)=>{
    const line=document.createElement('div'),button=document.createElement('button')
    const badge=document.createElement('b'),name=document.createElement('span'),detail=document.createElement('small')
-   button.className='pick';button.disabled=!item
-   badge.textContent=icon;badge.style.background=color;name.textContent=title
-   detail.textContent=item?(item.minimized?'Restore':'PC '+(item.slot+1)):'Not open'
+   button.className='pick';if(!item)button.classList.add('launch')
+   if(key){
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
+    path.setAttribute('d',glyphs[key]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor')
+    path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linejoin','round')
+    svg.append(path);badge.append(svg)
+   }else badge.textContent=icon
+   badge.style.background=color;name.textContent=title
+   detail.textContent=item?(item.minimized?'Restore':'PC '+(item.slot+1)):'Open'
    button.append(badge,name,detail);line.append(button);cards.append(line)
-   if(!item)return
+   if(!item){button.onclick=()=>launch(key,title);return}
    button.title=item.title;button.onclick=()=>choose(item.id)
    const star=document.createElement('button')
    star.className='pin'
@@ -355,6 +459,7 @@ function browseApps(){
    update();line.append(star)
   }
   cards.replaceChildren()
+  cards.classList.toggle('list',more)
   $('moreApps').textContent=more?'Back':'All windows'
   $('dockTitle').textContent=more?'All windows':'Shortcuts'
   const used=new Set()
@@ -362,11 +467,11 @@ function browseApps(){
    const matches=items.filter(w=>w.group===key||(key==='browser'&&w.browser))
    const item=matches.find(w=>pinned.has(w.id)&&!used.has(w.id))||matches.find(w=>!used.has(w.id))||matches[0]
    if(item)used.add(item.id)
-   row(label,icon,color,item)
+   row(label,icon,color,item,key)
   }
   for(const w of items)if(more||(!used.has(w.id)&&pinned.has(w.id)))row(w.title,'◆','#66e3cb',w)
  }
- $('moreApps').onclick=()=>{more=!more;render();tree.scrollTop=0}
+ $('moreApps').onclick=()=>{more=!more;$('pcGroup').open=true;render();tree.scrollTop=0}
  async function refresh(){
   if(session!==owner)return
   if(!document.hidden&&!choosing){
@@ -377,12 +482,18 @@ function browseApps(){
     const ids=new Set(list.map(w=>w.id))
     for(const id of pinned)if(!ids.has(id))pinned.delete(id)
     if(JSON.stringify(items)!==JSON.stringify(list)||!cards.childElementCount){items=list;render()}
-    if(!choosing)note(items.length?'':'No windows on shared monitors')
+    if(!choosing&&['Finding windows…','Reconnecting to PC…'].includes($('appNote').textContent))note('')
    }catch{if(session===owner){cards.replaceChildren();note('Reconnecting to PC…')}}
   }
   if(session===owner)setTimeout(refresh,1800)
  }
  refresh()
+}
+for(const button of tree.querySelectorAll('.device'))button.onclick=()=>{
+ if(!session)return
+ dismissApps()
+ if(locked)lock(false)
+ openOne(Number(button.dataset.slot))
 }
 $('apps').onclick=()=>session?dismissApps():browseApps()
 $('dock').onclick=e=>{if(e.target===$('dock'))dismissApps()}
@@ -413,6 +524,8 @@ const side=matchMedia('(orientation:landscape)')
 let before=null,upright=false
 const facingUp=()=>upright||S[cur].tall||side.matches?0:1
 function openOne(i){
+ if(!S[i])return
+ if(S[i].paused)S[i].enable(true)
  if(!solo)before={full,turn,native:!document.fullscreenElement}
  fit=fit||zoom<.7;select(i);solo=bare=full=true;turn=facingUp();sharp();layout()
  if(before.native)document.documentElement.requestFullscreen?.().catch(()=>{})
@@ -602,6 +715,7 @@ $('text').onkeydown=e=>{const s=S[cur];if(e.key==='Enter'&&!e.isComposing&&s.tex
 
 const mono='ui-monospace,Menlo,Consolas,monospace',sans='Geist,system-ui,sans-serif'
 function draw(s){
+ if(s.paused)return
  if(s.live)return // frame() has drawn it
  const g=s.g,W=g.canvas.width/s.q,H=g.canvas.height/s.q,i=S.indexOf(s),on=i===cur,t=Date.now()/1000,blink=on&&t%1<.5?'▏':''
  const T=(x,y,m,z=26,c='#dfe7f7',f=sans)=>{g.font=z+'px '+f;g.fillStyle=c;g.fillText(m,x,y)}

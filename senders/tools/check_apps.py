@@ -8,6 +8,7 @@ import io
 preview = io.BytesIO()
 Image.new("RGB", (500, 270), "blue").save(preview, "JPEG")
 events = []
+started = []
 errors = []
 counts = [0] * 7
 desktops = [0] * 3
@@ -56,6 +57,9 @@ def intercept(route):
             content_type="image/jpeg",
             body=preview.getvalue(),
         )
+    if key == "launch":
+        started.append(route.request.post_data_json)
+        return route.fulfill(json={}, status=202)
     if key == "apps":
         return route.fulfill(
             json=[
@@ -71,6 +75,7 @@ def intercept(route):
                 for i, group in enumerate(
                     ("youtube", "discord", "ableton", "browser", "explorer", None)
                 )
+                if i != 2 or started
             ]
         )
     if key in ("focus", "mouse"):
@@ -90,6 +95,29 @@ with sync_playwright() as p:
     )
     page.goto("http://localhost/")
     page.wait_for_timeout(600)
+    switches = page.locator("#streams input")
+    assert switches.count() == 5
+    switches.nth(1).uncheck()
+    page.wait_for_timeout(250)
+    before = desktops.copy()
+    page.wait_for_timeout(1300)
+    assert desktops[1] == before[1] and desktops[0] > before[0], (before, desktops)
+    page.reload()
+    page.wait_for_timeout(500)
+    assert not switches.nth(1).is_checked() and desktops[1] == before[1]
+    for switch in switches.all():
+        switch.uncheck()
+    assert page.locator("#world .panel:visible").count() == 0
+    assert page.locator("#open").is_disabled()
+    for switch in switches.all():
+        switch.check()
+    page.wait_for_timeout(700)
+    assert (
+        desktops[1] > before[1] and page.locator("#world .panel:visible").count() == 5
+    )
+    print(
+        "Paused screen polls stopped independently, reload and all-off recovery passed"
+    )
     page.tap("#apps")
     page.wait_for_selector("#cards .pick")
     assert page.locator("#cards span").all_text_contents() == [
@@ -136,6 +164,25 @@ with sync_playwright() as p:
     page.locator(".pick").last.tap()
     page.wait_for_selector("#appTree", state="hidden")
     assert events[-1] == ("focus", {"id": "5"})
+    page.tap("#apps")
+    page.tap("#pcGroup summary")
+    assert page.locator("#cards").is_hidden()
+    page.locator("details summary").nth(1).tap()
+    page.tap('[data-slot="3"]')
+    assert page.locator("#now").text_content() == "Linux"
+    assert not started
+    page.tap("#apps")
+    page.locator("details summary").nth(2).tap()
+    page.tap('[data-slot="4"]')
+    assert page.locator("#now").text_content() == "iPhone"
+    assert not started
+    page.tap("#apps")
+    page.tap("#pcGroup summary")
+    page.tap("#cards .launch")
+    page.wait_for_selector("#appTree", state="hidden")
+    assert started == [{"id": "ableton", "device": "pc"}], started
+    assert events[-1] == ("focus", {"id": "2"})
+    assert page.locator("#now").text_content() == "PC 3"
     assert not any(counts) and not errors, (counts, errors)
     print(
         "Shortcuts, live desktop, pins, locked mouse, rotation and zero preview requests passed"
