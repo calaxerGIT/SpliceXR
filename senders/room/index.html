@@ -537,7 +537,7 @@ let finder=null,wanted=false,seen=[],two=null,lastRun=0,lastFrame=-1
 const ink=$('hands').getContext('2d')
 function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width}
 $('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
-const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. Pinching with both hands zooms in on the spot between them. Clap, or touch your thumb to your pinky, to see all the screens.'
+const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse. In the room, pinch and move to drag a screen. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. Pinching with both hands zooms in on the spot between them. Clap, or touch your thumb to your pinky, to see all the screens. In 2h, the pinky on an open screen only zooms it back out.'
 const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
 // Hands are always drawn, but they only act on the screens while control is on.
 let active=false,flip={from:0,last:-1e9,done:false}
@@ -635,7 +635,10 @@ function readHands(list,now){
  for(const o of left)if(now-o.at<250)seen.push(o);else{o.spent=true;release(o,now)} // forgive a few missed frames
  if(flipped(up,now)){control(!active);show();return}
  if(!active){show();return}
- if(clapped(now)||all){
+ const clap=clapped(now)
+ if(all&&!clap&&solo&&handed===2){ // in 2h, the pinky only undoes the zoom and the screen stays open
+  seen.forEach(h=>{dropMouse(h);h.spent=true});two=null;busy=false;sz=1;sx=sy=0;paint();hint(S[cur].n+' fitted');show();return}
+ if(clap||all){
   seen.forEach(h=>h.spent=true);two=null;busy=false;closeOne();
   seeAll();$('now').textContent='All screens';setTimeout(()=>$('now').textContent=S[cur].n,1100);show();return}
  const pins=seen.filter(h=>h.pin)
