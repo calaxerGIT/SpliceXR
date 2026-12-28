@@ -68,7 +68,7 @@ class Desktop(ProgramWindow):
             raise CaptureError("Window unavailable")
         return self.capture(hwnd, *bounds[:2])
 
-    def activate(self, hwnd):
+    def activate(self, hwnd, nudge=None):
         u = self._u
         if u.IsIconic(hwnd):
             u.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
@@ -76,15 +76,22 @@ class Desktop(ProgramWindow):
                 if not u.IsIconic(hwnd):
                     break
                 time.sleep(.02)
-        u.SetForegroundWindow(hwnd)
-        return u.GetForegroundWindow() == hwnd and not u.IsIconic(hwnd)
+        for _ in range(3):   # Windows refuses a background program unless it made the latest input
+            if nudge:
+                nudge()
+            u.SetForegroundWindow(hwnd)
+            for _ in range(10):
+                if u.GetForegroundWindow() == hwnd and not u.IsIconic(hwnd):
+                    return True
+                time.sleep(.02)
+        return False
 
 
 class Apps:
     def __init__(self, screens, monitors, desktop=None):
         self.slots, self.monitors = {v: k for k, v in screens.items()}, monitors
         self.desktop = desktop or Desktop()
-        self.ids = {}
+        self.ids, self.nudge = {}, None
         self.lock = threading.Lock()
         self.captures = threading.BoundedSemaphore(2)
 
@@ -131,6 +138,6 @@ class Apps:
 
     def focus(self, token):
         hwnd, _ = self.resolve(token)
-        if not self.desktop.activate(hwnd):
+        if not self.desktop.activate(hwnd, self.nudge):
             raise CaptureError("Windows refused focus")
         return self.resolve(token)[1]["slot"]
