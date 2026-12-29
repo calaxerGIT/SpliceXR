@@ -12,6 +12,7 @@ Tailscale account. Nothing listens on the local network or the public internet.
 import argparse
 import base64
 import hashlib
+import html
 import json
 import os
 import re
@@ -38,11 +39,16 @@ from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason 
 from splicesend.popout import Feed as SideFeed  # noqa: E402
 from splicesend.priority import Budget, Priority  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
+from splicesend.youtube import VideoError, YouTube, downloads, protector  # noqa: E402
 
 PHONE_PORT = 8767
 WATCH_PORT = 8768      # a window on this PC that mirrors the phone, for showing friends
 FRAMES = [f"/frame/{i}" for i in range(5)]
 ROOM = HERE / "room"
+PLAYER_PORT = 8769     # the page around YouTube's player, on this PC
+PLAYER_LINK = 8447     # its port on the Tailscale address, so that for a browser it is another site than the phone page
+APP = {"/youtube.js": "text/javascript; charset=utf-8", "/youtube.css": "text/css; charset=utf-8"}
+PAGE = [ROOM / n for n in ("index.html", "youtube.js", "youtube.css")]
 SIDE = 5                                  # the slot after the relay's own five
 POPS = {f"/frame/{i}": i for i in range(6, 11)}   # windows pulled out of the desktop
 PROGRAM = ("Discord.exe", "Discord")      # gets a tall screen of its own while its window is open
@@ -236,10 +242,13 @@ class Phone(Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
+                                f"window.splicePlayer={json.dumps(self.server.player_address())};"
                                 f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
-                                f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
+                                f"{json.dumps(build_of(PAGE))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
+        if self.path in APP:
+            return self.reply((ROOM / self.path[1:]).read_bytes(), 200, APP[self.path])
         if self.path == "/speed":
             return self.reply(json.dumps(self.server.speed.now()).encode())
         if self.path.startswith("/hands/") and self.path[7:] in TYPES:
@@ -354,7 +363,7 @@ class Phone(Handler):
                 self.server.speed.heard(state.get("net"))
             except (ValueError, TypeError):
                 return self.reply(status=400)
-            return self.reply(json.dumps({"watching": self.server.mirror.put(body), "build": build_of([ROOM / "index.html"])}).encode())
+            return self.reply(json.dumps({"watching": self.server.mirror.put(body), "build": build_of(PAGE)}).encode())
         """Mouse only, and only after 'control' was typed on this PC. The token comes from our own
         page and the origin must be ours, so another site open on the phone cannot send clicks."""
         log = self.server.log
@@ -363,7 +372,8 @@ class Phone(Handler):
             why = "not your Tailscale account"
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
-                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip")):
+                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip") or
+                (self.server.youtube and self.path == "/youtube")):
             why = "mouse control was not chosen on this PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -379,6 +389,16 @@ class Phone(Handler):
             if not 0 < size <= (6 * LONGEST + 64 if self.path == "/clip" else 512):
                 raise ValueError
             e = json.loads(self.rfile.read(size))
+            if self.path == "/youtube":     # never what was searched, nor anything about the sign-in, in the log
+                try:
+                    return self.reply(json.dumps(self.server.youtube.answer(e)).encode())
+                except VideoError as x:
+                    return self.reply(json.dumps({"why": str(x)}).encode(), 409)
+                except ValueError:
+                    return self.reply(status=400)
+                except Exception as x:
+                    log and log.note("failed", "youtube " + type(x).__name__, 5)
+                    return self.reply(b'{"why":"Something went wrong on the PC."}', 500)
             if self.path == "/clip":     # one request, one direction. The text is never logged
                 try:
                     if e == {"get": True}:
@@ -503,6 +523,39 @@ class Watch(Phone):
         self.reply(status=403)
 
 
+class Player(Phone):
+    """The page around YouTube's own player, and nothing else. YouTube's script runs in it, so it is on an
+    address of its own: the browser then keeps it away from the phone page, its token and the camera."""
+
+    def do_GET(self):
+        file = {"/": ("player.html", "text/html; charset=utf-8"), "/player.js": ("player.js", "text/javascript; charset=utf-8")}.get(self.path)
+        if not self.allowed() or not file:
+            return self.reply(status=404 if self.allowed() else 403)
+        data = (ROOM / file[0]).read_bytes().replace(b"PHONE_PAGE", html.escape(self.server.origin).encode())
+        self.send_response(200)
+        for name, value in {
+                "Content-Type": file[1], "Content-Length": len(data), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                # YouTube refuses to play for a page that does not say where it is (error 153). This says the address only
+                "Referrer-Policy": "strict-origin-when-cross-origin",
+                "Content-Security-Policy": "default-src 'none'; script-src 'self' https://www.youtube.com; style-src 'unsafe-inline'; "
+                f"frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors {self.server.origin}"}.items():
+            self.send_header(name, str(value))
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except OSError:
+            pass
+
+    def do_POST(self):
+        self.reply(status=403)
+
+
+def player_server(login, origin, port=PLAYER_PORT):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Player)
+    srv.login, srv.origin, srv.share = login, origin, False
+    return srv
+
+
 def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Watch)
     srv.desk, srv.side, srv.mirror, srv.share, srv.popouts = desk, side, mirror, False, popouts
@@ -513,7 +566,8 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.apps = srv.popouts = srv.icons = srv.clip = None
+    srv.apps = srv.popouts = srv.icons = srv.clip = srv.youtube = None
+    srv.player_address = lambda: None      # where the video player is, while it can be reached
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -560,6 +614,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
             srv.clip = WindowsClipboard()
         except OSError as e:
             print(f"No clipboard: {e}")
+        srv.youtube = YouTube(HERE, protector(), downloads=downloads)
         try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
             srv.log.note("start", "administrator" if mouse.admin else "normal", 0.001)
@@ -571,7 +626,32 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     print(f"\nPhone link: https://{name}/  (only for {login})\n"
           "If Tailscale prints a link below, open it once to switch on HTTPS.", flush=True)
     # In the foreground, so the link ends with this program.
-    return subprocess.Popen([exe, "serve", str(PHONE_PORT)])
+    link = subprocess.Popen([exe, "serve", str(PHONE_PORT)])
+    link.player = mouse and player_link(exe, srv, login, name)
+    return link
+
+
+def player_link(exe, srv, login, name):
+    """A second address, for the video player only. The rest works without it."""
+    try:
+        threading.Thread(target=player_server(login, srv.origin).serve_forever, daemon=True).start()
+        link = subprocess.Popen([exe, "serve", f"--https={PLAYER_LINK}", str(PLAYER_PORT)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        print(f"Videos will not play on the phone: {e}")
+        return None
+    srv.player_address = lambda: f"https://{name}:{PLAYER_LINK}" if link.poll() is None else None
+    return link
+
+
+def end_link(link):
+    for one in (link, getattr(link, "player", None)):
+        if one:
+            one.terminate()
+            try:
+                one.wait(5)   # so that the next one can open the same address
+            except subprocess.TimeoutExpired:
+                one.kill()
 
 
 def share(argv=None):
@@ -710,11 +790,7 @@ def share(argv=None):
         if mouse:
             mouse.release()
         if link:
-            link.terminate()
-            try:
-                link.wait(5)   # so that the next one can open the same address
-            except subprocess.TimeoutExpired:
-                link.kill()
+            end_link(link)
 
 
 if __name__ == "__main__":

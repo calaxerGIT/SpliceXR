@@ -20,3 +20,5 @@ senders/mouse-log.txt
 senders/remembered.txt
 senders/room/hands/
 senders/speed-log.txt
+client_secret*.json
+senders/youtube-signin.*
