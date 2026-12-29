@@ -16,6 +16,9 @@ phone hands or touch -> POST /mouse -> mouse.py -> Windows
 | --- | --- |
 | `phone.py` | Starter, phone server, live view server, click log, self-update |
 | `room/index.html` | The whole phone page: room, gestures, touch, live view |
+| `room/youtube.js`, `room/youtube.css` | The video page, loaded when it is opened |
+| `room/player.html`, `room/player.js` | The page around YouTube's player, on an address of its own (8769) |
+| `splicesend/youtube.py` | Sign-in, subscriptions, playlists and search, for the video page |
 | `get_hands.py` | Downloads the MediaPipe hand-tracking files into `room/hands` (not in Git) |
 | `splicesend/mouse.py` | Mouse, and Alt+Tab, on Windows. No typing |
 | `splicesend/windows.py` | One program's window as a screen, used for Discord |
@@ -233,3 +236,7 @@ The speaker button in the shortcuts row, or **Play PC sound here** in the settin
 **Volumes** are in the settings. *This phone* changes only the phone. The others are the PC's own mixer: the whole PC and each program that has sound. Muting *Whole PC* usually silences only the PC's speakers while the phone goes on playing. That was so on a test Windows with a virtual sound card, and depends on the sound card.
 
 Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound.py` for the page.
+
+## Videos
+
+**Videos** in the shortcuts row plays YouTube on the phone itself, with big buttons for hands, while the PC's pictures rest. It needs `control` on the PC. Setting up the sign-in, its limits and how it is kept safe: [youtube-app.md](youtube-app.md). In `index.html` it is `openVideo`, `closeVideo` and the lines that ask for `video`. While it is open it gets the hands from `press`, `carry` and `release`, after the same checks against accidental clicks. `s.rest` is what pauses a screen's pictures.

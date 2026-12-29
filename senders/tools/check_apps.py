@@ -129,6 +129,7 @@ with sync_playwright() as p:
     page.wait_for_selector("#cards .pick")
     assert page.locator("#cards span").all_text_contents() == [
         "YouTube",
+        "Videos",
         "Discord",
         "Ableton",
         "Stremio",
@@ -145,7 +146,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(650)
     assert boosted and set(boosted) == {2}
     page.tap("#apps")
-    page.locator(".pick").nth(1).tap()
+    page.get_by_label("Discord,", exact=False).first.tap()
     page.wait_for_selector("#appTree", state="hidden")
     page.locator("#go button").nth(3).tap()
     page.wait_for_timeout(500)
