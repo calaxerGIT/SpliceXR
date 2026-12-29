@@ -48,6 +48,19 @@ def _load():
     return u, g, k, d
 
 
+_ZERO_BLOCK = bytes(65536)
+
+
+def _blank(data):
+    # A letterbox bar can begin with thousands of zeroes. Compare in C without
+    # allocating another full frame. Overlap the final block for a partial tail.
+    size = len(_ZERO_BLOCK)
+    if len(data) < size:
+        return data == bytes(len(data))
+    return data.startswith(_ZERO_BLOCK) and data.endswith(_ZERO_BLOCK) and all(
+        data.startswith(_ZERO_BLOCK, offset) for offset in range(size, len(data)-size, size))
+
+
 def _pixels(bits, width, height, x, y, w, h):
     """Copy just the visible BGRA rows while the DIB is still alive."""
     if min(x, y) < 0 or min(w, h) <= 0 or x+w > width or y+h > height:
@@ -61,7 +74,7 @@ def _pixels(bits, width, height, x, y, w, h):
     else:
         rows = memoryview((ctypes.c_ubyte * (width*h*4)).from_address(ptr+y*width*4)).cast("B")
         data = b"".join(rows[i:i+w*4] for i in range(x*4, width*h*4, width*4))
-    if not any(data[:64]) and data == bytes(len(data)):
+    if _blank(data):
         raise CaptureError("Empty window picture")
     return data
 

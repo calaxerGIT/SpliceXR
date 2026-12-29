@@ -29,6 +29,53 @@ class Speed(unittest.TestCase):
         self.assertEqual(during, [(4, 1)])
         self.assertEqual(after, (9, 3))
 
+    def test_letterbox_and_empty_frame(self):
+        block = len(windows._ZERO_BLOCK)
+        for count in (16, block, block+1, block*2, block*3+5):
+            data = bytearray(count)
+            self.assertTrue(windows._blank(bytes(data)))
+            for i in (0, count//2, count-1, *range(block-1, count, block)):
+                data[i] = 1
+                self.assertFalse(windows._blank(bytes(data)))
+                data[i] = 0
+
+    def test_frame_notification(self):
+        feed = phone.SideFeed()
+        feed.publish(6, b'first')
+        n = feed.latest()[0]
+        feed.publish(6, bytes(bytearray(b'first')))
+        self.assertEqual(feed.latest()[0], n)
+        feed.publish(6, b'second')
+        # A frame that arrived before we started waiting must not cost another period.
+        with patch.object(feed._lock, 'wait', side_effect=AssertionError):
+            feed.wait_for_frame(n, 1)
+        last = feed.latest()[0]
+        feed.close()
+        feed.publish(6, b'late')
+        with patch.object(feed._lock, 'wait', side_effect=AssertionError):
+            feed.wait_for_frame(last, 1)
+        self.assertIsNone(feed.latest())
+
+    def test_closed_slot_does_not_follow_replacement(self):
+        first, second = phone.SideFeed(), phone.SideFeed()
+        first.publish(6, b'first')
+        second.publish(6, b'second')
+        handler = Mock(headers={'X-Splice-Viewer': 'sample12', 'X-Five-Quality': 'full'})
+        handler.server.desk = Desk()
+        handler.server.given = {}
+        handler.server.given_lock = handler.server.desk.lock
+        handler.server.popouts.feed.return_value = second
+        phone.Phone.flow(handler, 6, first)
+        handler.reply.assert_called_once_with(status=404)
+
+    def test_monitor_notification(self):
+        desk = Desk()
+        desk.publish(0, b'a')
+        number = desk.snapshot(0)['number']
+        desk.publish(0, b'b')
+        with patch.object(desk.frames[0], 'wait', side_effect=AssertionError):
+            desk.wait_for_frame(0, number, 1)
+
     def test_crop(self):
         raw = ctypes.create_string_buffer(bytes(range(120)))
         self.assertEqual(windows._pixels(raw, 6, 5, 1, 1, 4, 2),
