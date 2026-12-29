@@ -1,0 +1,29 @@
+name: Windows typing checks
+on:
+  push:
+    branches: [codex/typing-windows-check]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.13"
+      - working-directory: senders
+        run: |
+          python -m pip install -r requirements.txt playwright
+          python -m playwright install chromium
+      - working-directory: senders
+        run: python -c "from splicesend.typing_link import Target, ask; t=Target(); assert t._check(-1); assert not ask()"
+      - working-directory: senders
+        run: python -m unittest discover -s tests -p test_keyboard.py
+      - working-directory: senders
+        run: python -m unittest discover -s tests -p test_typing_link.py
+      - working-directory: senders
+        run: python tools/check_typing_link.py
