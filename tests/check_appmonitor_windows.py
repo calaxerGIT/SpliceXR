@@ -1,5 +1,5 @@
 """Windows only: move a real window onto "its own monitor" and back, with the real window calls.
-There is no virtual monitor here, so the PC's only monitor plays that part under another name. No driver, no input.
+There is no virtual monitor here, so a part of the PC's only monitor plays that part. No driver, no input.
 """
 import json
 import multiprocessing as mp
@@ -41,7 +41,7 @@ def card(pipe, full):
 
 
 def monitors(journal):
-    """AppMonitors with a pretended monitor of its own, in the same place as the real one."""
+    """AppMonitors with a pretended monitor of its own, 1280 x 720 in the middle of the real one."""
     from splicesend.appmonitor import AppMonitors, Screen, Shell
     from splicesend.monitorgrab import MonitorGrab
     from splicesend.vdisplay import Display
@@ -53,6 +53,16 @@ def monitors(journal):
             return [*super().screens(), *self.own]
     shell = Both()
     real = next(s for s in shell.screens() if s.primary)
+    left, top = (real.rect[2] - 1280) // 2, (real.work[3] - 720) // 2
+    spot = left, top, left + 1280, top + 720
+
+    class Part(MonitorGrab):
+        def __init__(self, device):
+            super().__init__(real.device)
+
+        def grab(self, size, area):
+            assert size == (1280, 720)
+            return super().grab(real.rect[2:], (area[0] + left, area[1] + top, *area[2:]))
 
     class Displays:
         gone = 0
@@ -61,9 +71,8 @@ def monitors(journal):
             return True, ""
 
         def add(self, w, h, hz=60):
-            l, t, r, b = real.rect
-            shell.own = Screen("OWN", real.rect, real.work),
-            return Display(1, "OWN", l, t, r - l, b - t, 60)
+            shell.own = Screen("OWN", spot, spot),
+            return Display(1, "OWN", *spot[:2], 1280, 720, 60)
 
         def remove(self, key):
             self.gone += bool(shell.own)
@@ -71,7 +80,7 @@ def monitors(journal):
 
         def close(self):
             self.remove(1)
-    m = AppMonitors(Displays(), journal, None, shell, lambda device: MonitorGrab(real.device), lambda k, t: print("  ", k, t, flush=True))
+    m = AppMonitors(Displays(), journal, None, shell, Part, lambda k, t: print("  ", k, t, flush=True))
     m.on = True
     return m
 
