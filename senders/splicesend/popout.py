@@ -12,6 +12,7 @@ from .monitors import CaptureError
 from .stream import Stream
 from .windows import ProgramWindow
 
+EXSTYLE, LAYERED, ALPHA, NEARLY = -20, 0x80000, 2, 254     # for OneWindow.thin()
 SLOTS = (6, 7, 8, 9, 10)   # after the relay's five and Discord's
 LOOKING = 5         # seconds without a request before a window is no longer captured
 
@@ -80,6 +81,31 @@ class OneWindow(ProgramWindow):
         seen = self._usable(self.key[0]) if self._ok[1] else None
         return seen and (self.key[0], seen[0], seen[1])
 
+    def thin(self, on):
+        """Keep this window from putting others to sleep. Browsers stop drawing a window that a solid one
+        covers completely. So while this one is out it is 254 parts of 255 solid, which nobody can see.
+        off: as it was. A window with a transparency of its own is left alone."""
+        if self.gone():
+            return False
+        u, hwnd, alpha, flags = self._u, self.key[0], ctypes.c_ubyte(), wintypes.DWORD()
+        style = u.GetWindowLongPtrW(hwnd, EXSTYLE)
+        ours = bool(style & LAYERED and u.GetLayeredWindowAttributes(hwnd, None, ctypes.byref(alpha), ctypes.byref(flags))
+                    and (alpha.value, flags.value) == (NEARLY, ALPHA))   # also after a Splice XR that was ended by force
+        if on and not style & LAYERED:
+            u.SetWindowLongPtrW(hwnd, EXSTYLE, style | LAYERED)
+            if not u.SetLayeredWindowAttributes(hwnd, 0, NEARLY, ALPHA):
+                u.SetWindowLongPtrW(hwnd, EXSTYLE, style)       # Windows does not draw a half-made one
+                return False
+        elif not on and ours:
+            u.SetWindowLongPtrW(hwnd, EXSTYLE, style & ~LAYERED)
+        else:
+            return ours
+        r = wintypes.RECT()
+        if u.GetWindowRect(hwnd, ctypes.byref(r)) and not u.IsIconic(hwnd):
+            for y in (r.top + 1, r.top):       # browsers look again only when a window has moved
+                u.SetWindowPos(hwnd, None, r.left, y, 0, 0, 0x1 | 0x4 | 0x10)
+        return True
+
 
 class Backend:
     """The same interface as ScreenBackend, for one chosen window."""
@@ -133,6 +159,7 @@ class Popouts:
             stream = Stream(slot, window.id, lambda: Backend(window, feed), feed, fps=self._fps, background_fps=10, priority=self._priority)
             self._out[slot] = dict(key=key, label=label, near=card["slot"], feed=feed, window=window, stream=stream)
             self._mouse.attach(slot, window)
+            window.thin(True)
             stream.start()
             return dict(slot=slot, label=label, near=card["slot"])   # near: the monitor it came from
 
@@ -142,6 +169,7 @@ class Popouts:
         if out:
             out["feed"].close()
             self._mouse.detach(slot)
+            out["window"].thin(False)
             out["stream"].stop(0)
         return bool(out)
 
