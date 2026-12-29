@@ -13,8 +13,9 @@ from splicesend.appmonitor import AppMonitors, Journal, Screen, Seen, fit, recov
 from splicesend.monitorgrab import MonitorGrab
 from splicesend.monitors import CaptureError, Monitor
 from splicesend.mouse import Mouse
-from splicesend.popout import Popouts
-from splicesend.vdisplay import Display, DisplayError
+from splicesend.popout import OneWindow, Popouts
+from splicesend.vdisplay import Display, DisplayError, Displays
+from test_popout import Desktop
 
 ONE, TWO = "\\\\.\\DISPLAY1", "\\\\.\\DISPLAY2"
 OLD = (100, 100, 1100, 700)
@@ -26,6 +27,7 @@ class FakeShell:
     def __init__(self):
         self.list = [Screen(ONE, (0, 0, 1920, 1080), (0, 0, 1920, 1040), True), Screen(TWO, (-1280, 0, 0, 1024), (-1280, 0, 0, 1024))]
         self.w, self.order = {}, []
+        self.waiting = None      # a list while programs hang
         self.stuck, self.log, self.is_locked, self.is_aside, self.limit = set(), [], False, False, None
         self.add(1, 10, OLD)
 
@@ -73,11 +75,20 @@ class FakeShell:
         if not w:
             return None
         middle = ((w["rect"][0] + w["rect"][2]) // 2, (w["rect"][1] + w["rect"][3]) // 2)
-        home = next((s.device for s in self.list if s.rect[0] <= middle[0] < s.rect[2] and s.rect[1] <= middle[1] < s.rect[3]), ONE)
-        return dict(rect=list(w["rect"]), normal=list(w["normal"]), full=w["full"], top=w["top"], home=home)
+        home = next((s for s in self.list if s.rect[0] <= middle[0] < s.rect[2] and s.rect[1] <= middle[1] < s.rect[3]), self.list[0])
+        return dict(rect=list(w["rect"]), normal=list(w["normal"]), full=w["full"], top=w["top"], home=home.device, at=list(home.rect[:2]))
+
+    def wake(self):
+        """A program that hung does everything that waited for it, in order."""
+        waiting, self.waiting = self.waiting, None
+        for work in waiting:
+            work()
 
     def move(self, hwnd, rect, edge=False):
         self.log.append(("move", hwnd))
+        if self.waiting is not None:
+            self.waiting.append(lambda: self.move(hwnd, rect, edge))
+            return True
         if hwnd in self.stuck:
             return False
         w = self.w[hwnd]
@@ -88,6 +99,8 @@ class FakeShell:
 
     def restore(self, hwnd, place, rect):
         self.log.append(("restore", hwnd))
+        if self.waiting is not None:
+            return self.waiting.append(lambda: self.restore(hwnd, place, rect))
         if hwnd in self.stuck:
             return
         w = self.w[hwnd]
@@ -160,7 +173,10 @@ class Grab:
 class Window:
     """Stands in for OneWindow: today's way."""
     def __init__(self, key, label, slot, welcome=None):
-        self.key, self.label, self.id, self.shell = key, label, f"window-{slot}", None
+        self.key, self.label, self.id, self.shell, self.thinned = key, label, f"window-{slot}", None, []
+
+    def thin(self, on):
+        self.thinned.append((on, self.shell.w[self.key[0]]["rect"]))
 
     def gone(self):
         return self.key[0] not in self.shell.w
@@ -233,6 +249,14 @@ class Places(unittest.TestCase):
         self.assertEqual(fit((5000, 100, 9000, 9000), screens), (0, 0, 1920, 1040))
 
 
+class NoDriver(unittest.TestCase):
+    def test_the_real_interface_offers_nothing(self):
+        d = Displays()
+        self.assertFalse(d.available()[0])
+        self.assertRaises(DisplayError, d.add, 1280, 720)
+        d.remove(1), d.close()
+
+
 class ThereAndBack(Base):
     def test_out_and_sent_back(self):
         self.shell.w[1]["top"] = True
@@ -265,13 +289,56 @@ class ThereAndBack(Base):
         s.end()
         self.home(s, (0, 50, 800, 600))
 
+    def test_its_old_monitor_has_another_place_now(self):
+        self.shell.w[1].update(rect=(-1200, 50, -400, 600), normal=(-1200, 50, -400, 600))
+        s = self.out()
+        self.shell.list[1] = Screen(TWO, (0, 1080, 1280, 2104), (0, 1080, 1280, 2104))     # now below the first
+        s.end()
+        self.home(s, (80, 1130, 880, 1680))
+
+    def test_its_old_monitor_wakes_up_later(self):
+        there = (-1200, 50, -400, 600)
+        for moved in (False, True):
+            self.shell.w[1].update(rect=there, normal=there)
+            s = self.out()
+            two = self.shell.list.pop(1)
+            self.m.tick(time.time() + 3600)                 # slept, and that monitor is slower than the PC
+            self.assertEqual((s.state, self.shell.w[1]["rect"]), ("window", (0, 50, 800, 600)))
+            self.assertTrue(self.journal.exists())
+            if moved:                                       # by somebody at the PC, who is right
+                self.shell.w[1]["rect"] = (400, 400, 1200, 950)
+            self.m.tick(time.time() + 3610)
+            self.shell.list.insert(1, two)
+            self.m.tick(time.time() + 3620)
+            self.assertEqual(self.shell.w[1]["rect"], (400, 400, 1200, 950) if moved else there)
+            self.assertFalse(self.journal.exists())
+
+    def test_ours_is_the_only_monitor_left(self):
+        s = self.out()
+        real, self.shell.list = self.shell.list[:2], [Screen(s.display.device, s._screen.rect, s._screen.rect, True)]
+        s.fall_back("test")
+        self.assertTrue(self.journal.exists())              # the primary one, but nobody can see it
+        self.shell.list = real
+        self.m.tick()
+        self.home(s)
+
+    def test_a_program_that_hangs(self):
+        self.shell.waiting = []
+        s = self.out(expect="This app does not fit a monitor of its own, so it is shown the usual way.")
+        self.assertEqual(self.shell.w[1]["rect"], OLD)
+        self.shell.wake()                                   # our move was still waiting, and then the way back
+        self.home(s)
+
     def test_off_or_no_driver_changes_nothing(self):
         self.m.on = False
-        s = self.out()
-        self.assertEqual((s.state, s.grab()), ("window", (1, 1, b"window")))
+        self.assertIsInstance(self.out(), Window)            # not even wrapped
         self.m.on, self.displays.able = True, False
-        self.out(expect="App monitors are not available on the PC, so this app is shown the usual way.")
-        self.assertEqual((self.displays.count, self.shell.log), (0, []))
+        with patch.object(appmonitor, "on_close") as told:
+            self.assertIsInstance(self.out(expect="App monitors are not available on the PC, so this app is shown the usual way."), Window)
+            self.m.start()
+        told.assert_not_called()
+        self.assertEqual((self.displays.count, self.shell.log, self.m._thread, self.m.away()), (0, [], None, {}))
+        self.assertEqual(list(self.dir.iterdir()), [])
 
     def test_three_at_most(self):
         for h in (2, 3, 4):
@@ -323,6 +390,19 @@ class GoesWrong(Base):
     def test_locked(self):
         self.shell.is_locked = True
         self.usual(self.out(expect="The PC is locked, so this app is shown the usual way."))
+
+    def test_switched_off_while_on_its_way(self):
+        self.displays.delay = .3
+        w = Window((1, 10), "App", 6)
+        w.shell = self.shell
+        s = self.m.screen(w, 0)
+        t = threading.Thread(target=self.m.pull, args=(s,))
+        t.start()
+        time.sleep(.1)
+        self.m.turn(False)
+        t.join(3)
+        time.sleep(.3)
+        self.usual(s)
 
     def test_closed_while_on_its_way(self):
         self.displays.delay = .3
@@ -457,6 +537,24 @@ class Crash(Base):
         self.assertEqual(recover(self.journal, self.shell), [])
         self.assertEqual(self.shell.w[1]["rect"], OLD)
         self.assertFalse(self.journal.exists())
+
+    def test_what_recover_could_not_do_is_done_later(self):
+        self.out()
+        self.displays.remove(1)
+        m = self.new()
+        self.assertIsNone(m._thread)                        # another copy may still be running
+        m.start()
+        self.assertIsNotNone(m._thread)
+        m.tick()
+        self.assertEqual(self.shell.w[1]["rect"], OLD)
+        self.assertFalse(self.journal.exists())
+
+    def test_no_titles_in_the_file(self):
+        self.out()
+        kept = json.loads(self.journal.read_text())
+        self.assertEqual(set(kept["windows"][0]), {"hwnd", "pid", "started", "place"})
+        self.assertEqual(set(kept["windows"][0]["place"]), {"rect", "normal", "full", "top", "home", "at"})
+        self.assertNotIn("App", self.journal.read_text())
 
     def test_its_monitor_is_still_there_and_is_not_shared(self):
         self.out()
@@ -720,6 +818,66 @@ class Together(Base):
         self.assertIsNotNone(self.pops.feed(6))
         self.assertLess(time.monotonic() - began, .2)
         t.join(3)
+
+    def test_thin_before_it_goes_and_undone_when_it_is_back(self):
+        self.pops.open("1")
+        window = self.pops._out[6]["window"]
+        self.assertIsInstance(window, appmonitor.AppScreen)
+        self.pops.close(6)
+        self.assertEqual([on for on, _ in window._window.thinned], [True, False])
+        self.assertEqual(window._window.thinned[0][1], OLD)
+        self.assertEqual(self.shell.w[1]["rect"], OLD)
+        self.pops.open("1")
+        window = self.pops._out[6]["window"]
+        self.m.leave()                                      # our console window was closed
+        self.assertEqual([on for on, _ in window._window.thinned], [True, False])
+        self.assertEqual((self.shell.w[1]["rect"], self.displays.made), (OLD, {}))
+
+    def test_thin_with_the_real_window(self):
+        shell = self.shell
+
+        class User(Desktop):                                # what thin() asks of Windows, about the same window
+            def GetWindowThreadProcessId(self, hwnd, pid):
+                pid._obj.value = shell.w[hwnd]["pid"]
+                return 1
+
+            def GetWindowRect(self, hwnd, rect):
+                rect._obj.left, rect._obj.top, rect._obj.right, rect._obj.bottom = shell.w[hwnd]["rect"]
+                return True
+
+            def SetWindowPos(self, hwnd, after, x, y, w, h, flags):
+                l, t, r, b = shell.w[hwnd]["rect"]
+                shell.w[hwnd]["rect"] = x, y, x + r - l, y + b - t
+        user = User()
+
+        class Real(OneWindow):
+            def __init__(self, key, label, slot, welcome):
+                self.key, self.label, self.id, self._u = key, label, f"window-{slot}", user
+
+            def monitor(self):
+                return None
+        pops = Popouts(self.apps, self.mouse, window=Real, monitors=self.m)
+        self.addCleanup(pops.stop)
+        pops.open("1")
+        s = pops._out[6]["window"]
+        self.assertEqual((s.state, user.style, user.attributes), ("monitor", 0x80100, (254, 2)))
+        self.assertIsNotNone(s.monitor())
+        s.fall_back("test")                                 # shown the usual way, and still over other windows
+        self.assertEqual((user.style, shell.w[1]["rect"]), (0x80100, OLD))
+        pops.close(6)
+        self.assertEqual((user.style, shell.w[1]["rect"]), (0x100, OLD))
+
+    def test_without_a_driver_everything_is_as_it_was(self):
+        self.displays.able, self.m.on = False, False
+        self.assertEqual(self.pops.open("1"), dict(slot=6, label="App", near=1))
+        window = self.pops._out[6]["window"]
+        self.assertIsInstance(window, Window)
+        self.mouse.attach.assert_called_with(6, window)
+        self.pops.close(6)
+        self.pops.stop()
+        self.assertEqual([on for on, _ in window.thinned], [True, False])
+        self.assertEqual((self.shell.log, self.displays.count, self.m._thread), ([], 0, None))
+        self.assertEqual(list(self.dir.iterdir()), [])
 
     def test_stop_puts_everything_back(self):
         self.shell.add(2, 20, OLD)

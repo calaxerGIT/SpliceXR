@@ -32,7 +32,7 @@ sys.path.insert(0, str(HERE))
 
 from server import Demand, Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
-from splicesend.appmonitor import AppMonitors, on_close, recover  # noqa: E402
+from splicesend.appmonitor import AppMonitors, recover  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
@@ -658,7 +658,7 @@ def share(argv=None):
         if answer != "share" and not (windows and answer == "control"):
             raise SystemExit("Nothing was shared.")
         return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on])
-    mouse, side, feed, window = None, None, None, None
+    mouse, side, feed, window, own = None, None, None, None, None
     watched = Priority(8765).start()
     watched.asked = Demand()
     if windows and not args.no_discord:
@@ -683,10 +683,8 @@ def share(argv=None):
         apps.icons = Icons(apps.desktop.paths)
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
         apps.nudge = mouse.nudge
-        own = None
         try:
             own = AppMonitors(Displays(), MOVED, APART, tell=lambda kind, text: print(f"{kind}: {text}", flush=True))
-            closing = on_close(own.close)  # noqa: F841 (Windows calls it, so it has to stay)
         except Exception as e:   # everything else works without it
             print(f"No app monitors: {e!r}")
         popouts = Popouts(apps, mouse, watched, monitors=own)
@@ -695,6 +693,8 @@ def share(argv=None):
         srv.desk.asked = watched.asked
     except OSError as e:
         raise SystemExit("Port 8765 is busy. Close the other Splice XR window first.") from e
+    if own:
+        own.start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror, monitors = Mirror(), []

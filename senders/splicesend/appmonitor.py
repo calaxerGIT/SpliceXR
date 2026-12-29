@@ -23,13 +23,15 @@ from .vdisplay import DisplayError
 from .windows import _load
 
 MOST = 3             # app monitors at once
-PATIENCE = 3.0       # seconds to get a window onto its monitor before giving up
+PATIENCE = 2.5       # seconds to get a window onto its monitor before giving up. Going back needs time too
 BACK = 1.0           # seconds a window gets to arrive at its old place
 SLACK = 20           # pixels of the monitor a window may leave free. Consoles only grow in whole letters
 SETTLE = .15         # seconds without another program's window before the picture goes on
 OVERSTAY = 6.0       # seconds without a usable picture before the window is captured the old way
 SLEPT = 6.0          # a gap this long between two looks means that the PC was asleep
 EVERY = .15
+RETRY = 2.0          # seconds between attempts to put back a window that would not go
+MISSING = 60.0       # seconds to wait for a window's old monitor, which may need a while after sleep
 WIDE, TALL = ((1280, 720), (1600, 900), (1920, 1080)), ((720, 1280), (900, 1600), (1080, 1920))
 TRAYS = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd")
 DESKS = ("Progman", "WorkerW")
@@ -120,12 +122,12 @@ class Shell:
         self._each = ctypes.WINFUNCTYPE(wintypes.BOOL, H, H, P(wintypes.RECT), wintypes.LPARAM)
         for f, args, res in (
                 (u.EnumDisplayMonitors, [H, H, self._each, wintypes.LPARAM], wintypes.BOOL),
-                (u.FindWindowExW, [H, H, wintypes.LPCWSTR, wintypes.LPCWSTR], H), (u.IsWindow, [H], wintypes.BOOL),
+                (u.FindWindowExW, [H, H, wintypes.LPCWSTR, wintypes.LPCWSTR], H),
                 (u.GetClassNameW, [H, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
                 (u.GetWindowLongW, [H, ctypes.c_int], wintypes.LONG), (u.IsHungAppWindow, [H], wintypes.BOOL),
                 (u.GetLayeredWindowAttributes, [H, P(wintypes.DWORD), P(ctypes.c_ubyte), P(wintypes.DWORD)], wintypes.BOOL),
                 (u.GetWindowPlacement, [H, P(_Placement)], wintypes.BOOL), (u.SetWindowPlacement, [H, P(_Placement)], wintypes.BOOL),
-                (u.ShowWindowAsync, [H, ctypes.c_int], wintypes.BOOL), (u.GetWindow, [H, wintypes.UINT], H),
+                (u.ShowWindowAsync, [H, ctypes.c_int], wintypes.BOOL),
                 (u.OpenInputDesktop, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], H), (u.CloseDesktop, [H], wintypes.BOOL),
                 (u.GetUserObjectInformationW, [H, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, P(wintypes.DWORD)], wintypes.BOOL),
                 (k.GetProcessTimes, [H] + [P(wintypes.FILETIME)] * 4, wintypes.BOOL)):
@@ -144,7 +146,8 @@ class Shell:
         def each(handle, *_):
             info = _Named(ctypes.sizeof(_Named))
             if self._u.GetMonitorInfoW(handle, ctypes.cast(ctypes.byref(info), self._u.GetMonitorInfoW.argtypes[1])):
-                found.append(Screen(info.name, _four(info.monitor), _four(info.work), bool(info.flags & 1)))
+                if info.name.startswith("\\\\.\\"):   # with every monitor off, Windows makes one up, by another name
+                    found.append(Screen(info.name, _four(info.monitor), _four(info.work), bool(info.flags & 1)))
             return True
         self._u.EnumDisplayMonitors(None, None, self._each(each), 0)
         return found
@@ -246,7 +249,7 @@ class Shell:
         info = _Named(ctypes.sizeof(_Named))
         self._u.GetMonitorInfoW(self._u.MonitorFromWindow(hwnd, 2), ctypes.cast(ctypes.byref(info), self._u.GetMonitorInfoW.argtypes[1]))
         return dict(rect=list(outer), normal=list(_four(p.normal)), full=bool(self._u.IsZoomed(hwnd)),
-                    top=bool(self._u.GetWindowLongW(hwnd, -20) & 8), home=info.name)
+                    top=bool(self._u.GetWindowLongW(hwnd, -20) & 8), home=info.name, at=[info.monitor.left, info.monitor.top])
 
     def move(self, hwnd, rect, edge=False):
         """edge: rect is where the visible edge should be, not the whole window."""
@@ -305,8 +308,8 @@ class Journal:
             kept = json.loads(self._path.read_text(encoding="utf-8"))
             for w in kept["windows"]:
                 p = w["place"]
-                if not all(type(n) is int for n in (w["hwnd"], w["pid"], w["started"], *p["rect"], *p["normal"])) or \
-                        len(p["rect"]) != 4 or len(p["normal"]) != 4 or not {"full", "top", "home"} <= set(p):
+                if not all(type(n) is int for n in (w["hwnd"], w["pid"], w["started"], *p["rect"], *p["normal"], *p["at"])) or \
+                        [len(p[k]) for k in ("rect", "normal", "at")] != [4, 4, 2] or not {"full", "top", "home"} <= set(p):
                     raise ValueError
                 self.windows[w["hwnd"]] = w
             self.monitors = {str(d): tuple(r) for d, r in kept["monitors"].items() if len(r) == 4}
@@ -346,35 +349,46 @@ class Journal:
 
 
 def real(screens, ours):
-    """The monitors somebody can see. The primary one always counts, whatever the file says."""
-    return [s for s in screens if s.primary or s.device not in ours]
+    """The monitors somebody can see. While every real one is off, one of ours may even be the primary one."""
+    return [s for s in screens if s.device not in ours]
 
 
-def put_back(shell, hwnd, place, ours, seconds=BACK, sleep=time.sleep):
-    """Return the window to where it was, or as near as today's monitors allow. True once it is on a real one."""
+def shifted(place, home):
+    """The same place on its old monitor, if that one is somewhere else on the desktop now."""
+    dx, dy = home.rect[0] - place["at"][0], home.rect[1] - place["at"][1]
+    return {**place, **{k: [n + (dy if i % 2 else dx) for i, n in enumerate(place[k])] for k in ("rect", "normal")}}
+
+
+def put_back(shell, hwnd, place, ours, seconds=BACK, sleep=time.sleep, sure=False):
+    """Return the window to where it was, or as near as today's monitors allow. True once it is on a real one.
+    sure: ask at least once, even if it is there. A program that hangs may still have our move waiting."""
     end, asked = time.monotonic() + seconds, -1e9
     while True:
         screens, full = real(shell.screens(), ours), place["full"]
         if not screens:
             return False
         home = next((s for s in screens if s.device == place["home"]), None)
+        spot = shifted(place, home) if home else place
         if full:            # it fills whichever monitor its normal place is on
-            goal = fit(place["normal"], [home] if home else screens, place["home"])
+            goal = fit(spot["normal"], [home] if home else screens)
         else:
-            goal = fit(place["rect"], screens, place["home"])
+            goal = fit(spot["rect"], screens, place["home"])
         at = shell.frame(hwnd)
         if at is None:
             return False
         seen = sum(area(meet(at, s.rect)) for s in screens) >= .5 * max(1, area(at)) and not shell.minimized(hwnd)
-        outer = (shell.placement(hwnd) or {}).get("rect")
-        there = shell.full(hwnd) and bool(home is None or meet(at, home.rect)) if full and not shell.hidden(hwnd) else outer and alike(outer, goal)
-        if seen and there:
+        if full and not shell.hidden(hwnd):
+            there = shell.full(hwnd) and bool(home is None or meet(at, home.rect))
+        else:
+            now = shell.placement(hwnd)
+            there = bool(now) and alike(now["rect"], goal)
+        if seen and there and not sure:
             return True
         if time.monotonic() >= end:
             return seen
         if time.monotonic() - asked > .3:   # a window that changes to another monitor's scale resizes itself once more
-            asked = time.monotonic()
-            shell.restore(hwnd, place, goal)
+            asked, sure = time.monotonic(), False
+            shell.restore(hwnd, spot, goal)
         sleep(.03)
 
 
@@ -389,8 +403,8 @@ def recover(path, shell=None, sleep=time.sleep):
             return []
         shell = Shell()
     for hwnd, w in list(journal.windows.items()):
-        screens = {s.device: s.rect for s in shell.screens()}
-        ours = {d for d, r in journal.monitors.items() if screens.get(d) == r}
+        # The file may be old, so a monitor in it is ours only if nothing speaks against it.
+        ours = {s.device for s in shell.screens() if journal.monitors.get(s.device) == s.rect and not s.primary}
         if shell.identity(hwnd) != (w["pid"], w["started"]) or put_back(shell, hwnd, w["place"], ours, sleep=sleep):
             journal.drop(hwnd)
     left = []
@@ -460,11 +474,8 @@ class AppScreen:
             self._failed = -1e9
             return shot
 
-    def find(self):
-        return self._window.find()
-
-    def capture(self, *at):
-        return self._window.capture(*at)
+    def thin(self, on):
+        return self._window.thin(on)
 
     @property
     def taken(self):
@@ -505,7 +516,7 @@ class AppScreen:
 
     def _mine(self, seen):
         """The chosen window, its own dialogs, and other windows of the same program."""
-        if seen.hwnd == self.key[0]:
+        if (seen.hwnd, seen.pid) == self.key:
             return True
         if seen.pid != self.key[1] or seen.kind in TRAYS or seen.kind in DESKS:
             return False
@@ -522,7 +533,7 @@ class AppScreen:
             seen = shell.windows(screen.rect, hwnd)
         except (CaptureError, OSError):
             return False, None, []
-        me = next((w for w in seen if w.hwnd == hwnd), None)
+        me = next((w for w in seen if (w.hwnd, w.pid) == self.key), None)
         frame = me and me.rect
         # A video that fills the whole monitor covers the taskbar too. Otherwise the taskbar is left out.
         shown = screen.rect if frame and covers(frame, screen.rect) else screen.work
@@ -530,7 +541,7 @@ class AppScreen:
         ok = bool(frame) and covers(frame, shown, SLACK) and covers(screen.rect, frame, SLACK)
         strangers, behind = [], False
         for w in seen:
-            if w.hwnd == hwnd:
+            if w is me:
                 behind = True
                 continue
             part = meet(w.rect, shown)
@@ -546,12 +557,12 @@ class AppScreen:
 
     # Going there and coming back
 
-    def pull(self):
-        """Move to a monitor of its own. Returns "" or why not, for the phone."""
+    def pull(self, until):
+        """Move to a monitor of its own by then. Returns "" or why not, for the phone."""
         with self.lock:
             if self.state != "window" or self._ended:
                 return ""
-            owner, shell, hwnd, until = self._owner, self._owner.shell, self.key[0], time.monotonic() + PATIENCE
+            owner, shell, hwnd = self._owner, self._owner.shell, self.key[0]
             who, frame, place = shell.identity(hwnd), shell.frame(hwnd), shell.placement(hwnd)
             if not who or who[0] != self.key[1] or not frame or not place or shell.hung(hwnd):
                 return "Windows would not move this app, so it is shown the usual way."
@@ -560,7 +571,7 @@ class AppScreen:
             try:
                 self._kind = next((w.kind for w in shell.windows(frame, hwnd) if w.hwnd == hwnd), "")
                 owner.journal.add(hwnd, who, place)
-                self.display = owner.make(size_for(frame), until, lambda: self._ended)
+                self.display = owner.make(size_for(frame), until, self._unwanted)
                 if self.display and self._arrive(until):
                     self._good, self._blocked, self._dirty = time.monotonic(), time.monotonic() - SETTLE, True
                     self.state = "monitor"
@@ -575,9 +586,12 @@ class AppScreen:
             self._return()
             return why
 
+    def _unwanted(self):
+        return self._ended or self._owner.closing or not self._owner.on
+
     def _arrive(self, until):
         shell, hwnd, asked = self._owner.shell, self.key[0], -1e9
-        while time.monotonic() < until and not self._ended and not self._owner.closing:
+        while time.monotonic() < until and not self._unwanted():
             if shell.identity(hwnd) != self._who:
                 return False
             screen = next((s for s in shell.screens() if s.device == self.display.device), None)
@@ -598,10 +612,10 @@ class AppScreen:
         self.state = "moving"
         with self._pictures:
             self._let_go_of_pictures()
-        done = True
+        done = alive = True
         try:
             alive = shell.identity(hwnd) == self._who
-            done = not alive or leave or put_back(shell, hwnd, self.place, owner.ours())
+            done = not alive or leave or put_back(shell, hwnd, self.place, owner.ours(), sure=bool(display))
             if display:
                 self._clear_out()
         except Exception as e:
@@ -613,12 +627,14 @@ class AppScreen:
         try:
             if not done and shell.identity(hwnd) == self._who:
                 done = put_back(shell, hwnd, self.place, owner.ours(), .5)
+            if done and alive and not leave:
+                owner.arrived(hwnd, self.place)
+            elif done:
+                owner.journal.drop(hwnd)
         except Exception:
             done = False
-        if done:
-            owner.journal.drop(hwnd)
-        else:
-            owner.later.add(hwnd)      # tried again until it works or the window is gone
+        if not done:
+            owner.later[hwnd] = None   # tried again until it works or the window is gone
         self.state = "ended" if self._ended else "window"
 
     def _clear_out(self):
@@ -705,23 +721,30 @@ class AppMonitors:
         self.journal, self._choice = Journal(journal), choice and Path(choice)
         self.tell = tell or (lambda kind, text: None)
         self.closing = self.paused = False
-        self.later = set(self.journal.windows)   # windows that still have to go back
-        self._out, self._lock, self._made, self._gone = [], threading.RLock(), set(self.journal.monitors), set(self.journal.monitors)
+        # Windows that still have to go back. Those that only wait for their old monitor: until when, and where they are.
+        self.later = dict.fromkeys(self.journal.windows)
+        old = set(self.journal.monitors) - {s.device for s in self.shell.screens() if s.primary}
+        self._out, self._lock, self._made, self._gone = [], threading.RLock(), set(old), set(old)
         self._pulling = threading.Lock()
         self._able, self._locked, self._woke = (-1e9, False), False, time.time()
         self._checked = self._retried = -1e9
+        self.leave = self.close        # what to do when the PC's owner closes our window
         self._thread, self._stop = None, threading.Event()
         try:
             self.on = bool(self._choice) and self._choice.read_text(encoding="utf-8").strip() == "on"
         except (OSError, ValueError):
             self.on = False
+
+    def start(self):
+        """Put back what an earlier run could not. Only once no other copy of this program can be running."""
         if self.later:
             self._begin()
 
     def _begin(self):
+        """Nothing runs, and Windows is told nothing, before the first window needs it."""
         with self._lock:
             if self._thread is None:
-                self._woke = time.time()
+                self._woke, self._told = time.time(), on_close(lambda: self.leave())
                 self._thread = threading.Thread(target=self._watch, daemon=True)
                 self._thread.start()
 
@@ -750,26 +773,54 @@ class AppMonitors:
         return self.on
 
     def screen(self, window, near):
-        """Wrap a chosen window. Nothing moves before pull()."""
-        return AppScreen(self, window, near)
+        """Wrap a chosen window if it is to get a monitor. Nothing moves before pull()."""
+        return AppScreen(self, window, near) if self.on and self.available() else window
 
     def pull(self, screen):
         """"" if the app has its monitor or the owner does not want that, or why not. Takes a few seconds at most."""
-        if not self.on or self.closing or not isinstance(screen, AppScreen):
+        if not self.on or self.closing:
             return ""
-        if not self.available():
-            return "App monitors are not available on the PC, so this app is shown the usual way."
-        with self._pulling:
+        if not isinstance(screen, AppScreen):
+            return "" if self.available() else "App monitors are not available on the PC, so this app is shown the usual way."
+        until = time.monotonic() + PATIENCE
+        if not self._pulling.acquire(timeout=PATIENCE):
+            return "Another app is still on its way, so this one is shown the usual way."
+        try:
             if len(self._screens()) >= MOST:
                 return "Three apps already have a monitor, so this one is shown the usual way."
             if self.shell.locked():
                 return "The PC is locked, so this app is shown the usual way."
             with self._lock:
                 self._out.append(screen)
+            self.later.pop(screen.key[0], None)
             self._begin()
-            why = screen.pull()
+            why = screen.pull(until)
             self._forget()
             return why
+        finally:
+            self._pulling.release()
+
+    def arrived(self, hwnd, place):
+        """That window is on a real monitor again. If its old one is missing, it may still come back."""
+        if self.closing or any(s.device == place["home"] for s in self.shell.screens()):
+            self.later.pop(hwnd, None)
+            self.journal.drop(hwnd)
+        else:
+            self.later[hwnd] = time.monotonic() + MISSING, self.shell.frame(hwnd)
+
+    def _bring_back(self, hwnd):
+        w, waits = self.journal.windows.get(hwnd), self.later.get(hwnd)
+        if w and self.shell.identity(hwnd) == (w["pid"], w["started"]):
+            if waits and time.monotonic() < waits[0] and self.shell.frame(hwnd) == waits[1]:
+                if all(s.device != w["place"]["home"] for s in self.shell.screens()):
+                    return
+                waits = None
+            if not waits:
+                if put_back(self.shell, hwnd, w["place"], self.ours(), .1):
+                    self.arrived(hwnd, w["place"])
+                return
+        self.later.pop(hwnd, None)     # gone, or somebody has moved it since, or its monitor stays away
+        self.journal.drop(hwnd)
 
     def _screens(self):
         with self._lock:
@@ -816,7 +867,7 @@ class AppMonitors:
                 self.displays.remove(one.key)
         thread = threading.Thread(target=work, daemon=True)
         thread.start()
-        while thread.is_alive() and time.monotonic() < until and not unwanted() and not self.closing:
+        while thread.is_alive() and time.monotonic() < until and not unwanted():
             thread.join(.05)
         with lock:
             if not got:
@@ -871,13 +922,13 @@ class AppMonitors:
             self._forget()
         if self._gone:
             self.ours()
-        for hwnd in list(self.later) if now - self._retried > 2 or now < self._retried else ():
-            self._retried = now
-            w = self.journal.windows.get(hwnd)
-            if not w or self.shell.identity(hwnd) != (w["pid"], w["started"]) or \
-                    put_back(self.shell, hwnd, w["place"], self.ours(), 0.1):
-                self.later.discard(hwnd)
-                self.journal.drop(hwnd)
+        if self.later and not 0 <= now - self._retried <= RETRY and self._pulling.acquire(False):
+            try:                       # not while one of them may be pulled out again
+                self._retried = now
+                for hwnd in list(self.later):
+                    self._bring_back(hwnd)
+            finally:
+                self._pulling.release()
 
     def close(self):
         """Every window back, then every monitor away. Safe to call twice and from any thread."""
@@ -885,8 +936,9 @@ class AppMonitors:
         ends = [threading.Thread(target=s.end, daemon=True) for s in self._screens()]
         for t in ends:                 # side by side, because Windows gives a closed window five seconds
             t.start()
+        end = time.monotonic() + 4
         for t in ends:
-            t.join(4)
+            t.join(max(0, end - time.monotonic()))
         self._forget()
         self._stop.set()
         try:

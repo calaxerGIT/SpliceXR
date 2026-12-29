@@ -138,7 +138,7 @@ class Popouts:
         self._lock, self._out = threading.RLock(), {}
         self.monitors = monitors   # appmonitor.AppMonitors, or None
         if monitors:
-            apps.away = monitors.away
+            apps.away, monitors.leave = monitors.away, self.stop
 
     def _welcome(self, key):
         try:
@@ -182,7 +182,7 @@ class Popouts:
             self._mouse.detach(slot)
             out["window"].thin(False)
             out["stream"].stop(0)
-            if self.monitors:
+            if hasattr(out["window"], "end"):
                 out["window"].end()   # back to its place on the PC
         return bool(out)
 
