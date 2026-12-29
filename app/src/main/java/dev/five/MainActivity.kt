@@ -181,6 +181,22 @@ private class Router(val relay: Relay) {
         feeds.forEach { it.invalidate() }
     }
     @Volatile var priority = 0
+    var scope = PanelScope()
+        private set
+
+    fun toggleSolo(id: Int) {
+        val previous = scope
+        scope = previous.toggle(id)
+        priority = id
+        generation++
+        clear()
+        // Keep the selected image and its decoder loop alive when possible.
+        feeds.forEach {
+            if (previous.includes(it.idNumber) != scope.includes(it.idNumber)) it.restart()
+            else it.invalidate()
+        }
+    }
+
     fun promote(id:Int) {
         priority = id
         feeds.forEach { it.invalidate() }
@@ -240,7 +256,7 @@ private class Router(val relay: Relay) {
     private fun send(session: Selection, kind: String, value: String = "") {
         if (worker.isShutdown) return
         val epoch = generation
-        if (paused || unavailable != null) return
+        if (!scope.allows(session.view.idNumber, paused, unavailable)) return
         worker.execute {
             if (generation != epoch) return@execute
             if (kind != "drop" && current !== session) return@execute
@@ -301,7 +317,7 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
         started = SystemClock.elapsedRealtime()
         stats = if (router.paused) "Paused" else router.unavailable ?: "Connecting…"
         invalidate()
-        if (router.paused || router.unavailable != null) return
+        if (!router.scope.allows(idNumber, router.paused, router.unavailable)) return
         val pool = Executors.newSingleThreadScheduledExecutor()
         loop = pool
         val policy = StreamPolicy()
@@ -405,19 +421,34 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
         val bar = 100f * unit
         val w = width.toFloat()
         val h = (height - bar).coerceAtLeast(1f)
-        val buttonWidth = w / 3
-        for (i in 0..2) {
+        val included = router.scope.includes(idNumber)
+        val buttonWidth = w / 4
+        for (i in 0..3) {
             val left = i * buttonWidth
             val label = when (i) {
                 0 -> if (router.saver) "Saver on" else "Saver off"
                 1 -> if (router.paused) "Resume" else "Pause all"
-                else -> "Drop"
+                2 -> when {
+                    !included -> "Switch"
+                    router.scope.solo == idNumber -> "Show all"
+                    else -> "Solo"
+                }
+                else -> if (included && !router.paused) "Drop" else "—"
             }
-            paint.color = if (i == 0 && router.saver) Color.rgb(28,97,90) else Color.rgb(33,48,71)
+            paint.color = if ((i == 0 && router.saver) || (i == 2 && router.scope.solo == idNumber)) Color.rgb(28,97,90) else Color.rgb(33,48,71)
             canvas.drawRoundRect(left+4*unit,56*unit,left+buttonWidth-4*unit,94*unit,7*unit,7*unit,paint)
-            paint.textSize = min(15*unit,w/21)
+            paint.textSize = min(15*unit,w/30)
             paint.color = Color.WHITE
             canvas.drawText(label,left+(buttonWidth-paint.measureText(label))/2,80*unit,paint)
+        }
+        if (!included) {
+            paint.color = Color.rgb(153,181,203)
+            paint.textSize = min(16f * unit, w / 25)
+            canvas.drawText(names[idNumber], 9*unit, 26*unit, paint)
+            val active = names[requireNotNull(router.scope.solo)]
+            val hint = if (router.paused) "All screens paused" else "Solo · $active"
+            canvas.drawText(hint, 12*unit, bar + h/2, paint)
+            return
         }
         if (frame == null) {
             paint.color = Color.rgb(153,181,203)
@@ -464,9 +495,10 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
         if (e.actionMasked == MotionEvent.ACTION_UP) {
             if (e.y in 54*unit..98*unit) {
                 when {
-                    e.x < width / 3f -> router.toggleSaver()
-                    e.x < width * 2f / 3f -> router.togglePause()
-                    !router.paused -> router.drop(this)
+                    e.x < width / 4f -> router.toggleSaver()
+                    e.x < width / 2f -> router.togglePause()
+                    e.x < width * .75f -> router.toggleSolo(idNumber)
+                    !router.paused && router.scope.includes(idNumber) -> router.drop(this)
                 }
             }
             else if (e.y < 100*unit) router.clear()
