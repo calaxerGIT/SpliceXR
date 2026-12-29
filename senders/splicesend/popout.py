@@ -34,7 +34,7 @@ class Feed:
     def __init__(self):
         self._lock, self._now, self._count = threading.Condition(), None, 0
         self.asked = time.monotonic()
-        self._closed = False
+        self._closed, self._taken = False, 0
 
     def publish(self, slot, jpeg):
         with self._lock:
@@ -42,8 +42,9 @@ class Feed:
                 return
             if not self._now or self._now[2] != jpeg:   # the same one again only shows that it is still there
                 self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
+                self._taken = getattr(jpeg, "taken", time.monotonic())
                 self._lock.notify_all()
-            self._now = time.monotonic() + 1.5, self._count, jpeg
+            self._now = time.monotonic() + 1.5, self._count, jpeg, self._taken
 
     def wait_for_frame(self, number, timeout):
         with self._lock:
@@ -56,6 +57,7 @@ class Feed:
             self._lock.notify_all()
 
     def latest(self):
+        """(number, JPEG, when it was taken), or None."""
         with self._lock:
             self.asked = time.monotonic()
             return self._now[1:] if self._now and self._now[0] > self.asked else None
