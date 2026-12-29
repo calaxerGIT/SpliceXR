@@ -166,11 +166,28 @@ with sync_playwright() as p:
     g.wait_for_timeout(4500)
     print("changed on the PC:", g.locator("#faders output").nth(0).inner_text(), "| faders left", g.locator("#faders .fader").count())
     assert g.locator("#faders output").nth(0).inner_text() == "30%" and g.locator("#faders .fader").count() == 2
+    # pinch sounds beside the PC's sound: the same context, and the tone goes on
+    g.evaluate("navigator.audioSession||Object.defineProperty(navigator,'audioSession',{value:{type:'playback'}})")
+    g.evaluate("window.ticking=setInterval(()=>chirp('click'),100)")
+    a = g.evaluate(LISTEN, 2)
+    print("with ticks:", a, g.evaluate("navigator.audioSession.type"))
+    assert abs(a["hz"]-440) < 6 and a["quiet"] < .04 and g.evaluate("navigator.audioSession.type") == "playback"
+    opened = tone.opened
+    g.evaluate("document.querySelector('#soundb').click()")
+    g.wait_for_timeout(600)
+    a = g.evaluate(LISTEN, 1)
+    print("ticks alone:", a["peak"], g.evaluate("navigator.audioSession.type"))
+    assert a["peak"] == 0 and tone.opened == opened and not tone.out and g.evaluate("[navigator.audioSession.type,EARS.state]") == ["ambient", "running"]
+    g.evaluate("clearInterval(ticking);document.querySelector('#soundb').click()")
+    g.wait_for_timeout(1500)
+    a = g.evaluate(LISTEN, 1)
+    print("PC sound again:", a)
+    assert abs(a["hz"]-440) < 9 and g.evaluate("navigator.audioSession.type") == "playback"
     # stops
     g.evaluate("setShade(true)")
     g.wait_for_timeout(1500)
     print("everything hidden: listeners", len(tone.out), g.locator("#listen").get_attribute("aria-pressed"))
-    assert not tone.out
+    assert not tone.out and g.evaluate("chirp('click')||EARS.state") == "suspended"
     seen = mix.asked
     g.wait_for_timeout(3000)
     assert mix.asked == seen

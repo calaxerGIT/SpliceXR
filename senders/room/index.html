@@ -725,6 +725,7 @@ async function listen(on){
  try{
   if(navigator.audioSession)navigator.audioSession.type='playback' // heard with the ring switch on silent, too
   ears||=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})
+  if(cut){gainer.connect(ears.destination);cut=false}
   const ready=ears.resume();listening=true;soundFace();soundSay('Connecting…')
   if(!player){const url=URL.createObjectURL(new Blob([PLAYER],{type:'text/javascript'}));await ears.audioWorklet.addModule(url);URL.revokeObjectURL(url)
    player=new AudioWorkletNode(ears,'pc-sound',{numberOfInputs:0,outputChannelCount:[2]});gainer=ears.createGain();gainer.gain.value=phoneLoud;player.connect(gainer).connect(ears.destination)
@@ -756,6 +757,40 @@ async function follow1(){ // keeps the request open, and opens it again after a 
   if(!listening||hearing!==me)return
   soundSay(why||'Reconnecting…');await new Promise(f=>setTimeout(f,wait));wait=Math.min(4000,wait*2)}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&listening&&ears?.state!=='running')ears.resume().catch(()=>{})})
+// Pinch sounds, made here. They share the PC sound's AudioContext. Alone they are 'ambient', which mixes with other
+// apps' music and follows the ring switch. While PC sound plays, its 'playback' stays and they are only added to it.
+gesture('ticks','Pinch sounds','A soft tick for a click, rising ticks while a hold fills its ring, a falling sound when it is cancelled. Needs one tap with a finger first.')
+const NOTE={click:[1500,1150,.035,.05],step0:[620,640,.03,.03],step1:[740,760,.03,.03],step2:[880,900,.03,.03],step3:[1050,1070,.03,.03],done:[1250,1650,.09,.05],cancel:[520,260,.13,.05]} // from Hz, to Hz, seconds, loudness
+let chimes=null,earned=false,voice=null,chimed=-1e9,chimedAs='',asleep=0,cut=false // cut: PC sound is off, so nothing left of it may play
+function doze(){if(!listening)ears?.suspend().catch(()=>{})}
+function wake(){ // called when a pinch starts, so that the sound is ready when it ends
+ if(!earned||WATCH||shade||document.hidden||!can('ticks'))return false
+ clearTimeout(asleep);asleep=setTimeout(doze,30000)
+ if(!listening){
+  if(player&&!cut){cut=true;gainer.disconnect();player.port.postMessage({rate:0,pcm:new Int16Array(0)})}
+  if(navigator.audioSession&&navigator.audioSession.type!=='ambient')navigator.audioSession.type='ambient'
+  ears.resume().catch(()=>{})}
+ return true}
+function chirp(name){
+ const t=performance.now();if(!wake()||t-chimed<45&&(name===chimedAs||name!=='cancel'&&name!=='done'))return
+ chimed=t;chimedAs=name
+ if(ears.state==='running')note(name);else ears.resume().then(()=>{if(performance.now()-t<150&&!shade)note(name)}).catch(()=>{})}
+function note(name){ // one voice: a new sound ends the one before it
+ const[f,to,len,loud]=NOTE[name],o=ears.createOscillator(),g=ears.createGain(),t=ears.currentTime+.005
+ if(voice){voice.g.gain.cancelScheduledValues(t);voice.g.gain.setTargetAtTime(0,t,.004);voice.o.stop(t+.03)}
+ o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+len)
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(loud,t+.004);g.gain.setTargetAtTime(0,t+.004,len/3)
+ o.connect(g).connect(chimes);o.start(t);o.stop(t+len*2+.02);const v=voice={o,g};o.onended=()=>{g.disconnect();if(voice===v)voice=null}}
+function filling(h,v){ // v: how full the ring is. Four ticks on the way
+ const n=v>0?1+Math.min(3,Math.floor(v*4)):0;if(n===(h.fill||0))return
+ if(n>(h.fill||0))chirp('step'+(n-1));else if(h.fill>1)chirp('cancel')
+ h.fill=n}
+addEventListener('click',e=>{ // phones let sound start only inside a real tap
+ if(!e.isTrusted||earned&&ears.state!=='interrupted'||WATCH||shade||!can('ticks'))return
+ try{if(!listening&&navigator.audioSession)navigator.audioSession.type='ambient'
+  ears||=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})
+  if(!chimes){chimes=ears.createGain();chimes.connect(ears.destination)}
+  ears.resume().then(()=>{earned=true;clearTimeout(asleep);asleep=setTimeout(doze,30000)}).catch(()=>{})}catch{}},true)
 // The mixer in the settings. It asks the PC only while it can be seen.
 if(window.spliceSound){
  $('mixer').hidden=false;const box=$('faders'),mine=$('mine'),rows=new Map();let seenNow=false
@@ -1096,8 +1131,8 @@ function apply(p,m,hands){const k=m.d/p.d,[dx,dy]=local(m.x-p.x,m.y-p.y)
 const handMouse=()=>!session&&solo&&active&&!locked&&!!S[cur].live&&!!window.spliceControl
 let pointer=null,hover={x:-9,y:-9},lostAt=-1e9
 const aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}) // exactly where the thumb and finger meet
-function dropTab(h){if(h.tab){tell('tabcancel',h.tab.at);h.tab=null}}
-function dropMouse(h){dropTab(h);if(h.mouse?.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
+function dropTab(h){if(h.tab){chirp('cancel');tell('tabcancel',h.tab.at);h.tab=null}}
+function dropMouse(h){dropTab(h);if(h.mouse?.ring>.25&&(h.pin||h.spent))chirp('cancel');if(h.mouse?.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
 function pointing(){ // the open hand moves the PC's pointer
  if(!handMouse())return
  if(!seen.includes(pointer))pointer=seen.find(h=>!h.wait)||null
@@ -1649,7 +1684,7 @@ function readHands(list,now){
   else if(taps.every(t=>t.mouse.opened!==undefined)){
    // The PC has one pointer. Queue clicks in release order with a stable tie break.
    taps.sort((a,b)=>a.mouse.opened-b.mouse.opened||a.start-b.start||a.mouse.at.x-b.mouse.at.x)
-   for(const {h,mouse} of taps){h.flash=now+HAND.flash;tell('click',mouse.at)}
+   for(const {h,mouse} of taps){chirp('click');h.flash=now+HAND.flash;tell('click',mouse.at)}
    two.taps=null
   }
  }
@@ -1673,6 +1708,7 @@ function dockHit(p){
  return hit}
 function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');on?.classList?.add('aim')}
 function press(h,now){
+ wake();h.fill=0
  h.from=h.physical&&{...h.physical}
  if(session){const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{at,hit:dockHit(at),from:tree.scrollLeft}});return}
  h.dock=null
@@ -1704,13 +1740,14 @@ function carry(h,now){
    m.still||={x:(h.from||p).x,y:(h.from||p).y,t:h.t0}
    if(Math.hypot(p.x-m.still.x,p.y-m.still.y)>HAND.still)m.still={x:p.x,y:p.y,t:now}
    m.ring=Math.max(0,(now-m.still.t-HAND.ring)/(HAND.right-HAND.ring))
-   if(m.ring>=1){m.kind='done';m.ring=0;h.flash=now+HAND.flash;tell('right',m.at)}
+   filling(h,m.ring)
+   if(m.ring>=1){chirp('done');m.kind='done';m.ring=0;h.flash=now+HAND.flash;tell('right',m.at)}
   }
   if(m.kind==='drag'){const e=aimed(h);m.at=where(e);tell('move',m.at)}
   return}
  const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=1/(scale*rad)
- if(h.x1){if(Math.hypot(dx,dy)<26){if(now-h.t0>=1000){const s=h.x1.s;h.x1=null;h.spent=true;h.flash=now+HAND.flash;holdX();showX();shut(s)}return}
-  h.x1=null;holdX()}
+ if(h.x1){if(Math.hypot(dx,dy)<26){filling(h,(now-h.t0-HAND.ring)/(1000-HAND.ring));if(now-h.t0>=1000){chirp('done');const s=h.x1.s;h.x1=null;h.spent=true;h.flash=now+HAND.flash;holdX();showX();shut(s)}return}
+  h.x1=null;holdX();filling(h,0)}
  if(h.corner){if(!h.moved&&Math.hypot(dx,dy)<10)return;if(!h.moved){h.moved=true;Object.assign(h.corner,(t=>({dx:t.x-h.x0,dy:t.y-h.y0}))(tipOf(h.corner.s,h.corner.i)))}busy='screen';resize(h.corner,h);return}
  if(!h.moved&&Math.hypot(dx,dy)<16&&!(h.screen>=0&&Math.hypot(yaw-h.yaw,pitch-h.pitch)>5))return // turning the phone while holding a screen carries it too
  if(!h.moved){h.moved=true;if(h.screen>=0)select(h.screen)}
@@ -1727,17 +1764,19 @@ function release(h,now){
  const m=h.mouse;dropMouse(h)
  if(h.dock){const d=h.dock;h.dock=null;if(d.lift){endLift(h.spent?null:h);return}
   if(h.spent||d.moved||!session)return
-  h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();return}
- {const x=h.x1;h.x1=null;if(x){holdX();if(!h.spent)hint('Hold the ✕ for a second to close '+x.s.n);return}}
+  h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();if(hit)chirp('click');return}
+ {const x=h.x1;h.x1=null;if(x){holdX();filling(h,0);if(!h.spent)hint('Hold the ✕ for a second to close '+x.s.n);return}}
  if(h.spent){if(h.corner?.hold)sized(h.corner);return}
  if(now-h.t0<HAND.glimpse)return // closed in one picture only: the tracker slipped
- if(m){if(m.kind==='tap'){if(m.ring>.45)hint('Let go early, so nothing was clicked');else{h.flash=now+HAND.flash;tell('click',m.at)}}return}
+ if(m){if(m.kind==='tap'){if(m.ring>.45){chirp('cancel');hint('Let go early, so nothing was clicked')}else{chirp('click');h.flash=now+HAND.flash;tell('click',m.at)}}return}
  if(h.moved&&h.corner){sized(h.corner);return}
  if(h.moved){const s=S[h.screen],on=s?.pop&&h.at===now&&over(h);h.told=false
   if(on)sendBack(s);else if(s)remember(s);return}
  if(h.button)h.button.click()
  else if(solo)closeOne()
  else if(h.screen>=0)openOne(h.screen)
+ else return
+ chirp('click')
 }
 const BONES=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]]
 let drawn=[] // the hands as last drawn, also sent to the live view window on the PC
