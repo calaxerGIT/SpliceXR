@@ -1344,7 +1344,7 @@ let last=0
 function tick(t){
  if(t-last>120&&!document.hidden){last=t
   draw(S[cur]);paint();draw(S[(t/480|0)%S.length]) // the selected screen refreshes faster, as in the app
-  if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
+  if(byLook&&!window.pcTyping&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
    if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
  watch(t)
  requestAnimationFrame(tick)}
@@ -2063,7 +2063,7 @@ $('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;s.k=1;s.wide=null;place(s)
  if(a==='move')$('mh').textContent='If you allowed movement, tap Move my phone again to start it.'}
 const ro=new ResizeObserver(()=>{stage.classList.toggle('wide',(full||lying.matches)&&room.clientWidth>room.clientHeight*1.5);view();if(fit)seeAll(true);paint()});ro.observe(room)
 // The live view: the phone sends where it looks and what is open, and a window on the PC draws the same.
-$('fresh').onclick=()=>location.reload()
+$('fresh').onclick=()=>{if(!window.pcTyping)location.reload()}
 const near2=n=>Math.round(n*100)/100
 async function mirror(){
  for(let wait=0;;){
@@ -2074,7 +2074,7 @@ async function mirror(){
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
    const a=r.ok?await r.json():{};wait=a.watching?60:2000
    if(a.build&&window.spliceBuild&&a.build!==window.spliceBuild&&$('fresh').hidden){
-    if(stream||moving||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
+    if(window.pcTyping||stream||moving||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
     else location.reload()}}catch{wait=3000}}}
 // The live view window reloads itself when this page has been updated on the PC.
 async function stayNew(){const get=()=>fetch('/',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.text():'').catch(()=>''),was=await get()

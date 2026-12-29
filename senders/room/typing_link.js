@@ -21,13 +21,18 @@ if (!WATCH && window.spliceControl) {
     dialog.replaceChildren();
     window.pcTyping = false;
   }
+  function disconnected() {
+    if (!panel?.preserveDraft()) return closeTyping();
+    clearTimeout(poll);
+    owner = null; // Reject late replies. Keep the local draft until explicit dismissal.
+  }
   window.closeTyping = closeTyping;
   dialog.oncancel = closeTyping;
   document.addEventListener('visibilitychange', () => { if (document.hidden) closeTyping(); });
   window.addEventListener('pagehide', closeTyping);
 
   button.onclick = async () => {
-    if (shade || locked || owner) return hint('Unlock the view first.');
+    if (shade || locked || window.pcTyping) return hint('Unlock the view first.');
     dismissApps();
     letGo(true);
     window.hideWrist?.();
@@ -41,7 +46,7 @@ if (!WATCH && window.spliceControl) {
       if (!current()) throw Error();
       if (response.status === 403 || response.status === 409) {
         if (response.status === 403) button.remove();
-        closeTyping();
+        disconnected();
         hint('Permission or window changed. Check the PC before retrying.');
       }
       if (!response.ok) throw Error();
@@ -70,7 +75,7 @@ if (!WATCH && window.spliceControl) {
           await post('/typing-target', {target});
           if (current()) poll = setTimeout(verify, 1500);
         } catch {
-          if (current()) closeTyping();
+          if (current()) disconnected();
         }
       }
       poll = setTimeout(verify, 1500);

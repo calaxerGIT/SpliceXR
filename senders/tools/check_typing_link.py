@@ -26,6 +26,42 @@ with phone.phone_server(Desk(), "owner", 0, Mock(admin=False)) as srv, sync_play
     page.goto(srv.origin)
     assert not page.locator("#pcType").count()
     srv.typing = Typing(target)
+    def expose_look(route):
+        response = route.fetch()
+        body = response.text().replace("function tick(t){", """
+        window.testLook = () => { mode(true); aim(S[3]); };
+        window.lookState = () => [cur, under()];
+        function tick(t){""")
+        route.fulfill(response=response, body=body)
+
+    page.route(srv.origin + "/", expose_look)
+    srv.mirror = phone.Mirror()
+    update = threading.Event()
+    page.route("**/mirror", lambda route: route.fulfill(json={"watching": True,
+               "build": "test-update" if update.is_set() else ""}))
+    page.reload()
+    page.locator("#pcType").evaluate("b=>b.click()")
+    page.get_by_text("Type here", exact=True).click()
+    draft = page.locator("dialog textarea")
+    draft.fill("unsent")
+    selected = page.evaluate("lookState()[0]")
+    assert selected != 3
+    page.evaluate("testLook()")
+    page.wait_for_function("lookState()[1] === 3")
+    page.wait_for_timeout(750)
+    assert page.evaluate("lookState()[0]") == selected
+    assert draft.input_value() == "unsent"
+    update.set()
+    page.wait_for_function("!document.getElementById('fresh').hidden")
+    page.evaluate("document.getElementById('fresh').click()")
+    assert draft.input_value() == "unsent"
+    srv.typing = None  # A restarted sender has no permission.
+    page.locator("dialog textarea[readonly]").wait_for()
+    assert draft.input_value() == "unsent" and page.locator("dialog #send").is_disabled()
+    target.send.assert_not_called()
+    page.get_by_label("Close typing").click()
+    update.clear()
+    srv.typing = Typing(target)
     page.reload()
     for action in ("lock", "shade", "target", "permission"):
         page.locator("#pcType").evaluate("b=>b.click()")

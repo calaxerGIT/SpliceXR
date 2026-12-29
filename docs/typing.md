@@ -2,7 +2,7 @@
 
 **NOT FOR USE YET. This branch needs an independent security review.**
 
-After choosing control, type `typing` at the separate PC prompt for this session only. Enter declines. Even remembered control asks again. In shortcuts tap Type, verify the named foreground window, then tap Type here. The PC issues one opaque target via POST /typing-target. It binds an app card to a window property that disappears on destruction. A new selection invalidates the old one. The phone checks every 1.5 seconds while open. Every send checks again. The two routes share a limit of ten requests per second. Loss of permission or a changed target discards the panel. A request already received may still complete.
+Sharing starts with typing off. The link and capture continue while the PC waits for an answer. If the phone page was already open when you approved typing, reload it. After choosing control, type `typing` at the separate PC prompt for this session only. Enter declines. Even remembered control asks again. In shortcuts tap Type, verify the named foreground window, then tap Type here. The PC issues one opaque target via POST /typing-target. It binds an app card to a window property that disappears on destruction. A new selection invalidates the old one. The phone checks every 1.5 seconds while open. Every send checks again. The two routes share a limit of ten requests per second. While typing, automatic screen selection and page updates wait. If permission or the target changes, any unsent draft stays read-only in memory until dismissal. Closing or hiding the page clears it. A request already received may still complete.
 
 ## Phone
 
@@ -45,7 +45,7 @@ result = keyboard.text(hwnd, action["text"]) if "text" in action else keyboard.k
 reply = {"ok": True} if result is True else {"ok": False, "why": result}
 ```
 
-Check identity with `is True` because refusal strings are truthy. Text is limited to 2,000 Unicode code points before filtering. Longer requests and unpaired surrogates are rejected. Line breaks become spaces, including one space per CRLF. Other control characters are removed. Only an explicit Python `keep_lines=True` preserves breaks as Unicode carriage returns, which some apps interpret as submission. Keep that option out of the phone route. The only key names are Enter, Backspace, Tab, Escape, ArrowLeft, ArrowUp, ArrowRight and ArrowDown.
+Check identity with `is True` because refusal strings are truthy. Text is limited to 2,000 Unicode code points before filtering. Longer requests and unpaired surrogates are rejected. Line breaks become spaces, including one space per CRLF. Other control characters, directional marks, soft hyphens and Unicode tags are removed. ZWJ and ZWNJ are preserved. Subdivision flag emoji that use tags may appear as a black flag. Only an explicit Python `keep_lines=True` preserves breaks as Unicode carriage returns, which some apps interpret as submission. Keep that option out of the phone route. The only key names are Enter, Backspace, Tab, Escape, ArrowLeft, ArrowUp, ArrowRight and ArrowDown.
 
 Each batch of up to 32 characters uses UTF-16 key-down and key-up events. The sender checks for the default input desktop, matching foreground window, readable process identity and non-elevated token. It blocks known Windows security hosts and held modifiers and checks focus again before SendInput. A short event count is a failure. Earlier batches may already have reached the PC.
 

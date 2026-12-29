@@ -103,3 +103,29 @@ class Link(unittest.TestCase):
             self.assertFalse(ask())
             self.assertFalse(ask())
             self.assertTrue(ask())
+
+    def test_unanswered_prompt_does_not_block_link_or_grant_access(self):
+        waiting, release, stop = threading.Event(), threading.Event(), threading.Event()
+
+        def answer():
+            waiting.set()
+            return release.wait(3)
+
+        with patch("phone.is_admin", return_value=False), patch("phone.typing_link.ask", answer), \
+                patch("phone.typing_link.Typing", return_value=Typing(self.target)):
+            phone.offer_typing(self.srv, stop)
+            self.assertTrue(waiting.wait(1))
+            self.assertIsNone(self.srv.typing)
+            self.assertEqual(self.post({})[0], 403)
+            client = http.client.HTTPConnection(*self.srv.server_address, timeout=2)
+            client.request("GET", "/", headers={"Tailscale-User-Login": "owner"})
+            self.assertNotIn(b"window.spliceTyping =", client.getresponse().read())
+            client.close()
+            release.set()
+            for _ in range(100):
+                if self.srv.typing:
+                    break
+                threading.Event().wait(.01)
+            self.assertIsNotNone(self.srv.typing)
+            with phone.phone_server(Desk(), "owner", 0, Mock(admin=False)) as fresh:
+                self.assertIsNone(fresh.typing)

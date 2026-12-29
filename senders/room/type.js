@@ -101,8 +101,9 @@ window.spliceTyping = function (parent, send, onClose) {
     box.focus();
   };
 
+  let expired = false;
   async function deliver(action) {
-    if (busy) return;
+    if (expired || busy) return;
     stop();
     if ('text' in action) {
       if (!action.text) return stop('Type something first.');
@@ -123,6 +124,7 @@ window.spliceTyping = function (parent, send, onClose) {
       if ('text' in action && box.value === action.text) box.value = '';
       status.textContent = 'Sent.';
     } catch {
+      if (expired) return;
       status.textContent = 'text' in action ?
         'Send failed. Some text may already have been typed. Check the PC before retrying.' :
         'Send failed. Check the PC before retrying.';
@@ -130,7 +132,7 @@ window.spliceTyping = function (parent, send, onClose) {
       clearTimeout(timer);
       pending = null;
       busy = false;
-      buttons.forEach(button => button.disabled = false);
+      if (!expired) buttons.forEach(button => button.disabled = false);
     }
   }
   find('#send').onclick = () => deliver({text: box.value});
@@ -163,6 +165,16 @@ window.spliceTyping = function (parent, send, onClose) {
   return {
     close,
     open() { panel.hidden = false; },
+    preserveDraft() {
+      if (!box.value) return false;
+      expired = true;
+      pending?.abort();
+      pause();
+      box.readOnly = true;
+      root.querySelectorAll('div button').forEach(button => button.disabled = true);
+      status.textContent = 'Connection changed. Check the PC and copy your draft before closing.';
+      return true;
+    },
     destroy() {
       pending?.abort();
       close();

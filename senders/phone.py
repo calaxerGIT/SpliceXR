@@ -628,7 +628,7 @@ def account(status):
 
 
 def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=()):
-    """Start the phone link. Returns the running Tailscale process, or None."""
+    """Start the phone link. Return (Tailscale process, phone server), or None."""
     exe = find_tailscale()
     if not exe:
         print("\nPhone link: Tailscale is not installed on this PC. Get it from https://tailscale.com/download,\n"
@@ -643,8 +643,6 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
     srv.apps, srv.popouts, srv.icons, srv.screens = apps, popouts, apps and apps.icons, screens
     if mouse:
-        if apps and not mouse.admin and not is_admin() and typing_link.ask():
-            srv.typing = typing_link.Typing()
         try:
             srv.clip = WindowsClipboard()
         except OSError as e:
@@ -666,7 +664,27 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     print(f"\nPhone link: https://{name}/  (only for {login})\n"
           "If Tailscale prints a link below, open it once to switch on HTTPS.", flush=True)
     # In the foreground, so the link ends with this program.
-    return subprocess.Popen([exe, "serve", str(PHONE_PORT)])
+    return subprocess.Popen([exe, "serve", str(PHONE_PORT)]), srv
+
+
+def offer_typing(srv, stop):
+    """Prompt only after capture starts. An unanswered prompt must never hold up shutdown."""
+    if not srv or not srv.apps or not srv.mouse or srv.mouse.admin or is_admin():
+        return
+
+    def prompt():
+        try:
+            if typing_link.ask() and not stop.is_set():
+                session = typing_link.Typing()
+                with srv.input_lock:
+                    if stop.is_set():
+                        return
+                    srv.typing = session
+                print("Typing enabled this session. Reload the phone page to use it.", flush=True)
+        except (OSError, ValueError, RuntimeError):
+            print("Typing remains off.", flush=True)
+
+    threading.Thread(target=prompt, daemon=True).start()
 
 
 def share(argv=None):
@@ -755,8 +773,9 @@ def share(argv=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror, monitors = Mirror(), []
-    link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
+    connection = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
                                                  [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list])
+    link, phone = connection or (None, None)
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
@@ -789,9 +808,13 @@ def share(argv=None):
                 updated.append(True)
                 cli.halt()
         threading.Thread(target=watch, daemon=True).start()
+    def capture_started(streams):
+        monitors.extend(streams)
+        offer_typing(phone, stop)
+
     try:
         code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "45", "--background-fps", "10", *maps]),
-                       boost=apps.boost if apps else None, asked=watched.asked, started=monitors.extend,
+                       boost=apps.boost if apps else None, asked=watched.asked, started=capture_started,
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
                        + " Press Ctrl+C to stop.")
     except (cli.UsageError, CaptureError) as e:

@@ -60,7 +60,8 @@ class Typing(unittest.TestCase):
 
     def test_invisible(self):
         remove = "".join(map(chr, [*range(0x202a, 0x202f), *range(0x2066, 0x206a), 0x200b, 0x2060, 0xfeff]))
-        keep = "\u200d\u200c\ufe0f\U000e0067\U000e007f"
+        remove += "\u200e\u200f\u061c\u00ad" + "".join(map(chr, range(0xe0000, 0xe0080)))
+        keep = "\u200d\u200c\ufe0f"
         self.assertEqual(self.keyboard.text(42, remove), "Nothing to type.")
         self.assertIs(self.keyboard.text(42, remove + keep), True)
         self.assertEqual(self.decoded(), keep)

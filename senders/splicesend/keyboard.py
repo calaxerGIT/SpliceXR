@@ -115,7 +115,9 @@ class Keyboard:
         for ch in text.replace("\r\n", "\n"):
             if ch in "\r\n\x85\u2028\u2029":
                 chars.append("\r" if keep_lines else " ")
-            elif "\u202a" <= ch <= "\u202e" or "\u2066" <= ch <= "\u2069" or ch in "\u200b\u2060\ufeff":
+            elif "\u202a" <= ch <= "\u202e" or "\u2066" <= ch <= "\u2069" \
+                    or ch in "\u200b\u2060\ufeff\u200e\u200f\u061c\u00ad" or "\U000e0000" <= ch <= "\U000e007f":
+                # Unicode tag sequences (including subdivision flags) lose their tags.
                 continue
             elif unicodedata.category(ch) == "Cs":
                 return "Invalid Unicode."
