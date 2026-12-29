@@ -78,7 +78,7 @@ class PhoneLink(unittest.TestCase):
         self.srv.friends = Friends(find=lambda: "C:/edge.exe", run=run, home="H")
         for key in auth:
             self.assertEqual(self.ask("/friends", "POST", go, **{**auth, key: "wrong"})[0], 403)
-        for body in ("{}", '{"open": 1}', '{"open": true, "url": "http://x"}', '["open"]'):
+        for body in ("{}", '{"open": false}', '{"open": true, "url": "http://x"}', '["open"]'):
             self.assertEqual(self.ask("/friends", "POST", body, **auth)[0], 400, body)
         run.assert_not_called()
         with patch("phone.is_admin", return_value=False):
