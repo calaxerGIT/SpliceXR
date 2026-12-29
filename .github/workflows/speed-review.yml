@@ -23,6 +23,8 @@ jobs:
           cd senders & python -m unittest discover -s tests & cd ..
           python tests\test_window_speed.py
           python tests\bench_overlap.py
-          python tests\capture_bench.py 960x540
+          python tests\bench_overlap.py --letterbox --ms 30
+          python tests\bench_delivery.py
+          rem python tests\capture_bench.py 960x540
           python tests\capture_bench.py 1600x900
           exit /b 0
