@@ -15,6 +15,8 @@ function setup(){
  return Function(`
  let enabled=true,seen=[],two=null,busy=false,handRuns=0,shade=false,firm=false,active=true,session=null,
  solo=true,handed=2,yaw=0,pitch=0,sx=0,sy=0,cur=0,sending=true,lostAt=-1e9
+ // In a browser window always exists, and the wrist player hangs its watchFrame on it only when it is served with the page.
+ const window={}
  const line=[],S=[{e:{classList:{remove(){}}}}],document={elementsFromPoint:()=>[]}
  const $=()=>({videoWidth:1000,videoHeight:1000}),handMouse=()=>enabled,inside=()=>true,
  aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}),where=e=>({x:e.clientX/1000,y:e.clientY/1000}),
@@ -24,7 +26,7 @@ function setup(){
  xNear=()=>null,cornerAt=()=>null
  ${source}
  hidden=()=>false
- return {readHands,line,disable:()=>enabled=false,switchScreen:()=>S[0]={e:{classList:{remove(){}}}}}
+ return {readHands,line,window,disable:()=>enabled=false,switchScreen:()=>S[0]={e:{classList:{remove(){}}}}}
  `)()
 }
 function hand(x,closed,y=500){
@@ -75,4 +77,20 @@ for(const [name,rows,want] of cases){
  const actual=run(rows)
  console.log(name,actual,'expected',want)
  if(JSON.stringify(actual)!==JSON.stringify(want))process.exitCode=1
+}
+
+// The wrist player gets every picture first. What it keeps must not reach the PC, and what it hands back must work as before.
+{
+ const {readHands,line,window}=setup()
+ let kept=true
+ const asked=[]
+ window.watchFrame=(list,now)=>{asked.push([list.length,now]);return kept}
+ const tap=t=>{for(const [d,a] of [[0,false],[50,true],[200,false]])readHands([hand(250,a),hand(750,false)],t+d)}
+ tap(1000)
+ assert.deepEqual(line.map(e=>e.kind),[])
+ kept=false
+ tap(2000)
+ assert.deepEqual(line.map(e=>e.kind),['click'])
+ assert.deepEqual(asked,[1000,1050,1200,2000,2050,2200].map(t=>[2,t]))
+ console.log('wrist player goes first: passed')
 }
