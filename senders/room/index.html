@@ -46,6 +46,7 @@ button,input{font:inherit;color:inherit}
 .ghost canvas{box-shadow:0 0 0 4px #ffffffb0,0 20px 60px #000a!important;opacity:.92}.ghost.wait canvas{animation:wait 1.2s ease-in-out infinite}@keyframes wait{50%{opacity:.5}}
 #dock.lifting #appTree{opacity:.35}
 #shade{position:absolute;inset:0;z-index:30;background:#070c14;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--soft)}#shade[hidden],#stats[hidden]{display:none}#shade p{margin:0}#shade button{min-height:48px;padding:0 22px;border:1px solid #ffffff38;border-radius:99px;background:#ffffff14;color:#fff}
+#level{position:absolute;z-index:12;left:50%;bottom:74px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:9px 14px;border-radius:99px;background:#0c1420d8;color:#fff;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none}#level[hidden]{display:none}#level i{width:150px;height:6px;border-radius:3px;background:#ffffff38;overflow:hidden}#level b{display:block;width:0;height:100%;background:#8ff5e2}#level span{min-width:38px}:is(#soundb,#heard){touch-action:none}
 #stats{position:absolute;z-index:11;left:50%;top:8px;transform:translateX(-50%);padding:5px 12px;border-radius:12px;background:#070c14c8;color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none}#stage:not(.wide):not(.bare) #stats{top:52px}
 #cards.plans .pick{display:flex;align-items:center;gap:7px;width:auto;padding:0 11px 0 7px;font-size:13px}#cards.plans b{background:#ffffff24!important;color:#fff!important}#cards.plans span{display:inline!important}#cards.plans>div{display:flex;align-items:center}#cards.plans .pick:not(.kept)::after{display:none}#cards.plans .on2 b{background:#fff!important;color:#0c1420!important}
 #dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
@@ -127,7 +128,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <div id="modes" role="group" aria-label="Hand mode"><button id="tall" hidden aria-label="Fit the screens to an upright phone" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9h12M6 15h12"/></svg></button><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false"></button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false"></button></div>
 <div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
 <div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
-<canvas id="hands"></canvas><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
+<div id="level" hidden aria-hidden="true"><i><b></b></i><span></span></div><canvas id="hands"></canvas><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
 <button id="moreApps"></button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
@@ -595,6 +596,7 @@ function endLift(q){ // q: where it was let go, or nothing to give up
  tree.addEventListener('pointerdown',e=>{const b=e.target.closest('button');from={b:wares.has(b)?b:null,x:e.clientX,y:e.clientY,id:e.pointerId,left:tree.scrollLeft}})
  addEventListener('pointermove',e=>{if(!from||e.pointerId!==from.id)return
   const q={x:e.clientX,y:e.clientY};if(lifted){moveLift(q);return}
+  if(slide?.who.id===from.id)return
   const[dx,dy]=local(q.x-from.x,q.y-from.y)
   if(from.b&&(outside(q)||dy<-22&&-dy>Math.abs(dx)*1.2)){liftOut(from.b,q);return}
   if(Math.abs(dx)>10)from.slid=true;if(from.slid){tree.scrollLeft=from.left-dx;lastDrop=performance.now()}})
@@ -794,6 +796,7 @@ addEventListener('click',e=>{ // phones let sound start only inside a real tap
   ears||=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})
   if(!chimes){chimes=ears.createGain();chimes.connect(ears.destination)}
   ears.resume().then(()=>{earned=true;clearTimeout(asleep);asleep=setTimeout(doze,30000)}).catch(()=>{})}catch{}},true)
+let pcVolume=null // reads and sets the PC's own volume, through the mixer below
 // The mixer in the settings. It asks the PC only while it can be seen.
 if(window.spliceSound){
  $('mixer').hidden=false;const box=$('faders'),mine=$('mine'),rows=new Map();let seenNow=false
@@ -805,8 +808,9 @@ if(window.spliceSound){
   let w=rows.get(id);if(w)return w
   const e=document.createElement('div'),l=document.createElement('label'),i=document.createElement('input'),o=document.createElement('output'),b=document.createElement('button')
   e.className='fader';l.textContent=l.title=name;i.type='range';i.min=0;i.max=100;i.id='fade-'+id;l.htmlFor=i.id;e.append(l,i,o,b);w={e,l,i,o,b,name,next:null,busy:false,at:-1e9};rows.set(id,w)
-  const send=async()=>{if(w.busy)return;w.busy=true;while(w.next!=null){const v=w.next;w.next=null;try{await ask({id,volume:v})}catch(x){soundSay(x.message)}}w.busy=false;w.at=performance.now()} // one at a time, always the newest
-  i.oninput=()=>{o.textContent=i.value+'%';w.next=i.value/100;w.at=performance.now();send()}
+  const send=async()=>{if(w.busy)return;w.busy=true;while(w.next!=null){const v=w.next;w.next=null;try{await ask({id,volume:v})}catch(x){soundSay(x.message);w.oops?.(x.message)}}w.busy=false;w.at=performance.now()} // one at a time, always the newest
+  w.set=v=>{i.value=Math.round(v*100);o.textContent=i.value+'%';w.next=v;w.at=performance.now();send()}
+  i.oninput=()=>w.set(i.value/100)
   b.onclick=async()=>{const m=b.getAttribute('aria-pressed')!=='true';show(w,{muted:m,volume:i.value/100});w.at=performance.now();try{await ask({id,muted:m})}catch(x){soundSay(x.message);w.at=-1e9;look()}}
   return w}
  const show=(w,a)=>{w.i.value=Math.round(a.volume*100);w.o.textContent=w.i.value+'%';w.b.setAttribute('aria-pressed',a.muted);face(w.b,a.muted?'mute':'sound');w.b.setAttribute('aria-label',(a.muted?'Unmute ':'Mute ')+w.name);w.l.classList.toggle('live',!!a.playing)}
@@ -816,8 +820,38 @@ if(window.spliceSound){
    for(const x of all){const w=row(x.id,x.name);if(!w.e.isConnected)box.append(w.e);if(!w.busy&&now-w.at>1500)show(w,x)}
   }catch(x){if(!rows.size)box.textContent=x.message==='Failed to fetch'?'':x.message}}
  new IntersectionObserver(e=>{seenNow=e.at(-1).isIntersecting;look()}).observe($('mixer'));setInterval(look,2500)
+ pcVolume={get:async()=>{const w=rows.get('pc');return w?.busy?{volume:w.next??w.i.value/100}:(await ask({get:true})).pc},set:v=>{const w=row('pc','Whole PC');w.oops=hint;w.set(v)}}
  $('listen').onclick=$('soundb').onclick=()=>listen(!listening)
 }
+// Volume slide: hold a speaker button and move sideways. It starts from the PC's real volume, and the start
+// has a small dead zone that means the old volume, so going back there or losing the hand changes nothing.
+gesture('loud','Volume slide','Pinch or hold the speaker button and move sideways to change the PC\u2019s volume. Move back to the start to keep the old one.')
+const LOUD=['soundb','heard'],DEAD=12
+const loud=b=>!!b&&LOUD.includes(b.id)&&!!pcVolume&&!WATCH&&!shade&&can('loud')
+let slide=null,slidAt=-1e9
+function startSlide(who,q){ // who: a hand or a finger. q: where it took hold
+ const x=fromMiddle(q)[0],w=room.clientWidth/2-16,s=slide={who,q,dx:0,left:Math.max(60,x+w),right:Math.max(60,w-x),from:null,sent:null}
+ levelBar(s)
+ pcVolume.get().then(a=>{s.from=held(Number(a.volume)||0);s.muted=!!a.muted;if(!s.dropped)slideSet(s)}).catch(x=>{if(slide===s)slide=null;s.dropped=true;$('level').hidden=true;hint(x.message)})}
+function slideTo(q){const s=slide;s.dx=local(q.x-s.q.x,q.y-s.q.y)[0];if(s.from!=null)slideSet(s)}
+function slideSet(s){ // 200 px is the whole range, or less where the edge of the view is nearer
+ const d=Math.sign(s.dx)*Math.max(0,Math.abs(s.dx)-DEAD),room=d<0?s.left/s.from:s.right/(1-s.from)
+ const v=d?Math.round(held(s.from+d/Math.min(200,room-DEAD))*100)/100:s.from
+ if(v!==(s.sent??s.from)){s.sent=v;pcVolume.set(v)}
+ if(slide===s)levelBar(s)}
+function levelBar(s){const v=s.sent??s.from,l=$('level');l.hidden=false;l.querySelector('b').style.width=(v||0)*100+'%';l.lastChild.textContent=v==null?'…':Math.round(v*100)+'%'+(s.muted?', PC muted':'')}
+function endSlide(keep){ // keep: let go on purpose, so the volume stays
+ const s=slide;if(!s)return false
+ slide=null;slidAt=performance.now();$('level').hidden=true
+ if(!keep){s.dropped=true;s.dx=0;if(s.from!=null)slideSet(s)}
+ return keep&&Math.abs(s.dx)>DEAD}
+{let grip=null // the same with a finger. It listens first, so that the shortcuts row does not slide along
+ addEventListener('pointerdown',e=>{const b=e.target.closest?.('button');if(!slide)grip=e.isPrimary&&loud(b)?{id:e.pointerId,x:e.clientX,y:e.clientY}:null},true)
+ addEventListener('pointermove',e=>{if(e.pointerId!==grip?.id)return
+  if(slide?.who!==grip){const[dx,dy]=local(e.clientX-grip.x,e.clientY-grip.y);if(slide||grip.used||Math.abs(dx)<=10||Math.abs(dx)<Math.abs(dy))return;grip.used=true;startSlide(grip,grip)}
+  slideTo({x:e.clientX,y:e.clientY})},true)
+ for(const n of['pointerup','pointercancel'])addEventListener(n,e=>{if(e.pointerId!==grip?.id)return;const g=grip;grip=null;if(slide?.who===g)endSlide(n==='pointerup');else if(g.used)slidAt=performance.now()},true)
+ addEventListener('click',e=>{if(e.isTrusted&&performance.now()-slidAt<120){e.stopPropagation();e.preventDefault()}},true)}
 // Speed: what arrives here, and what the PC manages.
 let gauge=0
 function setStats(on){
@@ -836,7 +870,7 @@ function setStats(on){
  read();gauge=setInterval(read,1000)}
 function canBrowse(){return !!window.spliceApps}
 function dismissApps(){
- endLift()
+ endSlide(false);endLift()
  $('dock').classList.remove('open');$('appNote').textContent='';$('apps').setAttribute('aria-expanded','false')
  if(!session)return
  session.abort();session=null;tree.hidden=true;S[cur].wake?.();room.inert=false;cards.replaceChildren()
@@ -1758,7 +1792,7 @@ function dockHit(p){
  return hit}
 function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');on?.classList?.add('aim')}
 function press(h,now){
- wake();h.fill=0
+ wake();h.fill=0;h.slid=false
  h.from=h.physical&&{...h.physical}
  if(session){const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{at,hit:dockHit(at),from:tree.scrollLeft}});return}
  h.dock=null
@@ -1775,9 +1809,16 @@ function press(h,now){
 // How far the hand itself moved since the pinch. The reach setting speeds the pointer up near the edges,
 // and that must not turn a quick pinch there into a drag.
 function strayed(h){const p=h.physical||h,o=h.from||{x:h.x0,y:h.y0};return Math.hypot(p.x-o.x,p.y-o.y)}
+function volumeHand(h,b,now){ // a held pinch on a speaker button slides the volume
+ if(h.slid){if(slide?.who===h)slideTo(h);return true}
+ if(slide||h.spent||!loud(b))return false
+ const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=Math.abs(dx);if(d<Math.abs(dy)||!(d>45||d>18&&now-h.t0>HAND.drag))return false
+ h.slid=true;startSlide(h,{x:h.x0,y:h.y0});slideTo(h);return true}
 function carry(h,now){
+ if(h.button&&volumeHand(h,h.button,now))return
  if(h.dock){const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=Math.hypot(dx,dy) // a held pinch slides the row, or takes a shortcut out of it
   if(h.dock.lift){if(lifted)moveLift(h);return}
+  if(!h.dock.moved&&volumeHand(h,h.dock.hit,now))return
   if(!h.spent&&wares.has(h.dock.hit)&&outside(h)){liftOut(h.dock.hit,h);h.dock.lift=true;return}
   if(!h.spent&&(d>45||d>18&&now-h.t0>HAND.drag))h.dock.moved=true
   if(h.dock.moved)tree.scrollLeft=h.dock.from-dx
@@ -1812,6 +1853,7 @@ function release(h,now){
  if(!h.pin)return
  h.pin=false;busy=false;$('spot').className='';for(const o of S)o.e.classList.remove('drop')
  const m=h.mouse;dropMouse(h)
+ if(h.slid){h.slid=false;h.dock=null;if(slide?.who===h)chirp(endSlide(!h.spent)?'click':'cancel');return}
  if(h.dock){const d=h.dock;h.dock=null;if(d.lift){endLift(h.spent?null:h);return}
   if(h.spent||d.moved||!session)return
   h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();if(hit)chirp('click');return}
