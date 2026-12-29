@@ -1,6 +1,8 @@
 # Typing from the phone
 
-These are standalone parts. The phone page and server do not load them yet.
+**NOT FOR USE YET. This branch needs an independent security review.**
+
+After choosing control, type `typing` at the separate PC prompt for this session only. Enter declines. Even remembered control asks again. In shortcuts tap Type, verify the named foreground window, then tap Type here. The PC issues one opaque target via POST /typing-target. It binds an app card to a window property that disappears on destruction. A new selection invalidates the old one. The phone checks every 1.5 seconds while open. Every send checks again. The two routes share a limit of ten requests per second. Loss of permission or a changed target discards the panel. A request already received may still complete.
 
 ## Phone
 
@@ -17,13 +19,13 @@ const panel = window.spliceTyping(container, async (action, signal) => {
 });
 ```
 
-Here `selectedWindowToken` is a constant captured when opening the panel. The example assumes a future POST route. The panel itself makes no requests. The callback receives either `{text}` or `{key}`. Only literal `true` confirms success. Timeout after five seconds or destruction aborts the request. The PC may already have typed part of it. Never retry automatically. A failure leaves the draft available. A successful text send clears the unchanged draft. Key actions leave it alone.
+Here `selectedWindowToken` is a constant captured when opening the panel. The example illustrates the POST route in `splicesend/typing_link.py`. The panel itself makes no requests. The callback receives either `{text}` or `{key}`. Only literal `true` confirms success. Timeout after five seconds or destruction aborts the request. The PC may already have typed part of it. Never retry automatically. A failure leaves the draft available. A successful text send clears the unchanged draft. Key actions leave it alone.
 
 Call `panel.close()` when hiding the panel, including Hide everything. Call `panel.open()` to return to the same draft. Use `panel.destroy()` on target changes, loss of permission or removal. This drops the draft and listeners. Page listeners in the capture phase must ignore events from the panel (check event.composedPath()). Keep room gestures and global key handlers away from panel events. Exclude the panel and its text from the friends mirror.
 
 Tap the text box for the iPhone keyboard and its dictation. Return edits the draft. Send types it. The separate Enter button acts immediately on the PC. Mic uses browser speech recognition, which may send audio to the browser maker. The notice appears before use. Recognition needs browser support and permission. Review or edit the words before tapping Send. Editing, closing or hiding the page stops recognition. The panel never saves drafts to local storage. Browser and keyboard services have their own privacy settings.
 
-## Checks for the future server route
+## Checks for the server route
 
 1. Keep the server on loopback behind Tailscale Serve. Require the PC owner's single matching `Tailscale-User-Login` and reject Funnel, as in `Phone.allowed()`. Never enable this route for the local friends viewer.
 2. Require PC control and **separate typing permission, off by default**. Ask on the PC each session. Remembered mouse control alone grants no typing. Check permission on every request, including keys. Run without administrator privileges.

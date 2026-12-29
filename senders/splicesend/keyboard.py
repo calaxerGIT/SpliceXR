@@ -85,7 +85,12 @@ class _Windows(WindowsPointer):
             return why
         if self._user.GetForegroundWindow() != window:
             return _FOCUS
-        if self._user.SendInput(len(events), events, self._c.sizeof(self._input)) != len(events):
+        size = self._c.sizeof(self._input)
+        accepted = self._user.SendInput(len(events), events, size)
+        if accepted != len(events):
+            if accepted % 2:
+                # Only the down half of the last pair was accepted.
+                self._user.SendInput(1, self._c.byref(events[accepted]), size)
             return _BLOCKED
         return True
 

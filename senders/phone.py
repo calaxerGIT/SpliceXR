@@ -36,6 +36,7 @@ from splicesend import cli  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
 from splicesend.friends import Friends  # noqa: E402
 from splicesend.launch import Launcher
+from splicesend import typing_link
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
 from splicesend.popout import Feed as SideFeed  # noqa: E402
@@ -241,6 +242,9 @@ class Phone(Handler):
             if self.server.mouse:
                 page = page.replace("/* wrist-player */", "\n".join(
                     (ROOM / name).read_text(encoding="utf-8") for name in ("wrist.js", "player.js")))
+            if self.server.typing and self.server.mouse:
+                page = page.replace("/* typing-panel */", "\n".join(
+                    (ROOM / name).read_text(encoding="utf-8") for name in ("type.js", "typing_link.js")))
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
@@ -381,6 +385,11 @@ class Phone(Handler):
             log and log.note("sound", "it stopped", 0.001)
 
     def do_POST(self):
+        if self.path in typing_link.ROUTES:
+            return typing_link.handle(self)
+        return self._post()
+
+    def _post(self):
         if self.path == "/mirror" and self.allowed() and self.server.mirror and \
                 (self.headers.get("Origin") or "").lower() == self.server.origin.lower() and secrets.compare_digest(
                     self.headers.get("X-Splice-Mirror", "").encode(), self.server.mirror_token.encode()):
@@ -416,11 +425,14 @@ class Phone(Handler):
         if why:
             log and log.note("refused", why, 5)
             return self.reply(json.dumps({"why": why}).encode(), 403)
+        serial = False
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size <= (6 * LONGEST + 64 if self.path == "/clip" else 512):
                 raise ValueError
             e = json.loads(self.rfile.read(size))
+            if self.path in ("/mouse", "/focus", "/launch", "/popout", "/popin"):
+                serial = self.server.input_lock.acquire()
             if self.path == "/music":
                 return self.reply(json.dumps(self.server.music.request(e)).encode())
             if self.path == "/clip":     # one request, one direction. The text is never logged
@@ -534,6 +546,9 @@ class Phone(Handler):
         except Exception as e:
             log and log.note("failed", repr(e), 5)
             return self.reply(json.dumps({"why": "error on the PC: " + repr(e)}).encode(), 500)
+        finally:
+            if serial:
+                self.server.input_lock.release()
         if log:
             result = {True: "done", False: "NOT accepted by Windows"}.get(done, "BLOCKED, that window runs as administrator")
             quiet = 2 if e["kind"] in ("move", "scroll", "tabstep") else 0
@@ -582,6 +597,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
+    srv.typing, srv.input_lock = None, threading.Lock()
     srv.music = Music()
     srv.launcher = Launcher()
     srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
@@ -627,6 +643,8 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
     srv.apps, srv.popouts, srv.icons, srv.screens = apps, popouts, apps and apps.icons, screens
     if mouse:
+        if apps and not mouse.admin and not is_admin() and typing_link.ask():
+            srv.typing = typing_link.Typing()
         try:
             srv.clip = WindowsClipboard()
         except OSError as e:

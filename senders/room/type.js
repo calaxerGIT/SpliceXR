@@ -1,5 +1,5 @@
 // Standalone. The caller owns authorization, target selection and delivery.
-window.spliceTyping = function (parent, send) {
+window.spliceTyping = function (parent, send, onClose) {
   const panel = document.createElement('div');
   const root = panel.attachShadow({mode: 'open'});
   root.innerHTML = `
@@ -156,7 +156,7 @@ window.spliceTyping = function (parent, send) {
     box.blur();
     panel.hidden = true;
   }
-  find('header button').onclick = close;
+  find('header button').onclick = onClose || close;
   document.addEventListener('visibilitychange', visibility);
   window.addEventListener('pagehide', pause);
   parent.append(panel);

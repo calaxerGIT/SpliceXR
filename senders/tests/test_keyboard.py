@@ -134,6 +134,13 @@ class Typing(unittest.TestCase):
         self.assertIn("already", reason)
         self.assertEqual(self.decoded(), "a" * 31 + "😀")
 
+    def test_short_pair_releases_key(self):
+        self.user.SendInput.side_effect = [1, 1]
+        self.assertIn("refused", self.keyboard.key(42, "Enter"))
+        count, pointer, size = self.user.SendInput.call_args.args
+        release = ctypes.cast(pointer, ctypes.POINTER(Event)).contents
+        self.assertEqual((count, release.key, release.flags), (1, 13, 2))
+
     def test_private(self):
         secret = "synthetic-private-draft"
         output = io.StringIO()
