@@ -141,6 +141,8 @@ Tap a shortcut, or any window under **All**, to give that program a screen of it
 
 The shortcuts are one row that slides sideways. With hand control on, pinch a shortcut to use it, hold a pinch and move to slide the row, and pinch outside to close it. The typing bar appears only after tapping **Type**, on the simulated screens.
 
+The row can be rearranged. Hold anything in it still, about half a second with a finger or a little longer with a pinch, until it is lifted and lit, then slide it along and let go. Nothing opens when you drop it. The order is kept on this phone, and **Put screens back** resets it. Until you move something, the **All windows** button stands in the middle. Pulling a held program clearly out of the row still gives it a screen, as a quick pull upward does. Pinned windows can be moved too, but their places last only until the page is closed.
+
 **Checked:** unit tests, a simulated run in Chrome with simulated hands, and choosing and clicking a covered window under Wine. **Not checked:** window pictures from real programs, and any of this on an iPhone.
 
 ## Screen sizes

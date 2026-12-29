@@ -43,6 +43,9 @@ button,input{font:inherit;color:inherit}
 #cards :is(.pin,.out)[aria-pressed=true]{color:var(--on)}#appTree [hidden]{display:none}:is(#moreApps,.tool){width:40px;height:42px;display:grid;place-items:center}#soundb[aria-pressed=true]{color:var(--on)}
 #appTree button:enabled:is(:active,:focus-visible){background:#ffffff26}@media(hover:hover){#appTree button:enabled:hover{background:#ffffff26}}
 #appTree,#appTree *{touch-action:none}#appTree b.own,#lifted b.own{background:none!important}#appTree b img{width:28px;height:28px;display:block;-webkit-user-drag:none}#lifted b img{width:38px;height:38px}
+/* the normal row can be rearranged, so the apps stand among the other buttons; a held one is lifted and lit */
+#appTree{position:relative;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#appTree.sortable #cards{display:contents}#appTree.sortable #cards>div{flex:none}
+#appTree .held{position:relative;z-index:2;scale:1.08;border-radius:14px;background:#ffffff40!important;box-shadow:inset 0 0 0 1px #ffffffd0}
 .ghost canvas{box-shadow:0 0 0 4px #ffffffb0,0 20px 60px #000a!important;opacity:.92}.ghost.wait canvas{animation:wait 1.2s ease-in-out infinite}@keyframes wait{50%{opacity:.5}}
 #dock.lifting #appTree{opacity:.35}
 #shade{position:absolute;inset:0;z-index:30;background:#070c14;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--soft)}#shade[hidden],#stats[hidden]{display:none}#shade p{margin:0}#shade button{min-height:48px;padding:0 22px;border:1px solid #ffffff38;border-radius:99px;background:#ffffff14;color:#fff}
@@ -591,15 +594,63 @@ function endLift(q){ // q: where it was let go, or nothing to give up
  const at=[...landing(q),ghost?.k||1],g=ghost;fit=false // it stays where it was put, so the view does not move
  if(g){g.e.classList.add('wait');g.t=setTimeout(()=>{if(ghost===g)ghostGone()},l.ware.item||l.ware.slot!=null?9000:32000)}
  dropper(l.ware,at)}
+// Everything in the row can be moved: hold it still, then slide it. The all-apps button is in the middle until something is moved.
+const ROW=['all','layouts','sound','clip','hide','youtube','discord','ableton','stremio','browser','explorer','d3','d4','d0','d1','d2']
+for(const[i,k]of[['moreApps','all'],['layouts','layouts'],['soundb','sound'],['clipb','clip'],['hideall','hide']])$(i).dataset.key=k
+for(const b of tree.querySelectorAll('.device'))b.dataset.key='d'+b.dataset.slot
+let saved=null,mine=null,carried=null,centring=false // saved: this phone's order. mine: also where pinned windows were put, until the page closes
+if(!window.spliceWatch)try{const o=JSON.parse(localStorage.getItem('splice-row'));if(o.v===1){const a=[...new Set(o.order)].filter(k=>ROW.includes(k));if(a.length)saved=a}}catch{}
+const items=()=>[...tree.querySelectorAll('[data-key]')],item=k=>items().find(e=>e.dataset.key===k),midX=e=>e.offsetLeft+e.offsetWidth/2
+function rowOrder(){
+ const def=[...ROW];def.splice(def.indexOf('explorer')+1,0,...items().map(e=>e.dataset.key).filter(k=>k.startsWith('w:'))) // window ids change, so those are never saved
+ const a=(mine||saved||def.slice(1)).filter(k=>def.includes(k))
+ def.forEach((k,i)=>{if(k!=='all'&&!a.includes(k))a.splice(1+a.indexOf(def.slice(0,i).findLast(p=>a.includes(p))),0,k)})
+ if(!a.includes('all')){const v=a.filter(k=>item(k)&&!item(k).hidden),m=v[v.length>>1];a.splice(m?a.indexOf(m):a.length,0,'all')}
+ return a}
+const shown=()=>rowOrder().map(item).filter(e=>e&&!e.hidden)
+function centre(){if(!cards.className)tree.scrollLeft=midX($('moreApps'))-tree.clientWidth/2}
+function arrange(){ // the list, layouts and clipboard views keep their own order
+ const on=!cards.className,a=on?rowOrder():[];tree.classList.toggle('sortable',on)
+ for(const e of items())e.style.order=on?a.indexOf(e.dataset.key):''
+ if(centring){centre();if(cards.childElementCount)centring=false}}
+function along(q){const b=tree.getBoundingClientRect(),[x,y]=local(q.x-(b.left+b.right)/2,q.y-(b.top+b.bottom)/2);return{x:x+tree.offsetWidth/2,y}} // in the row's own directions, turned or not
+const inRow=q=>along(q).x-tree.clientLeft+tree.scrollLeft,pulled=q=>Math.abs(along(q).y)>tree.offsetHeight/2+20
+function pickUp(button,owner,q){ // gives back the button now in the row, if it was picked up
+ const key=button.closest('[data-key]')?.dataset.key,el=key&&item(key)
+ if(carried||lifted||!session||cards.className||!el||el.hidden)return null
+ const from=rowOrder();carried={el,key,owner,q,q0:{x:q.x,y:q.y},grab:inRow(q)-midX(el),before:mine,from};mine=from;centring=false
+ el.classList.add('held');carried.t=setInterval(creep,30)
+ return el.matches('button')?el:el.querySelector('.pick')}
+function shift(owner,q){
+ if(carried?.owner!==owner)return
+ const{el,key}=carried;if(!el.isConnected)return putDown(false)
+ carried.q=q;if(Math.hypot(q.x-carried.q0.x,q.y-carried.q0.y)>12)carried.moved=true
+ const x=inRow(q)-carried.grab,others=shown().filter(e=>e!==el),n=others.filter(e=>midX(e)<x).length,rest=mine.filter(k=>k!==key)
+ rest.splice(n<others.length?rest.indexOf(others[n].dataset.key):rest.indexOf(others.at(-1)?.dataset.key)+1,0,key)
+ if(rest.join()!==mine.join()){const was=others.map(midX);mine=rest;arrange();others.forEach((e,i)=>{const d=was[i]-midX(e);if(d)e.animate?.([{translate:d+'px'},{translate:'0px'}],120)})}
+ const all=shown();el.style.translate=Math.max(midX(all[0]),Math.min(midX(all.at(-1)),x))-midX(el)+'px'}
+function creep(){if(!carried?.moved)return;const x=along(carried.q).x,d=x<46?-7:x>tree.offsetWidth-46?7:0;if(d){tree.scrollLeft+=d;shift(carried.owner,carried.q)}}
+function putDown(keep){ // keep it where it is, or put the old order back
+ const h=carried;if(!h)return;carried=null;clearInterval(h.t);h.el.classList.remove('held');h.el.style.translate='';lastDrop=performance.now()
+ const stable=a=>a.filter(k=>ROW.includes(k)).join()
+ if(!keep||mine.join()===h.from.join())mine=h.before
+ else if(stable(mine)!==stable(h.from)){saved=stable(mine).split(',');try{localStorage.setItem('splice-row',JSON.stringify({v:1,order:saved}))}catch{}}
+ arrange()}
+$('tidy').addEventListener('click',()=>{putDown(false);saved=mine=null;try{localStorage.removeItem('splice-row')}catch{};arrange()})
+tree.addEventListener('contextmenu',e=>e.preventDefault()) // a long press is for moving, not for the phone's menu
+document.addEventListener('visibilitychange',()=>{if(document.hidden)putDown(false)})
 {let from=null // sideways slides the row, and out of it takes the shortcut along
- tree.addEventListener('pointerdown',e=>{const b=e.target.closest('button');from={b:wares.has(b)?b:null,x:e.clientX,y:e.clientY,id:e.pointerId,left:tree.scrollLeft}})
+ tree.addEventListener('pointerdown',e=>{if(carried)return;clearTimeout(from?.t);const b=e.target.closest('button'),f=from={b:wares.has(b)?b:null,x:e.clientX,y:e.clientY,id:e.pointerId,left:tree.scrollLeft}
+  if(b)f.t=setTimeout(()=>{const now=from===f&&!f.slid&&!lifted&&pickUp(b,f,{x:f.x,y:f.y});if(now&&f.b)f.b=now},450)})
  addEventListener('pointermove',e=>{if(!from||e.pointerId!==from.id)return
   const q={x:e.clientX,y:e.clientY};if(lifted){moveLift(q);return}
   const[dx,dy]=local(q.x-from.x,q.y-from.y)
+  if(carried?.owner===from){if(from.b&&pulled(q)){putDown(false);liftOut(from.b,q)}else shift(from,q);return}
+  if(Math.hypot(dx,dy)>10)clearTimeout(from.t)
   if(from.b&&(outside(q)||dy<-22&&-dy>Math.abs(dx)*1.2)){liftOut(from.b,q);return}
   if(Math.abs(dx)>10)from.slid=true;if(from.slid){tree.scrollLeft=from.left-dx;lastDrop=performance.now()}})
- for(const n of['pointerup','pointercancel'])addEventListener(n,e=>{if(!from||e.pointerId!==from.id)return;from=null;endLift(n==='pointerup'?{x:e.clientX,y:e.clientY}:null)})
- tree.addEventListener('click',e=>{if(performance.now()-lastDrop<350){e.stopPropagation();e.preventDefault()}},true)}
+ for(const n of['pointerup','pointercancel'])addEventListener(n,e=>{if(!from||e.pointerId!==from.id)return;clearTimeout(from.t);if(carried?.owner===from)putDown(n==='pointerup');from=null;endLift(n==='pointerup'?{x:e.clientX,y:e.clientY}:null)})
+ tree.addEventListener('click',e=>{if(carried||performance.now()-lastDrop<350){e.stopPropagation();e.preventDefault()}},true)}
 // The same pin can be visible in a zoomed desktop or in a projected room panel.
 let handRuns=0
 let windowsNow=[],tracking=false
@@ -836,7 +887,7 @@ function setStats(on){
  read();gauge=setInterval(read,1000)}
 function canBrowse(){return !!window.spliceApps}
 function dismissApps(){
- endLift()
+ endLift();putDown(false)
  $('dock').classList.remove('open');$('appNote').textContent='';$('apps').setAttribute('aria-expanded','false')
  if(!session)return
  session.abort();session=null;tree.hidden=true;S[cur].wake?.();room.inert=false;cards.replaceChildren()
@@ -858,7 +909,7 @@ function browseApps(){
  if(touch||fingers.size){hint('Lift your fingers first');return}
  seen.forEach(dropMouse);seen=[];two=null;busy=false
  const owner=session=new AbortController()
- room.inert=true;$('tip').hidden=true;tree.hidden=false;tree.scrollLeft=0;$('dock').classList.add('open')
+ room.inert=true;$('tip').hidden=true;tree.hidden=false;tree.scrollLeft=0;$('dock').classList.add('open');cards.className='';centring=true;arrange()
  $('apps').setAttribute('aria-expanded','true');$('moreApps').focus({preventScroll:true})
  let more=false,plans=false,saving=false,items=[],choosing=false
  const note=t=>$('appNote').textContent=t
@@ -930,7 +981,7 @@ function browseApps(){
  }
  const tile=(icon,name,act,label)=>{const line=document.createElement('div'),b=document.createElement('button'),i=document.createElement('b'),t=document.createElement('span');b.className='pick';i.innerHTML=svg(icon,17);t.textContent=name;b.append(i,t);if(label)b.setAttribute('aria-label',label);b.onclick=act;line.append(b);cards.append(line);return b}
  function aside(){cards.replaceChildren();cards.className='plans';for(const b of tree.querySelectorAll('.device,.tool'))b.hidden=true
-  face($('moreApps'),'back','Back to shortcuts');tree.scrollLeft=0}
+  face($('moreApps'),'back','Back to shortcuts');tree.scrollLeft=0;arrange()}
  // The clipboard moves only when one of these is tapped. Safari allows it for a finger, not for a tracked hand.
  function renderClip(){
   let clipping=false;aside()
@@ -971,7 +1022,7 @@ function browseApps(){
   const row=(title,icon,color,item,key)=>{
    const line=document.createElement('div'),button=document.createElement('button')
    const badge=document.createElement('b'),name=document.createElement('span')
-   button.className='pick';if(!item)button.classList.add('launch','shut')
+   line.dataset.key=key||'w:'+item.id;button.className='pick';if(!item)button.classList.add('launch','shut')
    if(key){
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
@@ -1014,23 +1065,24 @@ function browseApps(){
    row(label,icon,color,item,key)
   }
   for(const w of items)if(more||(!used.has(w.id)&&pinned.has(w.id)))row(w.title,(w.title.split(/ [-—–] /).pop().trim()[0]||'•').toUpperCase(),'#66e3cb',w)
+  arrange()
  }
- $('moreApps').onclick=()=>{if(saving){saving=false;renderPlans();note('')}else{if(plans)plans=false;else more=!more;render()}tree.scrollLeft=0}
+ $('moreApps').onclick=()=>{if(saving){saving=false;renderPlans();note('')}else{if(plans)plans=false;else more=!more;render()}tree.scrollLeft=0;centre()}
  $('layouts').onclick=()=>{plans=true;renderPlans();tree.scrollLeft=0;note('')}
  $('clipb').onclick=()=>{plans=true;renderClip();note('Text only, and only when you tap')}
  $('hideall').onclick=()=>setShade(true)
  async function refresh(){
   if(session!==owner)return
-  if(!document.hidden&&!choosing&&!lifted){
+  if(!document.hidden&&!choosing&&!lifted&&!carried){
    try{
     const list=await appRequest('apps',null,owner)
-    if(session!==owner||lifted){if(session===owner)setTimeout(refresh,600);return}
+    if(session!==owner||lifted||carried){if(session===owner)setTimeout(refresh,600);return}
     windowsNow=list
     const ids=new Set(list.map(w=>w.id))
     for(const id of pinned)if(!ids.has(id))pinned.delete(id)
     if(JSON.stringify(items)!==JSON.stringify(list)||!cards.childElementCount){items=list;render()}
     if(!choosing&&['Finding windows…','Reconnecting to PC…'].includes($('appNote').textContent))note('')
-   }catch{if(session===owner){cards.replaceChildren();note('Reconnecting to PC…')}}
+   }catch{if(session===owner&&!carried){cards.replaceChildren();note('Reconnecting to PC…')}}
   }
   if(session===owner)setTimeout(refresh,1800)
  }
@@ -1778,9 +1830,11 @@ function strayed(h){const p=h.physical||h,o=h.from||{x:h.x0,y:h.y0};return Math.
 function carry(h,now){
  if(h.dock){const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=Math.hypot(dx,dy) // a held pinch slides the row, or takes a shortcut out of it
   if(h.dock.lift){if(lifted)moveLift(h);return}
+  if(h.dock.held){if(h.spent)return;if(wares.has(h.dock.hit)&&pulled(h)){putDown(false);h.dock.held=false;liftOut(h.dock.hit,h);h.dock.lift=true}else shift(h,h);return}
   if(!h.spent&&wares.has(h.dock.hit)&&outside(h)){liftOut(h.dock.hit,h);h.dock.lift=true;return}
   if(!h.spent&&(d>45||d>18&&now-h.t0>HAND.drag))h.dock.moved=true
   if(h.dock.moved)tree.scrollLeft=h.dock.from-dx
+  else if(!h.spent&&now-h.t0>=600&&h.dock.hit?.closest?.('#appTree')){const b=pickUp(h.dock.hit,h,h);if(b){h.dock.hit=b;h.dock.held=true;chirp('done')}} // held still: it is picked up
   return}
  if(h.spent||h.button||h.screen>=S.length)return
  if(h.mouse){const m=h.mouse,far=strayed(h);busy='solo'
@@ -1813,6 +1867,7 @@ function release(h,now){
  h.pin=false;busy=false;$('spot').className='';for(const o of S)o.e.classList.remove('drop')
  const m=h.mouse;dropMouse(h)
  if(h.dock){const d=h.dock;h.dock=null;if(d.lift){endLift(h.spent?null:h);return}
+  if(d.held){if(carried?.owner===h)putDown(!h.spent);return}
   if(h.spent||d.moved||!session)return
   h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();if(hit)chirp('click');return}
  {const x=h.x1;h.x1=null;if(x){holdX();filling(h,0);if(!h.spent)hint('Hold the ✕ for a second to close '+x.s.n);return}}
