@@ -8,12 +8,42 @@ names = ["PC / 01", "PC / 02", "PC / 03", "Linux", "iPhone"]
 colors = ["#66e3cb", "#92acff", "#ffbb77", "#d3a1ff", "#ff93ac"]
 
 
+class Demand:
+    """All viewers share these per-slot hints. Never used to route input."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.requests, self.until, self.events = {}, {}, {}
+
+    def wakeup(self, slot):
+        with self.lock:
+            return self.events.setdefault(slot, threading.Event())
+
+    def record(self, slot, foreground):
+        with self.lock:
+            now = time.monotonic()
+            previous = self.requests.get(slot, (-1e9,))[0]
+            self.requests[slot] = now, now - previous
+            if foreground:
+                if now >= self.until.get(slot, -1e9) and slot in self.events:
+                    self.events[slot].set()
+                self.until[slot] = now + 1.25  # survives several long polls from another viewer
+
+    def get(self, slot, default):
+        with self.lock:
+            return self.requests.get(slot, default)
+
+    def selected(self, slot):
+        with self.lock:
+            return time.monotonic() < self.until.get(slot, -1e9)
+
+
 class Desk:
     def __init__(self):
         self.lock = threading.Lock()
         self.focus = None
         self.priority = (None,0)
-        self.asked = {}      # slot: (when a viewer last asked for it, seconds since the time before)
+        self.asked = Demand()
         self.token = ""
         self.screens = [dict(log=[], count=0, text="", scroll=0, point=None,
                              live=None, was_live=False, number=0, until=0, generation=0) for _ in names]
@@ -154,8 +184,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def wanted(self, slot):
         """Remember that somebody looks at this screen, so that the sender need not work for screens nobody sees."""
-        now, asked = time.monotonic(), self.server.desk.asked
-        asked[slot] = now, now - asked.get(slot, (-1e9,))[0]
+        quality = self.headers.get("X-Five-Quality")
+        self.server.desk.asked.record(slot, quality in ("mobile", "economy", "swift", "full"))
 
     def frame(self, i):
         self.wanted(i)
@@ -172,7 +202,7 @@ class Handler(BaseHTTPRequestHandler):
             tag = f'"{s["version"]}-{tier}"'
             if self.headers.get("If-None-Match") == tag:
                 return self.reply(status=304,ETag=tag,Mode="VIEW")
-            return self.reply(data,200,"image/jpeg",Stamp=stamp,Mode="VIEW",ETag=tag)
+            return self.reply(data,200,"image/jpeg",Stamp=stamp,Mode="VIEW",ETag=tag,Frame=s["number"])
         stamp = int(time.time()*1000)
         self.reply(render(i,s),200,"image/jpeg",Stamp=stamp,Generation=s["generation"])
 

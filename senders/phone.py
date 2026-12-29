@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "sim"))
 sys.path.insert(0, str(HERE))
 
-from server import Handler, server  # noqa: E402
+from server import Demand, Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
 from splicesend.launch import Launcher
@@ -192,7 +192,8 @@ class Speed:
 
     def now(self):
         return {str(s.slot): dict(taken=s.stats.captured, made=s.stats.encoded, grab=round(s.stats.grab_time, 3),
-                                  encode=round(s.stats.encode_time, 3), bytes=s.stats.bytes, sent=self.sent.get(s.slot, 0))
+                                  encode=round(s.stats.encode_time, 3), overlap=round(s.stats.overlap_time, 3),
+                                  bytes=s.stats.bytes, sent=self.sent.get(s.slot, 0))
                 for source in self.sources for s in source()}
 
     def heard(self, net):
@@ -220,9 +221,11 @@ class Speed:
                     d = {k: n[k] - o[k] for k in n}
                     if d["sent"] > 0 and d["taken"] > 0:
                         self._lines += 1
+                        overlap = 100*d['overlap']/d['encode'] if d['encode'] > 0 else 0
                         print(f"{time.strftime('%H:%M:%S')} screen {slot}: taken {d['taken']/self._every:.1f}/s in "
                               f"{d['grab']/d['taken']*1000:.0f} ms, made {d['made']/self._every:.1f}/s in "
-                              f"{d['encode']/max(1, d['made'])*1000:.0f} ms, sent {d['sent']/self._every:.1f}/s", file=file, flush=True)
+                              f"{d['encode']/max(1, d['made'])*1000:.0f} ms, sent {d['sent']/self._every:.1f}/s, "
+                              f"JPEG during grab {overlap:.0f}%", file=file, flush=True)
                 before.update(now)
                 if self.phone and self.phone[0] != drawn:
                     n, reply, load, small = self.phone
@@ -341,7 +344,7 @@ class Phone(Handler):
         tag = f'"{now[0]}-{mode if mode == "preview" else "full"}"'
         if self.headers.get("If-None-Match") == tag:
             return self.reply(status=304, ETag=tag, Mode="VIEW")
-        return self.reply(now[1], 200, "image/jpeg", Mode="VIEW", ETag=tag)
+        return self.reply(now[1], 200, "image/jpeg", Mode="VIEW", ETag=tag, Frame=now[0])
 
     def do_POST(self):
         if self.path == "/mirror" and self.allowed() and self.server.mirror and \
@@ -629,7 +632,7 @@ def share(argv=None):
         return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on])
     mouse, side, feed, window = None, None, None, None
     watched = Priority(8765).start()
-    watched.asked = {}      # filled in by the servers: which screens somebody looks at
+    watched.asked = Demand()
     if windows and not args.no_discord:
         from splicesend.windows import ProgramWindow, WindowBackend
         window, side = ProgramWindow(*PROGRAM), SideFeed()
