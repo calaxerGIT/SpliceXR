@@ -241,3 +241,5 @@ Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound
 ## New gestures
 
 Each newer hand gesture has a switch under **New gestures** in the settings. The choice is saved on the phone. The older gestures (pinch, drag, hold, thumb to pinky, two-hand pinch, clap, middle finger) have no switch and win when two would conflict. Everything a gesture does also works by touch.
+
+**Find the pointer** (on). Wiggle an open hand quickly, about three times back and forth in a second, and the ring of that hand grows for a second, then shrinks back. Only the drawing changes: aiming and clicks stay as they are, and a pinch makes the ring small at once. It also works while hand control is off, and friends in the live view see it too. With *Reduce motion* on, the ring is simply large for that second, without growing. Touch has no pointer to look for: your finger is where you tap. Checked with simulated hands only (`senders/tools/check_find.py`).
