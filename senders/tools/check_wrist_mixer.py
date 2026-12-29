@@ -228,12 +228,43 @@ def main():
         pc.gap(1)
         assert pc.js("document.querySelector('.pane').scrollTop") > at0 + 30 and pc.level("Chrome") == 40 and not pc.said
         assert all(m["action"] == "state" for m in pc.music)
-        # a pinch beside the card does nothing at all
+        # with the hand far from the card a pinch works on the card alone
         pc.js("glide(60,60)")
         pc.gap(0)
         pc.js("glide(160,120)")
         pc.gap(1)
-        done(pc, "scroll by pinch on the card, a button and a slider, and a pinch beside the card")
+        done(pc, "scroll by pinch on the card, a button and a slider, and with the hand far away")
+
+        # the hand stays beside the card, where the wrist does not cover it, and the ring stays on the card
+        for size, two, away in ((SIDE, True, (760, 330)), (SIDE, False, (120, 300)), (TALL, True, (60, 760)), (TALL, False, (330, 640))):
+            pc = opened(size, two)
+            inside = """()=>{const p=shownAt(),r=$('wristCard').getBoundingClientRect();return !p.hidden&&p.x>=r.left&&p.x<=r.right&&p.y>=r.top&&p.y<=r.bottom}"""
+            pc.reach(*away)
+            assert pc.js(inside), "the ring is not on the card"
+            step = """async target=>{for(let i=0;i<3;i++){const a=shownAt(),b=spot(target());await glide(H.free.x+b.x-a.x,H.free.y+b.y-a.y,14)}}"""
+            pc.js("()=>(" + step + ")(()=>document.querySelector('[data-act=next]'))")
+            r = pc.js("(()=>{const r=$('wristCard').getBoundingClientRect();return[r.left,r.top,r.right,r.bottom]})()")
+            h = pc.js("H.free")
+            assert not (r[0] < h["x"] < r[2] and r[1] < h["y"] < r[3]), "the hand is over the card, so this proves nothing"
+            assert pc.js("document.querySelector('.aim')?.dataset.act") == "next"
+            pc.gap(0)
+            pc.gap(1)
+            pc.page.wait_for_timeout(150)
+            assert [m["action"] for m in pc.music if m["action"] != "state"] == ["next"]
+            # covered for a moment and found again a little further on: the ring waits where it was
+            was = pc.js("shownAt()")
+            pc.js("async()=>{const f=H.free;H.free=null;await ticks(12);H.free={...f,x:f.x-25,y:f.y-20};await ticks(3)}")
+            now = pc.js("shownAt()")
+            assert abs(now["x"] - was["x"]) < 3 and abs(now["y"] - was["y"]) < 3, (was, now)
+            # at an edge it stops, and turns back at once
+            pc.js("async()=>{H.free=null;await ticks(60);H.free={x:innerWidth/2-20,y:innerHeight*.7,gap:1};await ticks(4)}")
+            pc.js("glide(innerWidth-50,innerHeight*.7,16)")
+            edge = pc.js("shownAt()")
+            assert pc.js(inside) and edge["x"] > r[2] - 12, (edge, r)
+            pc.js("glide(H.free.x-40,H.free.y,8)")
+            back = edge["x"] - pc.js("shownAt()")["x"]
+            assert 30 < back < 45, back
+            done(pc, f"{size} {'2h' if two else '1h'}: ring locked to the card, pressed a button with the hand beside it, back from the edge at once")
 
         # the hand is lost in the middle of a drag
         pc = opened()

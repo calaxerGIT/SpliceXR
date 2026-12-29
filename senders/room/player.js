@@ -236,14 +236,26 @@
  }
  card.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>send(b.dataset.act))
 
- // The free hand. Its ring uses the same filter and reach as the other hand pointers.
- let free=null,mode=0
+ // The free hand. Its ring uses the same filter and reach as the other hand pointers, but only the movement counts,
+ // as on a trackpad. So the ring stays on the card while the hand is wherever the wrist does not cover it.
+ let free=null,mode=0,spot=null // spot: the ring's place on the card, kept for a hand that is covered for a moment
  const shape=()=>$('cam').videoWidth/$('cam').videoHeight||1
  const palm=m=>{const k=shape();return {x:(m[0].x+m[9].x)/2*k,y:(m[0].y+m[9].y)/2}}
  const between=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
  let wristAt=null
  const flat=m=>{const k=shape();return m.map(p=>({x:p.x*k,y:p.y,z:(p.z||0)*k}))}
  const gapOf=q=>far(q[4],q[8])/Math.max(far(q[0],q[9])*.6,far(q[5],q[17]),.01) // as readHands measures it
+ // Moves the ring by what the hand moved. h.go is the same without the card's edges, so a drag may go on past them.
+ function steer(h,p,slip){
+  const b=card.getBoundingClientRect(),keep=(v,size)=>Math.max(4,Math.min(size-4,v)),over=p.x>b.left&&p.x<b.right&&p.y>b.top&&p.y<b.bottom
+  const step=h.last&&!slip?{x:p.x-h.last.x,y:p.y-h.last.y}:{x:0,y:0}
+  if(!h.last&&!(spot&&h.at-spot.at<1500))spot=over?{x:p.x-b.left,y:p.y-b.top}:{x:b.width/2,y:b.height/2}
+  h.last=p
+  spot={x:keep(spot.x+step.x,b.width),y:keep(spot.y+step.y,b.height),at:h.at}
+  const q={x:b.left+spot.x,y:b.top+spot.y}
+  h.go=h.pin?{x:h.go.x+step.x,y:h.go.y+step.y}:q
+  return q
+ }
  function lose(){
   if(hold?.by==='hand')end(false)
   free=null;ring.hidden=true
@@ -266,33 +278,32 @@
   const mid={x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2},tip=toPage(mid),h=free||={pin:false,ready:false,at:now,tip}
   const dt=now-h.at
   // Out of the picture the tracker only guesses, and a leap is a slip of the tracker. Go on from there without the leap.
-  const slip=h.pin&&(dt>120||between(tip,h.tip)>1.8*Math.max(16,dt)||Math.min(mid.x,mid.y)<-.01||Math.max(mid.x,mid.y)>1.01)
+  const slip=dt>120||between(tip,h.tip)>(h.pin?1.8:4)*Math.max(16,dt)||Math.min(mid.x,mid.y)<-.01||Math.max(mid.x,mid.y)>1.01
   if(slip)h.fx=h.fy=null
   h.fx=euro(h.fx,tip.x,now);h.fy=euro(h.fy,tip.y,now)
   h.tip=tip;h.at=now;h.palm=palm(m);h.physical={x:h.fx.pos,y:h.fy.pos}
-  const p=handCursor(h.physical)
+  const p=steer(h,handCursor(h.physical),slip)
   Object.assign(h,p)
   const fake=hidden(h,q,m,gap,now)
   if(gap>.55)h.ready=true
   if(!h.pin&&(gap>.55||!h.aimed||between(p,h.aimed)>14)){ // what was lit when the fingers began to close is what they press
    h.aimed=p
-   const hit=document.elementFromPoint(p.x,p.y)
-   h.inside=!!hit?.closest('#wristCard');h.over=control(hit)
+   h.over=control(document.elementFromPoint(p.x,p.y))
   }
   const mine=()=>hold?.by==='hand'
   if(!h.pin&&gap<.3&&!fake&&h.ready){
    h.pin=true;h.ready=false;h.t0=now;h.before=null
-   if(h.inside&&!hold&&!fingersOn)begin('hand',h.over,p,14)
+   if(!hold&&!fingersOn)begin('hand',h.over,p,14)
   }else if(h.pin&&gap>.48){
    h.pin=false
    if(mine())end(!slip&&now-h.t0>=HAND.glimpse)
   }else if(mine()){
    if(slip&&!hold.kind)hold.kind='none'
-   if(slip||gap>.4){hold.from=p;h.before=null} // letting go moves the fingers too
+   if(slip||gap>.4){hold.from=h.go;h.before=null} // letting go moves the fingers too
    else{
     // A move counts once two pictures agree, so a last wrong one before the hand is lost changes nothing.
-    const o=hold.from,b=h.before||o,agree=(a,b,o)=>(a-o)*(b-o)<=0?o:Math.abs(a-o)<Math.abs(b-o)?a:b
-    follow({x:agree(p.x,b.x,o.x),y:agree(p.y,b.y,o.y)});h.before=p
+    const o=hold.from,g=h.go,b=h.before||o,agree=(a,b,o)=>(a-o)*(b-o)<=0?o:Math.abs(a-o)<Math.abs(b-o)?a:b
+    follow({x:agree(g.x,b.x,o.x),y:agree(g.y,b.y,o.y)});h.before=g
    }
   }
   ring.hidden=false
@@ -305,7 +316,7 @@
 
  function close(){
   clearTimeout(timeout);lose();end(false);forget()
-  request?.abort();request=null;card.hidden=true;fingersOn=0;wristAt=null
+  request?.abort();request=null;card.hidden=true;fingersOn=0;wristAt=spot=null
   wristTarget([],0,false)
  }
  enable.onclick=()=>{on=!on;enable.setAttribute('aria-pressed',on);close()
@@ -357,7 +368,7 @@
   const distance=between(p,anchor)
   const gain=1-Math.exp(-Math.max(0,now-last)/(distance>36?32:115))
   if(first||!hold&&!fingersOn){
-   if(distance>(free?.inside?18:3)){ // calmer while the other hand aims at it
+   if(distance>(free?18:3)){ // calmer while the other hand aims at it
     anchor.x+=(p.x-anchor.x)*gain
     anchor.y+=(p.y-anchor.y)*gain
    }
