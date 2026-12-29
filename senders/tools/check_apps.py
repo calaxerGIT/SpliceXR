@@ -80,7 +80,7 @@ def intercept(route):
                     bounds=[0.2, 0.2, 0.8, 0.8],
                 )
                 for i, group in enumerate(
-                    ("youtube", "discord", "ableton", "browser", "explorer", None)
+                    ("youtube", "discord", "ableton", "browser", "explorer", None, "stremio")
                 )
                 if i != 2 or started
             ]
@@ -131,12 +131,13 @@ with sync_playwright() as p:
         "YouTube",
         "Discord",
         "Ableton",
+        "Stremio",
         "Browser",
         "File Explorer",
     ]
     assert page.locator("#cards canvas").count() == 0
     page.tap("#moreApps")
-    page.locator(".pin").last.tap()
+    page.locator(".pin").nth(4).tap()
     page.locator(".pin").first.tap()
     page.tap("#moreApps")
     assert page.locator("#cards span").last.text_content() == "Editor <b>1"

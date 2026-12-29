@@ -157,7 +157,8 @@ class Popouts:
             slot = next((s for s in SLOTS if s not in self._out), None)
             if slot is None:
                 raise CaptureError("full")
-            label = short(card["title"], {"youtube": "YouTube", "discord": "Discord", "ableton": "Ableton"}.get(card.get("group")),
+            label = short(card["title"], {"youtube": "YouTube", "discord": "Discord", "ableton": "Ableton",
+                                               "stremio": "Stremio"}.get(card.get("group")),
                           card.get("browser"))
             if card["minimized"]:
                 self._apps.desktop.activate(hwnd, self._apps.nudge)

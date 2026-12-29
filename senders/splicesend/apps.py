@@ -26,6 +26,8 @@ def shortcut(program, title):
         return "discord", False
     if program.startswith("ableton live ") and program.endswith(".exe"):
         return "ableton", False
+    if program in {"stremio-shell-ng.exe", "stremio.exe"}:
+        return "stremio", False
     if program == "explorer.exe":
         return "explorer", False
     return None, False

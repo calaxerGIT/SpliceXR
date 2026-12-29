@@ -102,10 +102,11 @@ Expand **Windows PC** to see the icon grid for all three monitors. The **Linux**
 | YouTube | Opens youtube.com in the default browser. An inactive tab may result in a second tab. |
 | Discord | Uses the standard per-user Discord updater or installed Discord URI handler. |
 | Ableton | Starts the most recently modified Live executable in a standard Ableton installation under ProgramData or Program Files. |
+| Stremio | Starts the installed Stremio (version 5 or 4) from the user's own Programs folder. |
 | Browser | Opens google.com with the Windows default browser. |
 | File Explorer | Opens the Windows user's home folder. |
 
-Use **All windows** for other programs or multiple windows. A star pins an existing window and prioritizes its visible desktop. Custom stars last while the window remains available in this session. Only the five named presets can start closed apps.
+Use **All windows** for other programs or multiple windows. A star pins an existing window and prioritizes its visible desktop. Custom stars last while the window remains available in this session. Only the six named presets can start closed apps.
 
 POST /launch requires the same owner, origin and control token as /mouse, plus the PC device ID and a preset ID. No remote paths, commands, arguments or URLs are accepted. The sender suppresses duplicate starts for eight seconds. Use a non-administrator sender for launching. Elevated senders still support switching to existing windows. Windows may refuse focus or open a window on an unshared monitor.
 

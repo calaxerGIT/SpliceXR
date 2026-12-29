@@ -5,7 +5,9 @@ import subprocess
 import threading
 import time
 
-SHORTCUTS = frozenset(("youtube", "browser", "explorer", "discord", "ableton"))
+from .icons import preset
+
+SHORTCUTS = frozenset(("youtube", "browser", "explorer", "discord", "ableton", "stremio"))
 
 
 def open_local(key):
@@ -28,6 +30,11 @@ def open_local(key):
             raise FileNotFoundError
         app = max(programs, key=lambda p: p.stat().st_mtime)
         subprocess.Popen([str(app)], cwd=app.parent)
+    elif key == "stremio":
+        app = preset(key)
+        if not app:
+            raise FileNotFoundError
+        subprocess.Popen([app], cwd=Path(app).parent)   # also brings it back from the tray
     else:
         raise ValueError
 

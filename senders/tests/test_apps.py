@@ -10,6 +10,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(shortcut("chrome.exe", "Live - YouTube"), ("youtube", True))
         for exe, group in [("msedge.exe", "browser"), ("Discord.exe", "discord"),
                            ("Ableton Live 12 Suite.exe", "ableton"), ("explorer.exe", "explorer"),
+                           ("stremio-shell-ng.exe", "stremio"), ("stremio-runtime.exe", None),
                            ("notepad.exe", None)]:
             self.assertEqual(shortcut(exe, "Notes")[0], group)
         self.assertEqual(shortcut("notepad.exe", "YouTube"), (None, False))

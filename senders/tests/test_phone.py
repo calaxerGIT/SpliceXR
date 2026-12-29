@@ -115,7 +115,7 @@ class PhoneLink(unittest.TestCase):
             self.assertEqual(launch(device="pc", id="browser"), 202)
             start.assert_not_called()
             self.srv.apps.listing.return_value = []
-            for key in ("youtube", "browser", "explorer", "ableton", "discord"):
+            for key in ("youtube", "browser", "explorer", "ableton", "discord", "stremio"):
                 start.reset_mock()
                 for _ in range(2):
                     self.assertEqual(launch(device="pc", id=key), 202)

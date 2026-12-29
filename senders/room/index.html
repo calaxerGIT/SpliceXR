@@ -537,6 +537,7 @@ const outside=q=>{const b=tree.getBoundingClientRect();return q.x<b.left-8||q.x>
 // While it is carried, the screen it will become is already drawn in the room: right place, right size, live picture.
 let ghost=null
 const shortName=t=>{const n=t.split(/ [-\u2013\u2014] /).pop().trim()||t;return n.length>20?n.slice(0,19).trimEnd()+'\u2026':n}
+const pageName=t=>{const p=t.replace(/^\(\d+\+?\) /,'').split(/ [-\u2013\u2014|\u00b7\u2022] /).map(x=>x.trim()).filter(Boolean),n=p.at(-2)||p[0]||t;return n.length>20?n.slice(0,19).trimEnd()+'\u2026':n} // as popout.short() does
 function seed(n,at){(stacked?spotsTall:spots)[n]=at}
 function ghostGone(){if(!ghost)return;clearTimeout(ghost.t);ghost.over=true;ghost.e.remove();ghost=null}
 function ghostSize(g,a){g.w=Math.round(Math.min(560,(g.big?372:315)*a));g.h=Math.round(g.w/a);Object.assign(g.e.style,{width:g.w+'px',height:g.h+'px',margin:`${-g.h/2}px 0 0 ${-g.w/2}px`})}
@@ -556,7 +557,7 @@ function liftOut(button,q){
  if(solo)closeOne(true) // so that there is a room to put it in
  ghostGone();const w=wares.get(button),big=w.item?.group==='discord'&&window.spliceSide
  const from=w.slot!=null?S[w.slot]:S.find(s=>w.item?.out?s.slot===w.item.out:big&&s.n===window.spliceSide)
- const n=from?.n||w.title&&(w.key?w.title:shortName(w.title)),own=(stacked?spotsTall:spots)[big?window.spliceSide:n],like=S.filter(s=>!hid(s)&&!s.tall)
+ const n=from?.n||w.title&&(w.key?w.title:(w.browser?pageName:shortName)(w.title)),own=(stacked?spotsTall:spots)[big?window.spliceSide:n],like=S.filter(s=>!hid(s)&&!s.tall)
  const e=document.createElement('div');e.className='panel ghost';e.append(document.createElement('canvas'));$('world').append(e)
  const g=ghost={e,n,from,big,id:w.item&&!w.item.minimized?w.item.id:null,icon:button.querySelector('img'),y:0,p:0,k:from?from.k||1:own?.[2]||(stacked&&like.length?like.reduce((a,s)=>a+(s.k||1),0)/like.length:1)}
  ghostSize(g,1.6);ghostFace(g);ghostLive(g);$('dock').classList.add('lifting');lifted={ware:w};moveLift(q)
@@ -631,7 +632,7 @@ function setShade(on){
  }else for(const s of new Set([...S,...pops.values(),discord]))if(s){if(s.g)draw(s);s.wake?.()}}
 $('unshade').onclick=()=>setShade(false)
 // Layouts: which screens are on, where they stand and which apps are out. Kept on this phone only.
-const PLANS=['Productivity','Music','Entertainment','Travel','Focus'],GROUP={YouTube:'youtube',Ableton:'ableton',Discord:'discord'}
+const PLANS=['Productivity','Music','Entertainment','Travel','Focus'],GROUP={YouTube:'youtube',Stremio:'stremio',Ableton:'ableton',Discord:'discord'}
 let kept={};try{kept=JSON.parse(localStorage.getItem('splice-layouts'))||{}}catch{}
 const keepPlans=()=>{try{localStorage.setItem('splice-layouts',JSON.stringify(kept))}catch{}}
 const spotOf=a=>a.map((v,i)=>Math.round((v??1)*(i<2?10:100))/(i<2?10:100))
@@ -656,7 +657,7 @@ async function usePlan(n){
   const want=L.out.filter(a=>![...pops.values()].some(s=>s.n===a))
   if(want.length&&window.spliceApps)try{
    const list=await appRequest('apps',null,me)
-   for(const a of want){const w=list.find(w=>!w.out&&(GROUP[a]?w.group===GROUP[a]:!w.group&&shortName(w.title)===a||shortName(w.title)===a))
+   for(const a of want){const w=list.find(w=>!w.out&&(GROUP[a]?w.group===GROUP[a]:!w.group&&shortName(w.title)===a||shortName(w.title)===a||w.browser&&pageName(w.title)===a))
     if(!w){missing.push(a);continue}
     const got=await appRequest('popout',w.id,me);if(me!==planning)return;popped(got,s=>{if(s.n===L.main)select(S.indexOf(s));if(fit)seeAll()})}
   }catch(e){if(me!==planning)return;hint(e.message||'The PC did not answer');missing=missing.concat(want)}}
@@ -779,6 +780,7 @@ function browseApps(){
   youtube:'M3 5h18v14H3z M10 9l5 3-5 3z',
   discord:'M4 5h16v12H9l-5 4z M9 10v2 M15 10v2',
   ableton:'M3 5v14 M6 5v14 M9 5v14 M13 6h8 M13 10h8 M13 14h8 M13 18h8',
+  stremio:'M3 4h18v13H3z M8 21h8 M10 8l5 2.5-5 2.5z',
   browser:'M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20 M2 12h20 M12 2q-9 10 0 20q9-10 0-20',
   explorer:'M2 6h7l2 2h11v12H2z M2 11h20'
  }
@@ -816,7 +818,7 @@ function browseApps(){
  function render(){
   if(plans)return
   const defaults=[['youtube','YouTube','▶','#ff8585'],['discord','Discord','D','#a5adff'],
-   ['ableton','Ableton','|||','#e2e6eb'],['browser','Browser','◎','#87cfff'],['explorer','File Explorer','▰','#ffd179']]
+   ['ableton','Ableton','|||','#e2e6eb'],['stremio','Stremio','▷','#b9a3ff'],['browser','Browser','◎','#87cfff'],['explorer','File Explorer','▰','#ffd179']]
   const row=(title,icon,color,item,key)=>{
    const line=document.createElement('div'),button=document.createElement('button')
    const badge=document.createElement('b'),name=document.createElement('span')
@@ -829,7 +831,7 @@ function browseApps(){
     svg.append(path);badge.append(svg)
    }else badge.textContent=icon
    badge.style.background=color;name.textContent=title
-   if(key!=='youtube')dress(badge,item?.icon||key)
+   dress(badge,key==='youtube'?key:item?.icon||key) // YouTube's window is a browser's
    const state=item?(item.out?'on its own screen':item.minimized?'minimized':'on PC '+(item.slot+1)):'closed, tap to open it on your PC'
    if(item?.out)button.classList.add('away');else if(item?.minimized)button.classList.add('shut')
    button.setAttribute('aria-label',title+', '+state);button.append(badge,name);line.append(button);cards.append(line);wares.set(button,{item,key,title})

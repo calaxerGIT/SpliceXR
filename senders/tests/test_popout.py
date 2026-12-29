@@ -168,6 +168,17 @@ class PopoutTest(unittest.TestCase):
         self.assertIsNone(icons.get(r"C:\Windows\notepad.exe"))
         self.assertEqual(drawn, [r"C:\A\a.exe", "x.exe"])
 
+    def test_site_icon_is_fetched_once_and_retried_after_a_while(self):
+        from splicesend import icons
+        answers, asked = [None, b"png"], []
+        made = icons.Icons({}, fetch=lambda k: asked.append(k) or answers.pop(0))
+        self.assertIsNone(made.get("youtube"))
+        self.assertIsNone(made.get("youtube"))
+        self.assertEqual(asked, ["youtube"])
+        made._sites["youtube"] = None, 0
+        self.assertEqual([made.get("youtube"), made.get("youtube")], [b"png", b"png"])
+        self.assertEqual(len(asked), 2)
+
     def test_names(self):
         self.assertEqual(short("notes.txt - Notepad"), "Notepad")
         self.assertEqual(short("Song \u2014 Mozilla Firefox"), "Mozilla Firefox")
