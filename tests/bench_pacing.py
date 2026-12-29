@@ -3,13 +3,15 @@
     python3 bench_pacing.py [--before OLDER_COPY] [--modes latency,balanced,smooth] [--runs 3] ...
 
 What is real: the capture, encode and publish threads, the relay, phone.py's server and the page in Chrome.
-What is simulated: a 1600x900 picture whose content moves every time, a grab that sleeps 35 to 40 ms
+What is simulated: a 1600x900 picture whose content moves every time, a grab that sleeps 29 to 33 ms
 without the GIL, and a stand-in for Tailscale Serve that adds the way there and back, jitter and a shared
-download speed. It does not simulate lost packets, Safari, Wi-Fi power saving or a busy PC.
+download speed. --switch shares three moving screens instead and selects them in turn: how long until the
+newly selected one shows a full size picture. It does not simulate lost packets, Safari, Wi-Fi power saving or a busy PC.
 """
 import argparse
 import asyncio
 import json
+import logging
 import multiprocessing
 import os
 import random
@@ -36,8 +38,18 @@ WATCH = """
 })()
 """
 
+# Selects the next screen every 1.5 s. Answers with the ms until each showed a picture larger than a preview.
+SWITCH = """async times=>{
+ const took=[],next=()=>new Promise(requestAnimationFrame)
+ for(let n=1;n<=times;n++){
+  const s=T.S[n%3],start=performance.now();T.select(n%3)
+  while(!(s.live?.width>640)&&performance.now()-start<4000)await next()
+  took.push(performance.now()-start)
+  while(performance.now()-start<1500)await next()}
+ return took}"""
 
-def pc(root, pipe, low, high, seconds, seed, fps):
+
+def pc(root, pipe, low, high, seconds, seed, fps, screens):
     """The PC: one moving screen, shared the way phone.py does it."""
     sys.path[:0] = [str(Path(root) / "senders"), str(Path(root) / "sim")]
     import phone
@@ -88,23 +100,25 @@ def pc(root, pipe, low, high, seconds, seed, fps):
     relay.desk.publish = noted
     folder = Path(tempfile.mkdtemp())
     html = (Path(root) / "senders/room/index.html").read_text(encoding="utf-8")
-    (folder / "index.html").write_text(html.replace("function watch(now){", "window.T={S,openOne};\nfunction watch(now){"), encoding="utf-8")
+    (folder / "index.html").write_text(html.replace("function watch(now){", "window.T={S,openOne,select};\nfunction watch(now){"), encoding="utf-8")
     phone.ROOM = folder
     srv = phone.phone_server(relay.desk, LOGIN, port=0, mirror=phone.Mirror())
-    srv.origin, srv.screens = "http://x", 1
+    srv.origin, srv.screens = "http://x", screens
     hint = phone.Priority(relay.server_address[1])
     hint.asked = relay.desk.asked
     if hasattr(phone, "Budget"):
         relay.desk.asked.budget = phone.Budget(relay.desk.asked)
-    worker = stream.Stream(0, "m", Backend, Relay(relay.server_address[1]), fps=fps, background_fps=10, priority=hint)
+    workers = [stream.Stream(n, "m", Backend, Relay(relay.server_address[1]), fps=fps, background_fps=10, priority=hint) for n in range(screens)]
     for s in (relay, srv):
         s.daemon_threads = True
         threading.Thread(target=s.serve_forever, daemon=True).start()
-    worker.start()
+    for w in workers:
+        w.start()
     pipe.send(srv.server_address[1])
     pipe.recv()
-    worker.stop()
-    pipe.send((numbers, vars(worker.stats)))
+    for w in workers:
+        w.stop()
+    pipe.send((numbers, vars(workers[0].stats)))
 
 
 class Link:
@@ -147,6 +161,7 @@ class Link:
 
 
 def network(port, pipe, *shape):
+    logging.disable()      # requests that the page gave up
     async def main():
         link = Link(port, *shape)
         srv = await asyncio.start_server(link.serve, "127.0.0.1", 0, limit=1 << 22)
@@ -202,7 +217,7 @@ def quiet(a, *how):
 def once(a, mode, mbit, seed, play):
     ctx = multiprocessing.get_context("spawn")
     mine, theirs = ctx.Pipe()
-    host = ctx.Process(target=pc, args=(a.before if mode == "before" else Path(__file__).resolve().parents[1], theirs, a.grab[0], a.grab[1], a.seconds, seed, a.fps), daemon=True)
+    host = ctx.Process(target=pc, args=(a.before if mode == "before" else Path(__file__).resolve().parents[1], theirs, a.grab[0], a.grab[1], a.seconds, seed, a.fps, 3 if a.switch else 1), daemon=True)
     host.start()
     port = mine.recv()
     near, far = ctx.Pipe()
@@ -216,6 +231,16 @@ def once(a, mode, mbit, seed, play):
         page.add_init_script(WATCH + f"localStorage.setItem('splice-screen-3','off');localStorage.setItem('splice-screen-4','off');localStorage.setItem('splice-motion','{mode.capitalize()}')")
         page.goto(f"http://127.0.0.1:{near.recv()}/")
         page.wait_for_function("window.T&&T.S[0].live", timeout=15000)
+        if a.switch:
+            page.wait_for_function("T.S.slice(0,3).every(s=>s.live)", timeout=15000)
+            page.wait_for_timeout(3000)
+            own, every = busy()
+            began = time.monotonic()
+            took = page.evaluate(SWITCH, a.switch)
+            spent = time.monotonic() - began
+            own2, every2 = busy()
+            assert not errors, errors
+            return dict(full=statistics.median(took), full_worst=max(took)), (every2 - every - own2 + own) / spent / os.cpu_count()
         page.evaluate("T.openOne(0)")
         page.wait_for_timeout(3000)
         start = time.time() * 1000
@@ -247,11 +272,12 @@ if __name__ == "__main__":
     p.add_argument("--mbit", default="10,20,30")
     p.add_argument("--trip", type=float, default=60, help="ms there and back, without jitter")
     p.add_argument("--jitter", type=float, default=8, help="ms, standard deviation each way; 2%% of messages take 4 times this longer")
-    p.add_argument("--grab", type=float, nargs=2, default=(.035, .040))
+    p.add_argument("--grab", type=float, nargs=2, default=(.029, .033))
     p.add_argument("--fps", type=float, default=45)
     p.add_argument("--seconds", type=float, default=12)
     p.add_argument("--runs", type=int, default=3)
     p.add_argument("--tries", type=int, default=6, help="how often to repeat a run that other programs disturbed")
+    p.add_argument("--switch", type=int, default=0, metavar="TIMES", help="measure switching between screens instead")
     p.add_argument("--trace", help="add the raw times to this file")
     a = p.parse_args()
     with sync_playwright() as play:

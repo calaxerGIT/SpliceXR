@@ -66,11 +66,10 @@ class Use:
 
     def behind(self, full, limit):
         """Whether pictures come more slowly than they do undisturbed."""
-        gaps = self.gaps(30)
-        quick = gaps[len(gaps)//5]      # a picture that nothing got in the way of, even while others are busy
-        self.usual = min(self.usual or quick, quick)
-        gaps = self.gaps(12)
-        return gaps[len(gaps)//2] > limit*max(full, self.usual)
+        gaps, now = self.gaps(30), self.gaps(12)[6]
+        # At first the quicker ones, which nothing got in the way of even while others were busy.
+        self.usual = min(self.usual or gaps[len(gaps)//5], now)
+        return now > limit*max(full, self.usual)
 
 
 class Budget:
@@ -84,13 +83,14 @@ class Budget:
     share follows what the selected screen really gets. When it falls behind what it manages undisturbed,
     the others get less at once. It grows back in small steps, and each step that turns out to be too much
     doubles the wait before the next, so that it does not swing. If it is still behind once the others have
-    next to nothing, they are not the reason: its window has become larger, say, and that is its new usual.
+    next to nothing, they are not the reason: its window has become larger, say. That is its new usual, and
+    the others start again.
     """
     FIRST, MOST, LEAST = .25, 1.5, .03      # above 1 when several pictures can be taken at once
     STEP, CUT = 1.25, .6
-    BEHIND = 1.2            # this much slower than undisturbed is too slow
+    BEHIND = 1.15           # this much slower than undisturbed is too slow
     CALM, PATIENT = 2, 16   # seconds between steps up, at first and at most
-    HIDDEN = .8             # seconds. The relay drops a feed after 1.5
+    HIDDEN = .6             # seconds. Below stream.MAX_AGE, so that one lost picture does not cost the feed
 
     def __init__(self, asked):
         self.asked, self.share, self.wait = asked, self.FIRST, self.CALM
@@ -142,7 +142,9 @@ class Budget:
                 return
             if self.share <= self.LEAST:
                 for u in late:
-                    u.usual = None
+                    u.usual = u.gaps(12)[6]
+                self.share, self.wait, self._cut, self._since = self.FIRST, self.CALM, now, now
+                return
             if now-self._raised < 3:
                 self.wait = min(self.PATIENT, self.wait*2)
             self.share, self._cut, self._since = max(self.LEAST, self.share*self.CUT), now, now

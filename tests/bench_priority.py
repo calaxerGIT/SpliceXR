@@ -3,9 +3,11 @@
     python3 bench_priority.py [--before OLDER_COPY] [--others 4] [--seconds 10]
 
 What is real: the capture, encode and publish threads, Demand and Budget.
-What is simulated: 1600x900 pictures that all keep moving, no JPEG encoding, a grab that sleeps 35 to 40 ms without the
+What is simulated: 1600x900 pictures that all keep moving, no JPEG encoding, a grab that sleeps 29 to 33 ms without the
 GIL, and a viewer that asks the way the phone page does. "together" means that Windows takes only one
-picture at a time, the worst case. "apart" means that grabs do not slow each other at all.
+picture at a time, the worst case. "partly" means that each other grab under way makes one 30% slower.
+"apart" means that grabs do not slow each other at all. cuts: how often a minute the others had to give way.
+The real PC is somewhere in between, and where is not known.
 """
 import argparse
 import multiprocessing
@@ -18,7 +20,7 @@ import time
 from pathlib import Path
 
 
-def pc(root, together, others, seconds, pipe):
+def pc(root, world, others, seconds, pipe):
     sys.path[:0] = [str(Path(root) / "senders"), str(Path(root) / "sim")]
     from server import Demand
     from splicesend import priority, stream
@@ -35,6 +37,8 @@ def pc(root, together, others, seconds, pipe):
         slot = None
     Hint.asked = asked
 
+    under_way = []
+
     class Backend:
         def __init__(self):
             self.n, self.rnd = 0, random.Random(id(self))
@@ -43,12 +47,14 @@ def pc(root, together, others, seconds, pipe):
             return [screen]
 
         def grab(self, _):
-            pause = self.rnd.uniform(.035, .040)
-            if together:
+            pause = self.rnd.uniform(.029, .033)
+            if world == "together":
                 with one:
                     time.sleep(pause)
             else:
-                time.sleep(pause)
+                under_way.append(1)
+                time.sleep(pause * (1 + .3 * (len(under_way) - 1) * (world == "partly")))
+                under_way.pop()
             self.n += 1
             return 1600, 900, pictures[self.n % 24]
 
@@ -78,9 +84,19 @@ def pc(root, together, others, seconds, pipe):
     def rates(begin, end):
         return [sum(begin < t < end for _, t in came[s]) / (end - begin) for s in slots]
     time.sleep(4)
+    cuts, budget = [], getattr(asked, "budget", None)
+
+    def note():
+        was = 0
+        while not halt.wait(.1):
+            if budget and budget._cut != was:
+                was = budget._cut
+                cuts.append(was)
+    threading.Thread(target=note, daemon=True).start()
+    time.sleep(.3)
     begin = time.monotonic()
     time.sleep(seconds)
-    steady = rates(begin, time.monotonic())
+    steady, swings = rates(begin, time.monotonic()), sum(t > begin for t in cuts) * 60 / seconds
     gaps = [b[0] - a[0] for a, b in zip(came[6], came[6][1:]) if a[1] > begin]
     first, back = [], []
     for turn in range(8):     # another screen is chosen: how long until a picture taken after that, and until it runs
@@ -93,7 +109,7 @@ def pc(root, together, others, seconds, pipe):
     halt.set()
     for w in workers:
         w.stop()
-    pipe.send(dict(selected=steady[0], others=statistics.mean(steady[1:]), gap95=sorted(gaps)[int(len(gaps) * .95)] * 1000,
+    pipe.send(dict(selected=steady[0], others=statistics.mean(steady[1:]), cuts=swings, gap50=statistics.median(gaps) * 1000, gap95=sorted(gaps)[int(len(gaps) * .95)] * 1000,
                    switch=statistics.median(first), switch_worst=max(first), first_second=statistics.mean(back)))
 
 
@@ -103,16 +119,17 @@ if __name__ == "__main__":
     p.add_argument("--others", type=int, default=4)
     p.add_argument("--seconds", type=float, default=10)
     p.add_argument("--runs", type=int, default=3)
+    p.add_argument("--worlds", default="together,partly,apart")
     a = p.parse_args()
     ctx = multiprocessing.get_context("spawn")
-    for together in (True, False):
+    for world in a.worlds.split(","):
         for name, root in [*([("before", a.before)] if a.before else []), ("now", Path(__file__).resolve().parents[1])]:
             got = []
             for _ in range(a.runs):
                 mine, theirs = ctx.Pipe()
-                job = ctx.Process(target=pc, args=(root, together, a.others, a.seconds, theirs), daemon=True)
+                job = ctx.Process(target=pc, args=(root, world, a.others, a.seconds, theirs), daemon=True)
                 job.start()
                 got.append(mine.recv())
                 job.join()
-            print(f"{'together' if together else 'apart':8} {name:6}", "  ".join(
+            print(f"{world:8} {name:6}", "  ".join(
                 f"{k} {statistics.median(v):.1f} ({min(v):.1f}-{max(v):.1f})" for k in got[0] for v in [[g[k] for g in got]]), flush=True)
