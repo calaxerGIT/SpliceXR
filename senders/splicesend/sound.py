@@ -12,6 +12,7 @@ import secrets
 import sys
 import threading
 import time
+from collections import Counter
 from ctypes import POINTER, byref, c_float, c_int, c_int64, c_long, c_uint32, c_void_p, c_wchar_p
 
 RATE = 48000
@@ -300,17 +301,28 @@ def program(pid, processes):
 
 
 class Mixer:
-    """The volume of the PC and of each program that has sound, as in Windows' own volume mixer."""
+    """The volume of the PC and of each program that has sound, as in Windows' own volume mixer.
 
-    def __init__(self):
+    owners: gives the process behind each open window. A program's row then says how many windows it has. Windows keeps
+    one volume per program, so they share it. Both sides get their name from program(), so they always fit together.
+    """
+
+    def __init__(self, owners=None):
         _Com()
+        self._owners = owners
         self._lock, self._codes = threading.Lock(), {}
 
-    def _sessions(self, com):
+    def _windows(self, processes):
+        """{name: open windows}, or None when that is not known."""
+        try:
+            return self._owners and Counter(program(pid, processes) for pid in self._owners())
+        except OSError:
+            return None
+
+    def _sessions(self, com, processes):
         """{name: [volume objects]} and whether each one is playing now."""
         device, found, playing = com.device(), {}, set()
         listed = com.get(com.part(device, I_SESSIONS), 5)
-        processes = _processes()
         for i in range(com.number(listed, 3, c_int)):
             try:
                 control = com.cast(com.get(listed, 4, (c_int, i)), I_CONTROL)
@@ -333,18 +345,21 @@ class Mixer:
 
     def listing(self):
         with self._lock, _Com() as com:
-            device, found, playing = self._sessions(com)
+            processes = _processes()
+            device, found, playing = self._sessions(com, processes)
+            windows = self._windows(processes)
             whole = com.part(device, I_ENDPOINT)
             apps = [dict(id=self._codes.setdefault(name, secrets.token_hex(6)), name=name,
                          volume=round(max(com.number(v, 4, c_float) for v in volumes), 3),
-                         muted=all(com.number(v, 6, c_int) for v in volumes), playing=name in playing)
+                         muted=all(com.number(v, 6, c_int) for v in volumes), playing=name in playing,
+                         **({} if windows is None else {"windows": windows[name]}))
                     for name, volumes in sorted(found.items(), key=lambda f: (f[0] == "System sounds", f[0].lower()))]
             return dict(pc=dict(volume=round(com.number(whole, 9, c_float), 3), muted=bool(com.number(whole, 15, c_int))), apps=apps)
 
     def change(self, ident, volume=None, muted=None):
         """ident: "pc" or a code from listing(). False if that program has no sound any more."""
         with self._lock, _Com() as com:
-            device, found, _ = self._sessions(com)
+            device, found, _ = self._sessions(com, _processes())
             if ident == "pc":
                 targets, at = [com.part(device, I_ENDPOINT)], (7, 14)
             else:

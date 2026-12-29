@@ -234,7 +234,7 @@ The speaker button in the shortcuts row, or **Play PC sound here** in the settin
 - It is uncompressed, about 1.5 Mbit/s, with a buffer of 100 ms that grows up to 450 ms on a rough connection.
 - Protected or exclusive-mode sound may be silent.
 
-**Volumes** are in the settings. *This phone* changes only the phone. The others are the PC's own mixer: the whole PC and each program that has sound. Muting *Whole PC* usually silences only the PC's speakers while the phone goes on playing. That was so on a test Windows with a virtual sound card, and depends on the sound card.
+**Volumes** are in the settings. *This phone* changes only the phone. The others are the PC's own mixer: the whole PC and each program that has sound. Muting *Whole PC* usually silences only the PC's speakers while the phone goes on playing. That was so on a test Windows with a virtual sound card, and depends on the sound card. The wrist player below shows the same volumes, sorted by the windows that are open.
 
 Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound.py` for the page.
 
@@ -252,9 +252,19 @@ On Windows, use the sender virtual environment and install the optional media bi
 
 Start Splice in control mode. Start playback in a Windows app or browser tab that registers with Windows media controls. Try Spotify, Apple Music or SoundCloud in a browser. Windows chooses the current session. Titles, artwork, seek and transport support vary by player. This cannot control other apps on iOS.
 
-In the phone settings enable **Wrist player** under Hands, then use 1h or 2h with hand control active. Hold either fist sideways with your wrist near the center of the camera for 420 ms. Centering approximates looking at a watch. There is no eye measurement. Keep the fist raised. Tap the card or in 2h aim your other hand until a transport button lights up and pinch. Seek and volume use touch. For audio on the phone, enable **Play PC sound here** separately. The volume slider adjusts that stream. Lower the wrist to dismiss. The switch resets on reload.
+In the phone settings enable **Wrist player** under Hands, then use 1h or 2h with hand control active. Hold either fist sideways with your wrist near the center of the camera for 420 ms. Centering approximates looking at a watch. There is no eye measurement. Keep the fist raised. For audio on the phone, enable **Play PC sound here** separately. **Phone volume** adjusts that stream. Lower the wrist to dismiss. The switch resets on reload.
 
-Synthetic check: node tests/wrist.cjs covers pose, timing, hand order and reset. On Windows and iPhone separately verify both wrists, dismissal, lock, no desktop clicks during playback control, artwork, each app's controls and missing dependencies. No native headset support in this experiment.
+**The other hand.** Bring it into view next to the fist, in 1h or 2h. A ring shows where its thumb and first finger meet, and the control under it gets an orange outline. The ring is open while the fingers are open and filled while they are pinched. In 1h a hand at the very edge of the picture does not count, because it may be the one that holds the phone.
+
+- *Press a button:* pinch on it and let go without moving. It acts when you let go.
+- *Change a slider:* pinch on it and move sideways. The value moves as far as your fingers do, from where it was. It never jumps to where you pinched, so a pinch or tap by itself changes nothing. Seek moves the song when you let go.
+- *Scroll:* pinch anywhere on the card and move up or down.
+
+A finger does the same: tap, slide sideways on a slider, swipe up or down. While you hold something, the card stays still. If the hand is lost for more than a quarter of a second, or the card closes, the pinch is cancelled: a button is not pressed, the song does not move, and a volume stays at the last value you saw. That pinch then does nothing on the PC until the hand has opened.
+
+**PC volume.** Scroll down in the card for the PC's own mixer: *Whole PC*, then one row for each program that has both an open window and sound, with a slider and a mute button. Minimized windows count, and so do windows on screens that are not shared. Windows keeps one volume per program, not per window, so two windows of one program share a row, for example *Chrome · 2 windows*. Programs that have sound but no open window, such as one that only sits in the tray, are under *Other sound*. A minimized Store app can end up there too, because Windows then hides which app its window belongs to. The page gets a program's name, never its path. The list refreshes only while the card is open and nothing is held. Without a mixer on the PC the card works without this part.
+
+Checks with simulated hands only: `tests/wrist.cjs` (pose, timing, hand order and reset), `tests/check_wrist_player.py`, and `senders/tools/check_wrist_mixer.py` (ring, slider, scroll, mixer, lost hands and closing in the middle of a pinch). The rows for open windows are not yet checked on a real Windows, nor VoiceOver on a real iPhone. On Windows and iPhone separately verify both wrists, dismissal, lock, no desktop clicks during playback control, artwork, each app's controls and missing dependencies. No native headset support in this experiment.
 
 ## New gestures
 
@@ -270,4 +280,4 @@ Each newer hand gesture has a switch under **New gestures** in the settings. The
 
 **Find the pointer** (on). Wiggle an open hand quickly, about three times back and forth in a second, and the ring of that hand grows for a second, then shrinks back. Only the drawing changes: aiming and clicks stay as they are, and a pinch makes the ring small at once. It also works while hand control is off, and friends in the live view see it too. With *Reduce motion* on, the ring is simply large for that second, without growing. Touch has no pointer to look for: your finger is where you tap. Checked with simulated hands only (`senders/tools/check_find.py`).
 
-**With the wrist player on**, a closed hand held sideways belongs to the player, whatever it was doing: a drag lets go where it is, and a held pinch does nothing. A pinch counts as such a hand when the other fingers are curled and the hand is tilted, so keep those fingers open. The new gestures work beside it otherwise. Checked with simulated hands only (`senders/tools/check_wrist_gestures.py`).
+**With the wrist player on**, a closed hand held sideways belongs to the player, whatever it was doing: a drag lets go where it is, and a held pinch does nothing. A pinch that has been held for 0.4 seconds or longer goes on until the player really opens, so looking like a fist for a moment does not drop it. A pinch counts as such a hand when the other fingers are curled and the hand is tilted, so keep those fingers open. The new gestures work beside it otherwise. Checked with simulated hands only (`senders/tools/check_wrist_gestures.py`).

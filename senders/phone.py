@@ -638,7 +638,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
             print(f"No click log: {e}")
         try:
             srv.sound = Listener(lambda text: srv.log and srv.log.note("sound", text, 0.001))
-            srv.mixer = Mixer()
+            srv.mixer = Mixer(apps and apps.desktop.owners)
             srv.friends = Friends()
         except OSError as e:
             print(f"No sound: {e}")
