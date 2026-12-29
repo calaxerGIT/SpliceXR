@@ -7,7 +7,7 @@ until this window closes. The only keys it can press are those for switching pro
     python phone.py --local    this PC only, no phone link
 
 The phone link uses Tailscale Serve: HTTPS, reachable only by devices signed in to your own
-Tailscale account. Nothing listens on the local network or the public internet.
+Tailscale account. Nothing listens on the public internet, and nothing on the local network without --tv-network.
 """
 import argparse
 import base64
@@ -669,7 +669,7 @@ def tv_mode(room, network):
             tv.open_network(own)
             print(f"On the TV, open {tv.address}  NOT ENCRYPTED: only on a home network you trust.")
         elif network:
-            print("No home network was found, so TVs cannot connect.")
+            print("No private home network was found, or Windows calls this network public. So TVs cannot connect.")
     except OSError:
         print("TV mode is unavailable, because its port is busy.")
     return tv

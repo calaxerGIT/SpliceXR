@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Splice XR TV</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;cursor:none;-webkit-user-select:none;user-select:none}
+#stage{position:absolute;overflow:hidden;background:#0c1420;font-family:Arial,Helvetica,sans-serif;font-weight:700;line-height:1.2}
+#stage.black{background:#000}
+#stage div,#stage img,#stage svg{position:absolute;box-sizing:border-box}
+#stage .off{display:none}
+#screens,#chips,#setup{left:0;top:0;width:100%;height:100%}
+.screen{-webkit-transition:left .16s,top .16s,width .16s,height .16s;transition:left .16s,top .16s,width .16s,height .16s}
+.glass{left:0;top:0;right:0;bottom:0;background:#182842;border-radius:.35em;overflow:hidden}
+.glass img{left:0;top:0;width:100%;height:100%}
+.wait{left:0;right:0;top:50%;margin-top:-.6em;text-align:center;color:#b9c6da;font-weight:400}
+.edge{left:-.18em;top:-.18em;right:-.18em;bottom:-.18em;border:.18em solid transparent;border-radius:.5em}
+.hot .edge{border-color:#66e3cb}
+.name{left:.1em;right:1.9em;bottom:100%;height:1.6em;line-height:1.6em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x{right:0;bottom:100%;margin-bottom:.12em;width:1.8em;height:1.4em;line-height:1.36em;border-radius:.4em;background:#2a3d5c;text-align:center}
+.open .edge,.open .name,.open .x{display:none}
+.open .glass{border-radius:0}
+.b{border-radius:.5em;background:#2a3d5c;text-align:center;overflow:hidden;border:.12em solid #53657f}
+.b span{position:absolute;left:.3em;right:.3em;top:50%;height:1.2em;margin-top:-.6em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b.hot,.x.hot{background:#66e3cb;border-color:#fff;color:#0c1420}
+.down .b.hot,.down .x.hot{background:#fff}
+#hint,#note{left:50%;max-width:64%;-webkit-transform:translateX(-50%);transform:translateX(-50%);padding:.35em .9em;border-radius:.6em;background:#fff;color:#0c1420;text-align:center;white-space:nowrap}
+#hint,#note{top:1.4%}
+#note{background:#ffce73}
+#full{left:8%;right:8%;top:36%;text-align:center}
+#full b{display:block;font-size:2em}
+#full p{margin:.6em 0 0;font-weight:400;color:#d5deec;font-size:1.25em}
+#cursor{left:0;top:0;width:3.4em;height:3.4em;margin:-1.7em 0 0 -1.7em;will-change:transform}
+#cursor svg{left:0;top:0;width:100%;height:100%;overflow:visible}
+.disc{width:8%;height:14.2222%;margin:-4% 0 0 -4%;border-radius:50%}
+#target{width:10%;height:17.7778%;margin:-5% 0 0 -5%}
+#target svg{left:0;top:0;width:100%;height:100%}
+#say{left:26%;right:26%;top:47%;text-align:center;font-weight:400;font-size:1em}
+</style></head><body>
+<div id="stage">
+ <div id="screens"></div><div id="chips"></div>
+ <div id="back" class="b off"><span>&#8592; All screens</span></div><div id="shut" class="b off"><span>Close &#10005;</span></div>
+ <div id="note" class="off"></div><div id="hint" class="off"></div>
+ <div id="full"><b id="big">Connecting to your PC</b><p id="small"></p></div>
+ <div id="setup" class="off">
+  <div class="disc" style="left:10%;top:10%;background:#ff0000"></div><div class="disc" style="left:90%;top:10%;background:#00ff00"></div>
+  <div class="disc" style="left:90%;top:90%;background:#0000ff"></div><div class="disc" style="left:10%;top:90%;background:#ffff00"></div>
+  <div id="target"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#fff" stroke-width="6"/><circle cx="50" cy="50" r="26" fill="none" stroke="#66e3cb" stroke-width="6"/><circle cx="50" cy="50" r="7" fill="#fff"/></svg></div>
+  <div id="say"></div>
+ </div>
+ <div id="cursor" class="off"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#0c1420" stroke-opacity=".5" stroke-width="12"/><circle id="ring" cx="50" cy="50" r="44" fill="none" stroke="#ffce73" stroke-width="9" stroke-dasharray="0 277" transform="rotate(-90 50 50)"/><circle id="dot" cx="50" cy="50" r="24" fill="#66e3cb" fill-opacity=".45" stroke="#fff" stroke-width="7"/></svg></div>
+</div>
+<script>
+// Written for older TV browsers: no arrow functions, no fetch, no let. The PC decides everything, this only draws.
+(function(){
+ var LOST=3000,AT_ONCE=4            // ms without news before the pictures go; pictures asked for at once, so that the news has a free line
+ var state=null,seen=0,heard=now(),tries=0,asking=null,again=0,lost=false,tiles={},turn=0,busy=0,W=0,H=0
+ var at=null,to=null,moving=false,last=0,drawn=''
+ function now(){return new Date().getTime()}
+ function el(n){return document.getElementById(n)}
+ function text(e,t){if(e.textContent!==t)e.textContent=t}
+ function css(e,c,on){if(e.classList.contains(c)!==!!on)e.classList[on?'add':'remove'](c)}
+ function show(n,on){css(el(n),'off',!on)}
+ function add(parent,cls,tag){var e=document.createElement(tag||'div');if(cls)e.className=cls;parent.appendChild(e);return e}
+ function put(e,b){e.style.left=b[0]*100+'%';e.style.top=b[1]*100+'%';e.style.width=b[2]*100+'%';e.style.height=b[3]*100+'%'}
+ if(location.hash&&history.replaceState)history.replaceState(null,'',location.pathname)
+
+ function fit(){
+  var w=window.innerWidth,h=window.innerHeight,s=el('stage').style
+  W=Math.min(w,h*16/9);H=W*9/16
+  s.width=W+'px';s.height=H+'px';s.left=(w-W)/2+'px';s.top=(h-H)/2+'px';size();if(to){at=null;place(to)}}
+ function size(){el('stage').style.fontSize=W*.0165*(state&&state.scale||1)+'px'}
+
+ // ---- pictures
+ function empty(t){
+  if(t.r){var r=t.r;t.r=null;busy--;r.onload=r.onerror=r.ontimeout=null;r.abort()}
+  if(t.url){URL.revokeObjectURL(t.url);t.url=''}
+  t.next=null;t.n=0
+  if(t.img){t.glass.removeChild(t.img);t.img=null}
+  css(t.wait,'off',false)}
+ function drop(slot){empty(tiles[slot]);el('screens').removeChild(tiles[slot].box);delete tiles[slot]}
+ function clear(){for(var k in tiles)drop(k)}
+ function ask(slot,t){
+  var r=new XMLHttpRequest();t.r=r;busy++
+  function done(wait){if(t.r!==r)return;t.r=null;busy--;t.after=now()+wait;more()}
+  function failed(){t.bad=Math.min((t.bad||0)+1,5);done(250*Math.pow(2,t.bad))}
+  r.open('GET','/tv/frame/'+slot+'?n='+t.n,true);r.setRequestHeader('X-Splice-TV','1');r.responseType='blob';r.timeout=8000
+  r.onload=function(){
+   if(t.r!==r)return
+   if(r.status===204){t.bad=0;return done(30)}
+   if(r.status!==200||!r.response)return failed()
+   t.bad=0;t.n=+r.getResponseHeader('Frame')||0
+   var url=URL.createObjectURL(r.response),img=new Image()
+   if(t.url)URL.revokeObjectURL(t.url)
+   t.url=url;t.next=img
+   function loaded(good){
+    if(t.next!==img)return                      // hidden, or closed, while it was being read
+    URL.revokeObjectURL(url);t.url='';t.next=null
+    if(good){if(t.img)t.glass.replaceChild(img,t.img);else t.glass.appendChild(img);t.img=img;css(t.wait,'off',true)}
+    done(good?0:500)}
+   img.onload=function(){loaded(true)};img.onerror=function(){loaded(false)};img.src=url}
+  r.onerror=r.ontimeout=failed
+  r.send()}
+ function more(){                               // each screen has one request at most, and they take turns
+  if(document.hidden||lost||!state||state.dark||state.setup.show)return
+  var keys=Object.keys(tiles),i,k,t
+  for(i=0;i<keys.length&&busy<AT_ONCE;i++){
+   k=keys[(turn+i)%keys.length];t=tiles[k]
+   if(!t.r&&!t.next&&now()>=(t.after||0))ask(k,t)}
+  turn++}
+ setInterval(more,60)
+
+ // ---- the news
+ function news(){
+  if(asking||document.hidden)return
+  var r=new XMLHttpRequest();asking=r
+  function done(wait){if(asking!==r)return;asking=null;clearTimeout(again);again=setTimeout(news,wait)}
+  function failed(){tries++;done(Math.min(4000,250*Math.pow(2,tries)))}
+  r.open('GET','/tv/state?v='+seen,true);r.setRequestHeader('X-Splice-TV','1');r.timeout=5000
+  r.onload=function(){
+   var s=null
+   if(asking!==r)return
+   if(r.status===403){clear();state=null;say('This TV was removed','A new code comes in a moment.');at=to=null;show('cursor',false);setTimeout(function(){location.replace(location.pathname)},1500);return}
+   if(r.status===200)try{s=JSON.parse(r.responseText)}catch(e){}
+   if(!s||!s.v)return failed()
+   tries=0;heard=now();lost=false;seen=s.v;state=s;draw();more();done(0)}
+  r.onerror=r.ontimeout=failed
+  r.send()}
+ setInterval(function(){                        // old pictures must not stay: the owner may have hidden everything since
+  if(document.hidden||lost||now()-heard<LOST)return
+  lost=true;state=null;seen=0;draw()},250)
+ document.addEventListener('visibilitychange',function(){
+  if(document.hidden){if(asking){var r=asking;asking=null;r.abort()}clearTimeout(again);for(var k in tiles)empty(tiles[k])}
+  else{heard=now();tries=0;news()}})
+
+ // ---- drawing
+ function say(big,small){text(el('big'),big);text(el('small'),small||'');show('full',!!big)}
+ function draw(){
+  var s=state,setup=s&&s.setup&&s.setup.show,plain=s&&!s.dark&&!setup,k,i,b,t,here={}
+  size();css(el('stage'),'black',setup||s&&s.dark);css(el('stage'),'down',s&&s.down)
+  if(!plain)clear()
+  measure(setup)
+  if(!s)say(lost?'The PC does not answer':'Connecting to your PC',lost?'Is Splice XR running? This page keeps trying.':'')
+  else if(setup)say('')
+  else if(s.dark)say('Everything is hidden','To show the screens again, use the phone, or the TV mode page on the PC.')
+  else if(!s.screens.length)say(s.chips.length?'Every screen is closed':'No screens to show',s.chips.length?'Pinch one below to bring it back.':'')
+  else say('')
+  if(plain){
+   for(i=0;i<s.screens.length;i++){
+    b=s.screens[i];here[b.slot]=1;t=tiles[b.slot]
+    if(!t){
+     t=tiles[b.slot]={n:0};t.box=add(el('screens'),'screen');t.glass=add(t.box,'glass');t.wait=add(t.glass,'wait');text(t.wait,'Waiting for a picture')
+     t.edge=add(t.box,'edge');t.name=add(t.box,'name');t.x=add(t.box,'x');text(t.x,'\u2715')}
+    put(t.box,b.box);text(t.name,b.label);css(t.box,'open',s.open===b.slot)
+    css(t.box,'hot',s.target[0]==='tile'&&s.target[1]===b.slot);css(t.x,'hot',s.target[0]==='shut'&&s.target[1]===b.slot)}
+   for(k in tiles)if(!here[k])drop(k)}
+  chips(plain?s.chips:[],s)
+  show('back',plain&&s.open!==null);show('shut',plain&&s.open!==null)
+  if(plain&&s.open!==null){put(el('back'),s.back);put(el('shut'),s.shut);css(el('back'),'hot',s.target[0]==='back');css(el('shut'),'hot',s.target[0]==='shut')}
+  text(el('hint'),s&&s.hint||'');show('hint',plain&&s.hint)
+  text(el('note'),!s?'':!s.control?'View only: control was not chosen on the PC':'The phone camera is not connected')
+  show('note',plain&&(!s.control||!s.phone)&&!s.hint)
+  to=plain&&s.at||null
+  if(to)place(to);else{at=null;show('cursor',false)}
+  if(to){
+   el('dot').setAttribute('r',s.down?15:24);el('dot').setAttribute('fill-opacity',s.down?1:.45)
+   el('ring').setAttribute('stroke-dasharray',s.ring*276.5+' 277')}}
+ function chips(list,s){
+  var key=JSON.stringify(list),box=el('chips'),i,e
+  if(key!==drawn){
+   drawn=key;while(box.firstChild)box.removeChild(box.firstChild)
+   for(i=0;i<list.length;i++){e=add(box,'b');text(add(e,'','span'),list[i].label);e.what=list[i].what}}
+  for(i=0;i<list.length;i++){put(box.childNodes[i],list[i].box);css(box.childNodes[i],'hot',s.target[0]==='chip'&&s.target[1]===list[i].what)}}
+ function measure(what){
+  var discs=document.querySelectorAll('.disc'),i,c=what==='corner'?state.setup.corner||0:-1,t=el('target')
+  show('setup',!!what);if(!what)return
+  for(i=0;i<discs.length;i++)css(discs[i],'off',what!=='markers')
+  show('target',what!=='markers')
+  t.style.left=c<0?'50%':c===1||c===2?'95%':'5%';t.style.top=c<0?'50%':c>1?'95%':'5%'
+  el('say').style.top=what==='check'?'64%':'47%'
+  text(el('say'),what==='markers'?'Point the phone at the TV until it has found all four discs':what==='corner'?'Point at the target in the corner and pinch':'Point at the target. The mark on the phone should be on it')}
+
+ // ---- the hand, smoothed between two messages
+ function place(p){
+  if(!at){at=[p[0],p[1]];show('cursor',true);move()}
+  if(!moving){moving=true;last=now();requestAnimationFrame(glide)}}
+ function move(){var c=el('cursor').style;c.webkitTransform=c.transform='translate('+at[0]*W+'px,'+at[1]*H+'px)'}
+ function glide(){
+  var t=now(),k=1-Math.exp(-(t-last)/40);last=t
+  if(!to||!at){moving=false;return}
+  at[0]+=(to[0]-at[0])*k;at[1]+=(to[1]-at[1])*k
+  if(Math.abs(to[0]-at[0])*W+Math.abs(to[1]-at[1])*W<.4){at=[to[0],to[1]];moving=false}
+  move();if(moving)requestAnimationFrame(glide)}
+
+ function wide(){var e=document.documentElement,f=e.requestFullscreen||e.webkitRequestFullscreen||e.webkitRequestFullScreen
+  if(f&&!document.fullscreenElement&&!document.webkitFullscreenElement)try{var p=f.call(e);if(p&&p['catch'])p['catch'](function(){})}catch(e2){}}
+ document.addEventListener('click',wide)       // the remote's middle button
+ document.addEventListener('keydown',function(e){if(e.keyCode===13)wide()})
+ window.addEventListener('resize',fit);fit();news()
+})()
+</script></body></html>

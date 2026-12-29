@@ -23,15 +23,17 @@ p{margin:1vw 0}.soft{color:#b9c6da;font-size:1.9vw}
   ask('/pair',{tv:1},function(status,a){
    if(status!==200||!a){text('code','');text('say',status===429?'Too many tries. This page tries again in a minute.':'The PC does not answer. Is Splice XR running?');text('more','');setTimeout(start,status===429?60000:5000);return}
    secret=a.secret;ends=new Date().getTime()+a.seconds*1000
-   text('say','On your PC, open Splice XR TV mode and type this code');text('code',a.code)
+   text('say','On your PC, open 127.0.0.1:8770 and type this code');text('code',a.code)
    text('more','A new code comes every two minutes. This connection is not encrypted, so use it only on a home network you trust.')
    setTimeout(wait,2000)})}
  function wait(){
   if(new Date().getTime()>ends){start();return}
   ask('/paired',{secret:secret},function(status,a){
-   if(a&&a.state==='yes'){text('code','');text('more','');text('say','Connected');setTimeout(function(){location.reload()},500)}
+   if(a&&a.state==='yes'){text('code','');text('more','');text('say','Connected');setTimeout(function(){location.hash='in';location.reload()},500)}
    else if(a&&a.state==='over'){start()}
    else setTimeout(wait,2000)})}
- start()
+ if(location.hash==='#in'){       // let in, and here again: another new code would not help
+  text('say','This TV browser did not keep the connection');text('more','Allow cookies in its settings, or remove this TV on the PC and open this page again.');location.hash=''}
+ else start()
 })()
 </script></body></html>

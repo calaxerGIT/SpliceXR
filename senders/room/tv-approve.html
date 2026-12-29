@@ -20,12 +20,13 @@ button.plain,a.b{background:#2a3d5c;color:#fff}form{display:flex;gap:10px;flex-w
 const token="SPLICE_TOKEN",address="SPLICE_ADDRESS",$=n=>document.getElementById(n)
 let dark=false
 $('where').textContent=address;$('net').hidden=!address;$('nonet').hidden=!!address
-const words={yes:'Connected. The TV changes in a moment.',wrong:'No TV shows that code. Look again.',paused:'Too many wrong codes. Wait a minute, then use the new code on the TV.',full:'Four TVs are connected. Remove one first.'}
+const words={yes:'Connected. The TV changes in a moment.',wrong:'No TV shows that code. Look again.',paused:'Too many wrong codes. Wait a minute, then use the new code on the TV.',full:'Four TVs are connected. Remove one first.',removed:'Removed. It shows nothing any more.',gone:'It was already gone.',unsaved:'Removed for now, but the list could not be saved. Delete tvs.json in the senders folder.'}
+let shown=''
 async function ask(path,body={list:1}){
  try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Local':token},body:JSON.stringify(body)})
   if(!r.ok)throw 0
   const a=await r.json();dark=a.dark;$('dark').textContent=dark?'Show the screens':'Hide the screens'
-  $('tvs').replaceChildren(...(a.tvs.length?a.tvs.map(t=>{const li=document.createElement('li'),b=document.createElement('button');li.append('TV at '+t.address);b.textContent='Remove';b.className='plain';b.onclick=()=>ask('/remove',{id:t.id});li.append(b);return li}):[Object.assign(document.createElement('li'),{textContent:'None'})]))
+  if(shown!==(shown=JSON.stringify(a.tvs)))$('tvs').replaceChildren(...(a.tvs.length?a.tvs.map(t=>{const li=document.createElement('li'),b=document.createElement('button');li.append('TV at '+t.address);b.textContent='Remove';b.className='plain';b.onclick=()=>ask('/remove',{id:t.id});li.append(b);return li}):[Object.assign(document.createElement('li'),{textContent:'None'})]))
   if(a.said)$('said').textContent=words[a.said]
   else if(a.waiting&&!$('said').textContent)$('said').textContent='A TV is waiting for its code.'
  }catch{$('said').textContent='Splice XR is not answering. If it was restarted, reload this page.'}}

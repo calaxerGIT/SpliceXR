@@ -38,7 +38,7 @@ Below the phone room, switch each monitor, Linux, iPhone or the optional Discord
 
 ## Who may do what
 
-- Every server listens on 127.0.0.1. Tailscale Serve adds HTTPS and the `Tailscale-User-Login` header, which must be the PC owner's. Funnel requests are refused.
+- Every server listens on 127.0.0.1, except the TV page of [TV mode](tv-mode.md) when it is started with `--tv-network`. Tailscale Serve adds HTTPS and the `Tailscale-User-Login` header, which must be the PC owner's. Funnel requests are refused.
 - `POST /mouse` also needs `control` chosen on the PC, an `Origin` equal to the PC's address, and a random token from the page.
 - Points are fractions of one shared screen, so nothing outside it can be reached. A held button or Alt is let go 1.5 s after the last message.
 - Windows ignores input to administrator windows from a normal program. This is detected and reported to the phone.
