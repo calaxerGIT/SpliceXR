@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,viewport-fit=cover"><title>Splice XR camera</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#05080d;color:#dfe7f3;font:17px/1.45 system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:900px;margin:auto;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:grid;gap:12px}
+h1{font-size:20px;margin:0}h2{font-size:19px;margin:0}p{margin:0}.soft{color:#a3b1c6;font-size:15px}
+#facts{list-style:none;margin:0;padding:0;display:grid;gap:6px}#facts li{display:grid;grid-template-columns:14px 64px 1fr;gap:8px;align-items:baseline}#facts b{font-weight:600}
+#facts i{width:11px;height:11px;border-radius:50%;background:#59677d}#facts .ok i{background:#43c9ae}#facts .bad i{background:#f0a14a}
+#note{padding:12px 14px;border-radius:12px;background:#f0c36a;color:#201804}#note:empty{display:none}
+button{font:600 17px system-ui,sans-serif;min-height:54px;padding:10px 16px;border:0;border-radius:12px;background:#22334d;color:#eaf1fb;touch-action:manipulation}button.go{background:#43c9ae;color:#04120f}button:disabled{opacity:.4}
+.row{display:flex;flex-wrap:wrap;gap:10px}.row button{flex:1 1 150px}
+#view{position:relative;width:min(100%,210px);justify-self:center;border-radius:12px;overflow:hidden;background:#000}#cam,#marks{display:block;width:100%;transform:scaleX(-1)}#marks{position:absolute;inset:0;height:100%}
+#panel{display:grid;gap:12px;padding:14px;border-radius:14px;background:#101927}#panel input{font:600 20px system-ui,sans-serif;width:100%;max-width:240px;min-height:50px;padding:8px 12px;border:1px solid #4b5d79;border-radius:10px;background:#05080d;color:#fff}
+#panel video,#panel canvas.shot{display:block;width:100%;max-height:62svh;object-fit:contain;background:#000;border-radius:10px}#panel canvas.shot{width:auto;max-width:100%;margin:auto;touch-action:none}#panel .big{font-size:22px;font-weight:600}
+#sleep{position:fixed;inset:0;z-index:9;background:#000d;display:grid;place-content:center;justify-items:center;gap:8px;color:#7d8ba1;text-align:center;padding:20px}#sleep b{font-weight:600}
+@media(orientation:landscape) and (max-height:520px){main{grid-template-columns:1fr 230px;align-items:start}main>*{grid-column:1}#view{grid-column:2;grid-row:1/span 5;width:100%}#panel{grid-column:1/-1}main.setting{grid-template-columns:1fr}main.setting>*{grid-column:1}main.setting #view{width:180px;grid-row:auto}}
+</style></head><body><main id="main">
+<h1>Splice XR camera</h1>
+<ul id="facts"><li id="fcam"><i></i><b>Camera</b><span>Off</span></li><li id="fhand"><i></i><b>Hands</b><span>None</span></li><li id="fpc"><i></i><b>PC</b><span>Not connected</span></li><li id="faim"><i></i><b>TV</b><span></span></li></ul>
+<div id="view" hidden><video id="cam" playsinline muted></video><canvas id="marks"></canvas></div>
+<div id="note" role="status"></div>
+<div class="row" id="movedRow" hidden><button class="go" id="again">Aim again</button><button id="still">It did not move</button></div>
+<section id="panel" hidden aria-label="Set up the TV"></section>
+<div class="row" id="buttons"><button class="go" id="start">Start</button><button id="setup">Set up the TV</button><button id="aimb" hidden>Aim again</button><button id="dark">Hide the TV’s screens</button><button id="stop" disabled>Stop</button></div>
+<p class="soft" id="about">Put this phone on a stand near the TV, with its screen towards you. It works out where your hands are and sends only those points to your PC. Pictures stay on this phone and are never saved.</p>
+<p class="soft">Best from about 1.5 to 3 metres, in good light. Further away a hand is only a few dots wide in the picture, so pinches get missed.</p>
+</main><div id="sleep" hidden><b id="sleepText"></b><span>Tap to show the buttons</span></div>
+<script src="tv-setup.js"></script><script>
+const token="SPLICE_TOKEN",$=n=>document.getElementById(n),now=()=>performance.now()
+const GLASS=[844,475] // the TV as if it were a phone screen, because the hand judging below counts in its pixels
+const far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,((a.z||0)-(b.z||0))*.6)
+// These three are the same as in index.html, which tools/check_camera.py makes sure of.
+const reach=(q,tip,mid)=>far(q[tip],q[0])/Math.max(.001,far(q[mid],q[0])) // about 1 when curled, 1.7 or more when straight
+function middleUp(q){const m=reach(q,12,9),rest=Math.max(reach(q,8,5),reach(q,16,13),reach(q,20,17));return m>1.45&&rest<1.35&&rest<m*.78}
+function pinkyTouch(q,d){
+ const i=reach(q,8,5),m=reach(q,12,9),near=k=>far(q[4],q[k])
+ return i>1.35&&m>1.35&&reach(q,20,17)<.93*Math.max(i,m)&&d<.7*near(8)&&d<.6*Math.min(near(12),near(16))}
+// The phone page's own code is put in here by the PC, with the few names from that page that it uses.
+const shared=((far,reach,handed,can,gesture)=>(()=>{
+/* shared-hands */
+return{HAND,euro,twice,hidden,openAim}})())(far,reach,2,()=>false,()=>{})
+const{HAND}=shared
+
+// ---- telling the PC. One request at a time. A newer place replaces an older one, but a pinch, its end and a lost hand are never skipped
+// The PC takes a pinch only from a hand it has been told was open, and forgets that after every pause. So the first open hand is not skipped either.
+let id=null,order=0,queue=[],busy=false,sent=0,linked=null,fresh=true
+const ask=(path,body,extra)=>fetch('/tv/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Control':token},body:JSON.stringify(body),cache:'no-store',redirect:'error',...extra})
+function say(h,key=false,back=false){if(!id)return
+ if(h.length&&!back&&(fresh||now()-sent>450)){key=true;fresh=false;if(h.some(p=>p[2])){forget();h=h.map(([x,y])=>[x,y,false])}}
+ if(!h.length||back)fresh=true
+ if(queue.length&&!queue.at(-1).key)queue.pop()
+ queue.push({h,key,back,t:now()});pump()}
+async function pump(){
+ if(busy||!queue.length||!id)return
+ if(now()-queue[0].t>1000||queue.length>12){queue=[{h:[],key:true,t:now()}];fresh=true;forget()} // old news would click in the wrong place
+ const p=queue.shift(),mine=id;busy=true;sent=now()
+ try{const r=await ask('hands',{id:mine,n:++order,h:p.h,...p.back?{back:true}:{}},{signal:AbortSignal.timeout(2000)})
+  if(mine!==id)return
+  if(r.status===409)return stop('Another phone or page is now the camera, or Splice XR was restarted on the PC. Tap Start to use this one.',true)
+  if(r.status===403)return stop('The PC did not accept this page. Reload it.',true)
+  if(!r.ok)throw 0
+  linked=true
+ }catch{if(mine===id){linked=false;queue=[];fresh=true;forget();await new Promise(f=>setTimeout(f,500))}}
+ finally{busy=false;facts();if(id)pump()}}
+function farewell(){if(!id)return // the page may be closing, so these are sent whatever else is going on
+ for(const[path,body]of[['hands',{id,n:order+=2,h:[]}],...setting?[['setup',{id}]]:[]])ask(path,body,{keepalive:true}).catch(()=>{})
+ id=null;queue=[]}
+
+// ---- where to look. A hand far away is too small for the model's first step in the whole picture, so it gets pieces of it.
+// A piece stays where it is while the hand is well inside, because the model follows a hand from picture to picture.
+class Eyes{
+ constructor(w,h){this.w=w;this.h=h;this.unit=Math.max(w,h)/1280;this.crop=null;this.missed=0;this.turn=0;this.last=null;this.peeked=0;this.pair=-1e9
+  const side=Math.min(w,h),spread=(len,s)=>{const n=Math.max(1,Math.ceil((len-s)/(s*.56))+1);return Array.from({length:n},(_,i)=>n===1?(len-s)/2:i*(len-s)/(n-1))}
+  const tiles=s=>spread(h,s).flatMap(y=>spread(w,s).map(x=>({x,y,s}))).sort((a,b)=>this.off(a)-this.off(b))
+  const big=Math.max(w,h);this.tour=[{x:(w-big)/2,y:(h-big)/2,s:big},...tiles(side*.67),...tiles(side*.5)]}
+ off(c){return Math.hypot(c.x+c.s/2-this.w/2,c.y+c.s/2-this.h/2)}
+ fit(x,y,s){s=Math.min(s,Math.max(this.w,this.h));const put=(v,len)=>s>=len?(len-s)/2:Math.max(0,Math.min(len-s,v-s/2));return{x:put(x,this.w),y:put(y,this.h),s}}
+ next(t,free){ // free: nothing is pinched, so now and then it can look around for a second hand
+  if(this.crop){
+   if(free&&this.boxes?.length===1&&!this.missed&&t-this.peeked>1100){this.peeked=t;const b=this.boxes[0];return{...this.fit(b.x,b.y,b.len*8),peek:true}}
+   return this.missed>2?this.fit(this.crop.x+this.crop.s/2,this.crop.y+this.crop.s/2,this.crop.s*1.8):this.crop}
+  const n=this.turn++;if(this.last&&n%3===1)return this.last
+  return this.tour[(this.last?n-Math.floor((n+1)/3):n)%this.tour.length]}
+ static box(m,w,h){const x=m.map(p=>p.x*w),y=m.map(p=>p.y*h),d=(a,b)=>Math.hypot(x[a]-x[b],y[a]-y[b]),x0=Math.min(...x),x1=Math.max(...x),y0=Math.min(...y),y1=Math.max(...y)
+  return{x:(x0+x1)/2,y:(y0+y1)/2,x0,x1,y0,y1,len:Math.max(d(0,12),1.9*d(0,9),2.2*d(5,17))}}
+ saw(list,crop,t){
+  if(!list.length){if(crop.peek||!this.crop)return;if(++this.missed>6){this.last=this.fit(this.crop.x+this.crop.s/2,this.crop.y+this.crop.s/2,this.crop.s*1.6);this.crop=null;this.turn=0}return}
+  const b=this.boxes=list.map(m=>Eyes.box(m,this.w,this.h));this.missed=0
+  if(list.length>1)this.pair=t;else if(t-this.pair<400&&!crop.peek)return // the other hand may be back in a moment
+  const c=this.crop,len=Math.max(...b.map(v=>v.len)),x0=Math.min(...b.map(v=>v.x0)),x1=Math.max(...b.map(v=>v.x1)),y0=Math.min(...b.map(v=>v.y0)),y1=Math.max(...b.map(v=>v.y1)),span=Math.max(x1-x0,y1-y0)
+  if(c&&!crop.peek||c&&list.length===1){const e=c.s*.07
+   if((x0>c.x+e||c.x<=0)&&(x1<c.x+c.s-e||c.x+c.s>=this.w)&&(y0>c.y+e||c.y<=0)&&(y1<c.y+c.s-e||c.y+c.s>=this.h)&&c.s>len*1.9&&(list.length>1||c.s<len*7))return}
+  this.crop=this.fit((x0+x1)/2,(y0+y1)/2,Math.max(len*3.6,span*1.6,120*this.unit))}}
+
+// ---- the hands
+let seen=[],lead=null,map=null,catcher=null
+const glass=p=>{if(!map)return{x:p.x*1600,y:p.y*1600/shape()} // before aiming: the picture itself
+ const q=tvSetup.apply(map,[p.x,p.y]);return{x:Math.max(-1,Math.min(2,q[0]))*GLASS[0],y:Math.max(-1,Math.min(2,q[1]))*GLASS[1]}}
+const shape=()=>$('cam').videoWidth/$('cam').videoHeight||4/3
+const forget=()=>{for(const h of seen){h.pin=false;h.seenOpen=false;h.history=[]}} // each must open again before it can pinch
+const place=h=>h.pin?{x:h.start.x+h.x-h.from.x,y:h.start.y+h.y-h.from.y}:h
+function readHands(list,t){ // the same judgement as readHands() on the phone page
+ const asp=shape(),left=[...seen];let key=false,back=false
+ if(list.length===2&&shared.twice(list[0],list[1],asp))list=[(list[0].side?.score||0)<(list[1].side?.score||0)?list[1]:list[0]]
+ const was=lead;seen=[]
+ for(const m of list){
+  const q=m.map(p=>({x:p.x*asp,y:p.y,z:p.z*asp})),palm=Math.max(far(q[0],q[9])*.6,far(q[5],q[17]),.004),gap=far(q[4],q[8])/palm
+  let h=null,best=palm*3.2;for(const o of left){const d=Math.hypot(o.root.x-q[9].x,o.root.y-q[9].y);if(d<best){best=d;h=o}}
+  if(h)left.splice(left.indexOf(h),1);else h={pin:false,x:null}
+  const tip=glass({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2})
+  h.fx=shared.euro(h.fx,tip.x,t);h.fy=shared.euro(h.fy,tip.y,t);h.x=h.fx.pos;h.y=h.fy.pos;h.gap=gap;h.root=q[9];h.palm=palm;h.m=m;h.at=t;seen.push(h)
+  const end=()=>{if(h.pin){h.pin=false;key=true}}
+  if(middleUp(q)){end();h.wait=true} // that finger never clicks, nor does the hand closing after it
+  else if(h.wait&&gap>.48&&reach(q,8,5)>1.4)h.wait=false
+  if(m.side?.score>.6)h.vote=Math.max(-6,Math.min(6,(h.vote||0)+(m.side.categoryName==='Left'?1:-1)))
+  const little=Math.hypot(q[4].x-q[20].x,q[4].y-q[20].y,(q[4].z-q[20].z)*.25)/palm
+  if(little<(h.little?.48:.38)&&pinkyTouch(q,little*palm)){h.little||=t;h.near=t;end();h.seenOpen=false
+   if(!h.wait&&!h.sent&&t-h.little>=60){h.sent=true;if(h.vote<-1)back=true} // the right hand's means back
+   continue}
+  if((gap<.3||little>.45)&&!(t-h.near<=130)){h.little=0;h.sent=false}
+  if(h.wait||h.little){end();continue}
+  if(!h.pin&&gap>.55){h.history=(h.history||[]).filter(p=>t-p.t<HAND.history);h.history.push({x:h.x,y:h.y,t})}
+  const fake=shared.hidden(h,q,m,gap,t);if(gap>.48)h.seenOpen=true // a hand that comes into view closed has not aimed at anything
+  if(!h.pin&&gap<.3&&!fake&&h.seenOpen){const at=shared.openAim(h,t);h.start={x:at.x,y:at.y};h.from={x:h.x,y:h.y};h.pin=key=true;if(catcher)catcher([at.x/1600,at.y*asp/1600])}
+  else if(h.pin&&gap>.48)end()
+ }
+ let gone=false;for(const o of left)if(t-o.at<HAND.lost){o.contact=o.openPose=null;seen.push(o)}else gone=true
+ if(!seen.includes(lead))lead=seen.reduce((a,b)=>!a||b.palm>a.palm?b:a,null)
+ seen.sort((a,b)=>(b===lead)-(a===lead))
+ if(!usable())return
+ if(was&&was!==lead){say([],true);forget()} // another hand must not go on with what this one held
+ if(back)return say(points(),true,true)
+ if(seen.length)say(points(),key||gone)}
+const usable=()=>map&&!catcher&&!setting&&!moved
+const points=()=>seen.map(h=>{const p=place(h);return[+(Math.max(-1,Math.min(2,p.x/GLASS[0]))).toFixed(4),+(Math.max(-1,Math.min(2,p.y/GLASS[1]))).toFixed(4),h.pin]})
+function letGo(){if(seen.length||lead){seen=[];lead=null;say([],true)}}
+
+// ---- the camera and the model
+let stream=null,facing='',running=false,finder=null,model=null,eyes=null,timer=0,lastFrame=-1,frameAt=0,someone=0,lock=null,setting=false,round=0,light=null,lockNo=''
+const piece=document.createElement('canvas'),ink=piece.getContext('2d');piece.width=piece.height=384
+async function camera(want){
+ closeCamera()
+ const ideal=want==='user'?[1280,960]:[1920,1440],mine=++round
+ const got=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:want},width:{ideal:ideal[0]},height:{ideal:ideal[1]},frameRate:{ideal:30,max:30}}})
+ if(mine!==round){got.getTracks().forEach(t=>t.stop());throw Error('stopped')}
+ stream=got;facing=want;got.getVideoTracks()[0].onended=()=>stop('The camera stopped. Another app may be using it.')
+ const v=$('cam');$('view').prepend(v);v.srcObject=got;v.style.transform=want==='user'?'':'none';$('view').hidden=want!=='user';await v.play()
+ for(let n=0;!v.videoWidth&&n<100;n++)await new Promise(f=>setTimeout(f,30))
+ lastFrame=-1;frameAt=now();eyes=null;return v}
+function closeCamera(){round++;clearTimeout(timer);if(stream){stream.getVideoTracks()[0].onended=null;stream.getTracks().forEach(t=>t.stop())}stream=null;$('cam').srcObject=null;$('view').hidden=true;$('marks').width=$('marks').width;ink.clearRect(0,0,384,384)}
+async function load(){if(finder)return
+ const at=n=>new URL('hands/'+n,location.href.split(/[?#]/)[0]).href
+ const lib=await import('./hands/vision.js');if(!model){fact('hand','','Loading hand tracking…');const r=await fetch('hands/hand_landmarker.bin');if(!r.ok)throw Error('model '+r.status);model=new Uint8Array(await r.arrayBuffer())}
+ const files={wasmLoaderPath:at('vision_wasm_internal.js'),wasmBinaryPath:at('vision_wasm_internal.wasm')}
+ const make=delegate=>lib.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetBuffer:model.slice(),delegate},runningMode:'VIDEO',numHands:2})
+ finder=await make('GPU').catch(()=>make('CPU'))}
+function detect(v,c,t){ // one piece of the picture. The hands come back as fractions of the whole picture
+ const w=v.videoWidth,h=v.videoHeight,x0=Math.max(0,c.x),y0=Math.max(0,c.y),x1=Math.min(w,c.x+c.s),y1=Math.min(h,c.y+c.s),k=384/c.s
+ if(x0>c.x||y0>c.y||x1<c.x+c.s||y1<c.y+c.s)ink.clearRect(0,0,384,384)
+ ink.drawImage(v,x0,y0,x1-x0,y1-y0,(x0-c.x)*k,(y0-c.y)*k,(x1-x0)*k,(y1-y0)*k)
+ const r=finder.detectForVideo(piece,t),side=r.handedness||r.handednesses||[]
+ return r.landmarks.map((m,i)=>{const o=m.map(p=>({x:(c.x+p.x*c.s)/w,y:(c.y+p.y*c.s)/h,z:(p.z||0)*c.s/w}));o.side=side[i]?.[0];o.world=r.worldLandmarks?.[i];return o})}
+function tick(){
+ if(!running||facing!=='user'||!stream)return
+ const v=$('cam'),t=now();let wait=45
+ try{
+  if(v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&finder){
+   lastFrame=v.currentTime;frameAt=t
+   if(!eyes||eyes.w!==v.videoWidth||eyes.h!==v.videoHeight){eyes=new Eyes(v.videoWidth,v.videoHeight);if(saved&&!setting)sameWay()}
+   const c=eyes.next(t,!seen.some(h=>h.pin)),list=detect(v,c,t);eyes.saw(list,c,t)
+   if(list.length)someone=t
+   if(!(c.peek&&list.length<seen.length))readHands(list,t)
+   draw(list,c);facts()
+   const alone=t-someone;wait=seen.length?45:alone<15000?70:alone<120000?250:500 // cooler while nobody is there. watchRoom() wakes it
+  }else if(t-frameAt>1000){letGo();if(t-frameAt>6000)return stop('The camera stopped giving pictures. Another app or a call may be using it.')}
+ }catch(e){console.warn(e);return stop('Hand tracking stopped. Tap Start to try again.')}
+ clearTimeout(timer);timer=setTimeout(()=>requestAnimationFrame(tick),Math.max(0,wait-(now()-t)-8))}
+
+// ---- the room: too dark, somebody coming, and whether the phone has moved. Of a tiny grey copy only the edges are kept
+let saved=null,moved=false,base=null,gravity=null,hints=[0,0],before=null
+try{const s=JSON.parse(localStorage.getItem('splice-tv'));if(s&&tvSetup.aim(s.hand,s.w/s.h).map)saved=s}catch{}
+const tiny=document.createElement('canvas'),tink=tiny.getContext('2d',{willReadFrequently:true})
+function grey(){const v=$('cam'),w=128,h=Math.round(128/shape());tiny.width=w;tiny.height=h;tink.drawImage(v,0,0,w,h);const d=tink.getImageData(0,0,w,h).data,g=new Float32Array(w*h);tink.clearRect(0,0,w,h)
+ for(let i=0;i<g.length;i++)g[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;return tvSetup.edges(g,w,h,light=g.reduce((a,b)=>a+b,0)/g.length)}
+addEventListener('deviceorientation',e=>{if(e.beta!==null&&e.gamma!==null)gravity=tvSetup.down(e.beta,e.gamma)})
+function watchRoom(){
+ if(!running||facing!=='user'||!stream||!$('cam').videoWidth||document.hidden)return
+ const g=grey();if(!seen.length&&before&&before.w===g.w&&tvSetup.alike(before,g,0,0)<.88)someone=now()-14000;before=g // something changed: look quickly for a second
+ if(!saved||setting||moved)return
+ base||=g
+ hints[0]=saved.down&&gravity&&tvSetup.tilted(saved.down,gravity)>1.2?hints[0]+1:0
+ hints[1]=tvSetup.shifted(base,g)==='moved'?hints[1]+1:0
+ if(hints[0]>1||hints[1]>2)hasMoved()}
+function hasMoved(){moved=true;letGo();note('The phone has moved, so your hand no longer points at the right place. Point at the corners again.');$('movedRow').hidden=false;awake();facts()}
+function sameWay(){const v=$('cam');if(saved&&Math.abs(saved.w/saved.h-v.videoWidth/v.videoHeight)>.05)hasMoved()}
+function useAim(){map=saved&&tvSetup.aim(saved.hand,saved.w/saved.h).map;}
+setInterval(watchRoom,1000)
+setInterval(()=>{if(id&&now()-sent>700)say(usable()?points():[]);facts()},350) // so that the PC knows the phone is alive
+
+// ---- start and stop
+async function start(){
+ if(running||$('start').disabled)return
+ $('start').disabled=true;note('');awake()
+ try{
+  try{await window.DeviceOrientationEvent?.requestPermission?.()}catch{} // only straight after a tap. Without it the background tells
+  if(!navigator.mediaDevices?.getUserMedia)throw Object.assign(Error(),{name:'NotAllowedError'})
+  await camera('user');running=true;someone=now();fact('hand','','Loading hand tracking…')
+  const[r]=await Promise.all([ask('camera',{open:true},{signal:AbortSignal.timeout(6000)}).catch(()=>null),load()])
+  if(!running)return
+  if(!r?.ok)return stop(r?.status===403?'The PC did not accept this page. Reload it.':'The PC is not answering. Is Splice XR running with TV mode on?',true)
+  id=(await r.json()).id;order=0;queue=[];fresh=true;linked=true;moved=false;base=null;hints=[0,0];$('movedRow').hidden=true;useAim();stay();sameWay();if(saved?.scale)ask('setup',{id,scale:saved.scale}).catch(()=>{})
+  $('stop').disabled=false;say([]);clearTimeout(timer);tick()
+  if(!saved&&!setting)note('The TV is not set up yet, so your hands do nothing. Tap Set up the TV.')
+  return true
+ }catch(e){console.warn(e);if(e.message!=='stopped')stop(e.name==='NotAllowedError'?'The camera was not allowed. Open this page in Safari, tap Start and choose Allow. If it does not ask, tap the page menu beside the address, then Website Settings, then Camera.':e.name==='NotFoundError'?'No camera was found.':running?'Hand tracking could not start on this phone.':'The camera could not start. Close other apps that use it.')}
+ finally{$('start').disabled=running||!token;facts()}}
+function stop(why,silent){
+ if(silent)id=null;farewell();running=false;closeCamera();if(setting){setting=false;tvSetup.end?.()}
+ seen=[];lead=null;catcher=null;moved=false;base=before=null;try{finder?.close()}catch{}finder=null;eyes=null
+ lock?.release?.().catch(()=>{});lock=null;lockNo='';$('stop').disabled=true;$('start').disabled=!token;$('movedRow').hidden=true;$('panel').hidden=true;$('main').classList.remove('setting');$('buttons').hidden=false;linked=null
+ note(why||'');awake();facts()}
+$('start').onclick=start;$('stop').onclick=()=>stop('Stopped. The camera is off.')
+addEventListener('pagehide',()=>{if(running)stop('Stopped, because the page was closed. Tap Start.')})
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)stop('Stopped, because the page was not on the screen. Tap Start.')})
+async function stay(){ // the camera ends when the phone locks itself
+ try{if(!navigator.wakeLock)throw 0;lock=await navigator.wakeLock.request('screen');lockNo='';if(!running)lock.release();else lock.onrelease=()=>{if(running&&!document.hidden){lock=null;lockNo='x';facts()}}}
+ catch{lockNo='x'}facts()}
+$('dark').onclick=async()=>{const on=$('dark').getAttribute('aria-pressed')!=='true'
+ try{const r=await ask('dark',{on},{signal:AbortSignal.timeout(4000)});if(!r.ok)throw 0;$('dark').setAttribute('aria-pressed',on);$('dark').textContent=on?'Show the TV’s screens':'Hide the TV’s screens'}
+ catch{note('The PC did not answer, so the TV may '+(on?'still show':'not show')+' your screens.')}}
+$('still').onclick=()=>{moved=false;base=null;hints=[0,0];if(gravity){saved.down=gravity;keep()}$('movedRow').hidden=true;note('')}
+const keep=()=>{try{localStorage.setItem('splice-tv',JSON.stringify(saved))}catch{note('This phone would not remember the setup. It works until you close the page.')}}
+
+// ---- the setup's needs, see tv-setup.js
+async function openSetup(only){
+ if(!token||setting)return
+ if(!running&&!await start())return
+ setting=true;letGo();note('');moved=false;$('movedRow').hidden=true;$('panel').hidden=false;$('buttons').hidden=true;$('main').classList.add('setting');map=null;seen=[];lead=null
+ const over=async good=>{if(!setting)return;await ask('setup',{id,...good?.scale?{scale:good.scale}:{}}).catch(()=>{});catcher=null
+  if(good){const v=$('cam');saved={...good,down:gravity,made:Date.now()};keep()}
+  setting=false;$('panel').hidden=true;$('buttons').hidden=false;$('main').classList.remove('setting');base=null;hints=[0,0];seen=[];lead=null
+  try{if(facing!=='user')await camera('user')}catch{return stop('The camera could not start again. Tap Start.')}
+  useAim();note(good?'':saved?'':'The TV is not set up yet, so your hands do nothing.');clearTimeout(timer);tick();facts()}
+ tvSetup.begin({box:$('panel'),only,saved,over,
+  tell:async o=>{const r=await ask('setup',{id,...o},{signal:AbortSignal.timeout(4000)}).catch(()=>null);if(r?.status===409)stop('Another phone or page is now the camera. Tap Start to use this one.',true);return!!r?.ok},
+  sizes:async()=>{try{return(await(await ask('size',{get:true},{signal:AbortSignal.timeout(12000)})).json()).tvs}catch{return[]}},
+  back:()=>camera('environment'),
+  front:async()=>{if(facing!=='user'||!stream){await camera('user');tick()}return $('cam')},
+  pinch:()=>new Promise(f=>{for(const h of seen)h.seenOpen=false;catcher=p=>{catcher=null;f(p)}}),drop:()=>catcher=null})}
+$('setup').onclick=()=>openSetup();$('aimb').onclick=$('again').onclick=()=>openSetup('aim')
+
+// ---- what the phone shows
+const fact=(n,state,text)=>{const e=$('f'+n);if(e.className!==state)e.className=state;const s=e.lastChild;if(s.textContent!==text)s.textContent=text},note=t=>$('note').textContent=t
+function facts(){
+ $('aimb').hidden=!saved||moved
+ const hands=seen.length,small=lead&&eyes?Eyes.box(lead.m,eyes.w,eyes.h).len/eyes.unit:0,dim=light!==null&&light<38
+ fact('cam',!running?'':lockNo?'bad':'ok',!running?'Off':(facing==='user'?'On, front':'On, back')+(lockNo?'. The phone may lock itself and stop this: set Auto-Lock to Never in Settings, Display & Brightness':''))
+ fact('hand',!running?'':hands&&!(small<48)?'ok':'bad',!running?'Off':!finder?'Loading hand tracking…':facing!=='user'?'Waiting':hands?(small<48?'Too far away. Come closer':hands===2?'Two hands seen':'One hand seen')+(seen.some(h=>h.pin)?', pinched':''):dim?'Too dark to see your hands. Switch a light on':'None seen. Raise an open hand')
+ fact('pc',linked?'ok':linked===false?'bad':'',linked?'Connected':linked===false?'Not answering. Trying again…':'Not connected')
+ fact('aim',saved&&!moved?'ok':'bad',moved?'The phone has moved':saved?saved.inch+' inches, '+(setting?'being set up':map||!running?'aimed':'not aimed'):'Not set up')
+ $('sleepText').textContent=!running?'':linked===false?'The PC is not answering':hands?(hands===2?'Two hands seen':'One hand seen'):dim?'Too dark':'No hand seen'}
+let touched=now()
+function awake(){touched=now();$('sleep').hidden=true}
+addEventListener('pointerdown',()=>touched=now(),true);$('sleep').onclick=awake
+setInterval(()=>{if(running&&!setting&&!$('note').textContent&&map&&now()-touched>12000)$('sleep').hidden=false},1000)
+function draw(list,c){const k=$('marks');if(!$('sleep').hidden)return;if(k.width!==210){k.width=210}k.height=Math.round(210/shape());const g=k.getContext('2d'),s=210/$('cam').videoWidth
+ g.strokeStyle='#ffffff60';g.strokeRect(c.x*s,c.y*s,c.s*s,c.s*s);g.fillStyle='#43c9ae';for(const m of list)for(const i of[0,4,8,12,16,20]){g.beginPath();g.arc(m[i].x*k.width,m[i].y*k.height,2.5,0,7);g.fill()}}
+if(!token){$('start').disabled=$('setup').disabled=$('dark').disabled=true;note('Control was not chosen on the PC, so hands cannot be used. Close Splice XR on the PC, start it again, type control when it asks, and reload this page.')}
+facts()
+</script></body></html>
