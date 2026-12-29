@@ -82,6 +82,9 @@ def _pixels(bits, width, height, x, y, w, h):
     return data
 
 
+WEBVIEW = "msedgewebview2.exe"     # what draws the inside of programs like Stremio
+
+
 class ProgramWindow:
     """Finds the main window of one program, whenever it is open."""
 
@@ -186,8 +189,11 @@ class ProgramWindow:
 
         def there():
             hit = self._u.WindowFromPoint(wintypes.POINT(x, y))
-            return bool(hit) and self._program(hit) == self.program and (
-                self._u.GetAncestor(hit, 2) == hwnd or self._u.GetAncestor(hit, 3) == hwnd)
+            if not hit:
+                return False
+            if self._u.GetAncestor(hit, 2) == hwnd:     # it, or a part of it. A part can be another program's: a web view
+                return True
+            return self._u.GetAncestor(hit, 3) == hwnd and self._program(hit) in (self.program, WEBVIEW)   # its menus
         if there() or not front:
             return there()
         for place in (-1, -2):   # above everything, then back to a normal window that is on top

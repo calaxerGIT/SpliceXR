@@ -1,0 +1,26 @@
+name: web view clicks
+on:
+  push:
+    branches: [claude/webview-click]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6
+        with:
+          python-version: "3.13"
+      - shell: cmd
+        run: |
+          python -m pip install -q -r senders\requirements.txt pywebview==5.4
+          echo NEW & python tests\check_webview_click.py
+          cd senders & python -m unittest discover -s tests & cd ..
+          git checkout -q 1576de2 -- senders/splicesend/windows.py
+          echo OLD & python tests\check_webview_click.py
+          exit /b 0
