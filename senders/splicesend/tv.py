@@ -14,6 +14,8 @@ import json
 import re
 import secrets
 import socket
+import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,15 +42,28 @@ def same_home(client, own):
         ipaddress.ip_address(client) in ipaddress.ip_network(own + "/24", strict=False)
 
 
-def find_address():
-    """This PC's address on the network its default route uses, or None. Sends nothing."""
+def category(address, run=subprocess.run, platform=sys.platform):
+    """What Windows calls the network of this address: "Private", "Public", ... or None when it does not say."""
+    if not platform.startswith("win"):
+        return None
+    ask = f"(Get-NetConnectionProfile -InterfaceIndex (Get-NetIPAddress -IPAddress '{ipaddress.IPv4Address(address)}').InterfaceIndex).NetworkCategory"
+    try:
+        return run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ask], capture_output=True, timeout=15, check=True,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("ascii", "replace").strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def find_address(kind=category):
+    """This PC's address on the network its default route uses, or None. Sends nothing. A network that Windows
+    treats as public, such as a cafe's, does not count."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
             s.connect(("192.0.2.1", 9))
             found = s.getsockname()[0]
         except OSError:
             return None
-    return found if home_address(found) else None
+    return found if home_address(found) and kind(found) != "Public" else None
 
 
 class Pairing:
@@ -61,20 +76,31 @@ class Pairing:
     def __init__(self, path=None, clock=time.time):
         self._path, self._clock, self._lock = path and Path(path), clock, threading.Lock()
         self._asking, self._starts, self._wrong, self._paused = {}, [], 0, 0
-        self._tvs = {}
+        self._tvs, latest = {}, clock() + self.DAYS * 86400
         try:
             for t in json.loads(self._path.read_text(encoding="utf-8")) if self._path else []:
                 if re.fullmatch("[0-9a-f]{8}", t["id"]) and re.fullmatch("[0-9a-f]{64}", t["key"]) and \
-                        home_address(t["address"]) and type(t["until"]) in (int, float):
+                        type(t["address"]) is str and home_address(t["address"]) and type(t["until"]) in (int, float) and \
+                        t["until"] <= latest and len(self._tvs) < self.TVS:
                     self._tvs[t["id"]] = {k: t[k] for k in ("id", "key", "address", "until")}
-        except (OSError, ValueError, KeyError, TypeError):
-            self._tvs = {}
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            self._tvs = {}      # a broken file lets nobody in
 
     def _save(self):
-        if self._path:
-            fresh = self._path.with_suffix(".new")
+        """False if the file could not be written. It then no longer lets anybody in after a restart, if that can be helped."""
+        if not self._path:
+            return True
+        fresh = self._path.with_suffix(".new")
+        try:
             fresh.write_text(json.dumps(list(self._tvs.values())), encoding="utf-8")
             fresh.replace(self._path)
+            return True
+        except OSError:
+            try:
+                self._path.unlink(missing_ok=True)
+            except OSError:
+                return False
+            return True
 
     def _tidy(self):
         now = self._clock()
@@ -104,7 +130,7 @@ class Pairing:
             now = self._tidy()
             if now < self._paused:
                 return "paused"
-            if type(code) is str:
+            if type(code) is str and re.fullmatch("[0-9]{6}", code):
                 for a in self._asking.values():
                     if not a["yes"] and hmac.compare_digest(a["code"].encode(), code.encode()):
                         if len(self._tvs) >= self.TVS:
@@ -147,12 +173,17 @@ class Pairing:
                     found = t["id"]
         return found
 
-    def remove(self, name):
+    def known(self, address):
+        """Whether a TV was let in at this address. Only for sharing out connections, never for letting in."""
         with self._lock:
-            gone = self._tvs.pop(name, None)
-            if gone:
-                self._save()
-            return bool(gone)
+            return any(t["address"] == address for t in self._tvs.values())
+
+    def remove(self, name):
+        """Stops the TV at once. "unsaved" if it could come back after a restart, because the file cannot be changed."""
+        with self._lock:
+            if type(name) is not str or not self._tvs.pop(name, None):
+                return "gone"
+            return "removed" if self._save() else "unsaved"
 
     def listing(self):
         with self._lock:
@@ -163,29 +194,47 @@ class Pairing:
 
 
 class Doors(ThreadingHTTPServer):
-    """At most so many connections at once, so that a stranger cannot use up the PC."""
+    """At most so many connections at once, few of them for devices that were not let in, and none that takes long
+    to ask its question. So a stranger cannot use up the PC, or keep a paired TV out."""
     daemon_threads, allow_reuse_address = True, False
-    MOST, EACH = 40, 10
+    MOST, EACH, STRANGERS, SLOW = 40, 10, 12, 20
 
     def __init__(self, *args):
         super().__init__(*args)
         self._open, self._open_lock = {}, threading.Lock()
 
     def process_request(self, request, client):
+        known = self.tv.pairing.known(client[0])
         with self._open_lock:
-            if sum(self._open.values()) >= self.MOST or self._open.get(client[0], 0) >= self.EACH:
-                return self.shutdown_request(request)
-            self._open[client[0]] = self._open.get(client[0], 0) + 1
+            here = list(self._open.values())
+            full = len(here) >= self.MOST or sum(c["at"] == client[0] for c in here) >= self.EACH or \
+                not known and sum(not c["known"] for c in here) >= self.STRANGERS
+            if not full:
+                self._open[request] = dict(at=client[0], known=known, asking=time.monotonic())
+        if full:
+            return self.shutdown_request(request)
         super().process_request(request, client)
 
-    def process_request_thread(self, request, client):
-        try:
-            super().process_request_thread(request, client)
-        finally:
-            with self._open_lock:
-                self._open[client[0]] -= 1
-                if not self._open[client[0]]:
-                    del self._open[client[0]]
+    def shutdown_request(self, request):
+        with self._open_lock:
+            self._open.pop(request, None)
+        super().shutdown_request(request)
+
+    def asking(self, request, since):
+        """since: when this connection began to wait for a question, or None while it is being answered."""
+        with self._open_lock:
+            if request in self._open:
+                self._open[request]["asking"] = since
+
+    def service_actions(self):
+        now = time.monotonic()
+        with self._open_lock:       # one that sends a letter now and then would never time out by itself
+            for request, c in self._open.items():
+                if c["asking"] and now - c["asking"] > self.SLOW:
+                    try:
+                        request.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
 
     def handle_error(self, request, client):
         pass    # a TV that went away in the middle of a picture
@@ -194,18 +243,31 @@ class Doors(ThreadingHTTPServer):
 class View(BaseHTTPRequestHandler):
     """What both doors share: looking at the TV view."""
     protocol_version, timeout = "HTTP/1.1", 20
+    server_version, sys_version = "Splice", ""
 
     def log_message(self, *args):
         pass
+
+    def handle_one_request(self):
+        self.server.asking(self.connection, time.monotonic())
+        super().handle_one_request()
+
+    def send_error(self, code, *args):      # Python's own error page says more than a stranger needs
+        self.close_connection = True
+        self.answer(status=code)
 
     def viewer(self):
         """A name for whoever is looking, or None."""
         return None
 
     def answer(self, data=b"", status=200, mime="application/json", **headers):
+        self.server.asking(self.connection, None)
         self.send_response(status)
+        if self.close_connection:
+            headers["Connection"] = "close"
         for k, v in {"Content-Type": mime, "Content-Length": str(len(data)), "Cache-Control": "no-store",
                      "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+                     "Cross-Origin-Resource-Policy": "same-origin",
                      "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
                      "img-src blob: 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
                      **{k.replace("_", "-"): v for k, v in headers.items()}}.items():
@@ -217,7 +279,10 @@ class View(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def page(self, name, **words):
-        text = (self.server.tv.room_files / name).read_text(encoding="utf-8")
+        try:
+            text = (self.server.tv.room_files / name).read_text(encoding="utf-8")
+        except OSError:
+            return self.answer(status=404)
         for k, v in words.items():
             text = text.replace(f'"{k}"', json.dumps(v))
         self.answer(text.encode(), mime="text/html; charset=utf-8")
@@ -226,7 +291,6 @@ class View(BaseHTTPRequestHandler):
         """The request's JSON object. Raises ValueError."""
         size = int(self.headers.get("Content-Length") or "")
         if not 0 < size <= most:
-            self.close_connection = True
             raise ValueError
         found = json.loads(self.rfile.read(size))
         if type(found) is not dict:
@@ -234,8 +298,11 @@ class View(BaseHTTPRequestHandler):
         return found
 
     def look(self, who):
-        """The TV view's own addresses. True if this was one."""
+        """The TV view's own addresses. True if this was one. The header is one that another web page cannot send."""
         room = self.server.tv.room
+        if self.path.startswith("/tv/") and self.headers.get("X-Splice-TV") != "1":
+            self.answer(status=403)
+            return True
         state = re.fullmatch(r"/tv/state\?v=(\d{1,12})", self.path)
         if state:
             data = room.state(int(state[1]), 1.0)
@@ -338,7 +405,8 @@ class Local(View):
         if self.path == "/approve":
             said["said"] = tv.pairing.approve(asked.get("code"))
         elif self.path == "/remove":
-            tv.pairing.remove(asked.get("id"))
+            said["said"] = tv.pairing.remove(asked.get("id"))
+            tv.room.wake()
         elif self.path == "/dark" and type(asked.get("on")) is bool:
             tv.room.darken(asked["on"])
         elif self.path != "/list":
@@ -352,6 +420,8 @@ class TV:
     def __init__(self, room, room_files, store=None, size=None):
         self.room, self.room_files, self.size = room, Path(room_files), size or (lambda: [])
         self.pairing, self.address, self._servers = Pairing(store), None, []
+        if store:
+            room.keep(Path(store).with_suffix(".dark"))
 
     def _open(self, server):
         server.tv = self
@@ -382,7 +452,9 @@ class TV:
     # The phone's side. h is phone.py's own handler, which has already checked the owner's Tailscale login.
     def get(self, h):
         """Answer the camera page's addresses. True if this was one."""
-        if h.path == "/camera":
+        if h.path in ("/camera", "/tv-setup.js") and not all((self.room_files / n).is_file() for n in ("camera.html", "tv-setup.js")):
+            h.reply(status=404)
+        elif h.path == "/camera":
             page = (self.room_files / "camera.html").read_text(encoding="utf-8")
             hands = (self.room_files / "index.html").read_text(encoding="utf-8")
             start = hands.index(SHARED[0])
