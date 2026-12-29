@@ -9,6 +9,7 @@ from collections import deque
 from fractions import Fraction
 
 import av
+from av.codec.context import Flags
 from av.video.frame import PictureType, VideoFrame
 
 CLOCK = 90000        # RTP's clock for video
@@ -24,7 +25,7 @@ ENCODERS = [
     ("h264_qsv", "nv12", True, 1, [dict(LOW, preset="veryfast", low_delay_brc="1", low_power=power, max_dec_frame_buffering="1",
                                         recovery_point_sei="0", pic_timing_sei="0", profile="baseline") for power in "10"]),
     # Without hw_encoding Windows quietly uses the processor, and x264 is better at that.
-    ("h264_mf", "nv12", False, 1, [dict(hw_encoding="1", rate_control="cbr", scenario="display_remoting")]),
+    ("h264_mf", "nv12", False, 1, [dict(hw_encoding="1", rate_control="cbr", scenario="display_remoting", profile="66")]),
     ("libx264", "yuv420p", True, 1.5, [dict(preset="ultrafast", tune="zerolatency", profile="baseline",
                                             **{"forced-idr": "1", "x264-params": "repeat-headers=1"})]),
 ]
@@ -70,6 +71,7 @@ class Encoder:
     def __init__(self, bitrate=6_000_000, fps=30, encoders=ENCODERS):
         self.bitrate, self.fps, self.name = bitrate, fps, None
         self._encoders, self._codec, self._raw, self._size = list(encoders), None, None, None
+        self.tried = {}      # why an encoder was passed over
         self._set, self._pts = (bitrate, fps), 0
 
     def close(self):
@@ -100,12 +102,13 @@ class Encoder:
                         plane.update(bytes([128]) * plane.buffer_size)
                     first, second = self._run(test, blank, True), self._run(test, blank, False)
                     if not first or not second or not first[1] or not baseline(first[0]):
+                        self.tried[name] = "it holds pictures back" if not first or not second else "it makes another kind of video"
                         continue
                     self._codec, self.name, self._pixels, self._pictures = test, name, pixels, pictures
                     self._size, self._set = size, (self.bitrate, self.fps)
                     return
-                except (av.FFmpegError, ValueError, OSError, RuntimeError):   # not on this PC, or not at this size
-                    continue
+                except (av.FFmpegError, ValueError, OSError, RuntimeError) as e:   # not on this PC, or not at this size
+                    self.tried[name] = f"{type(e).__name__}: {e}"
         raise NoEncoder("no H.264 encoder works here")
 
     def _start(self, name, pixels, pictures, options, size):
@@ -113,6 +116,7 @@ class Encoder:
         c.width, c.height = size
         c.pix_fmt, c.framerate, c.time_base = pixels, Fraction(45), Fraction(1, CLOCK)
         c.max_b_frames, c.gop_size, c.thread_count = 0, 2**31 - 1 if name == "libx264" else 32767, 2
+        c.flags |= Flags.low_delay
         c.color_range = c.colorspace = c.color_primaries = c.color_trc = 1     # BT.709, limited range
         self._limit(c, pictures)
         c.options = dict(options)
