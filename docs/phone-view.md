@@ -16,6 +16,9 @@ phone hands or touch -> POST /mouse -> mouse.py -> Windows
 | --- | --- |
 | `phone.py` | Starter, phone server, live view server, click log, self-update |
 | `room/index.html` | The whole phone page: room, gestures, touch, live view |
+| `room/youtube.js`, `room/youtube.css` | The video page, loaded when it is opened |
+| `room/player.html`, `room/player.js` | The page around YouTube's player, on an address of its own (8769) |
+| `splicesend/youtube.py` | Sign-in, subscriptions, playlists and search, for the video page |
 | `get_hands.py` | Downloads the MediaPipe hand-tracking files into `room/hands` (not in Git) |
 | `splicesend/mouse.py` | Mouse, and Alt+Tab, on Windows. No typing |
 | `splicesend/windows.py` | One program's window as a screen, used for Discord |
@@ -220,3 +223,6 @@ On December 28, 2026 the owner's PC logged its first real viewing. Taking a pict
 
 Since then the PC takes pictures of a screen only as often as somebody asks for it. A screen nobody sees gets about two a second, just enough to keep it alive. The selected one may use the time this frees, up to 45 a second. How much that helps on the real PC is not measured yet. The log now also has a line from the phone: pictures drawn, and the reply and load times it measured itself.
 
+## Videos
+
+**Videos** in the shortcuts row plays YouTube on the phone itself, with big buttons for hands, while the PC's pictures rest. It needs `control` on the PC. Setting up the sign-in, its limits and how it is kept safe: [youtube-app.md](youtube-app.md). In `index.html` it is `openVideo`, `closeVideo` and the lines that ask for `video`. While it is open it gets the hands from `press`, `carry` and `release`, after the same checks against accidental clicks. `s.rest` is what pauses a screen's pictures.
