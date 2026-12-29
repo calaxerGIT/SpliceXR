@@ -23,14 +23,14 @@ button,input{font:inherit;color:inherit}
 #dock.open{pointer-events:auto}
 #apps{pointer-events:auto;flex:none;width:58px;height:40px;display:grid;place-items:center;padding:0;border:none;background:none}
 #stage.bare.aside #apps{align-self:flex-end}
-#apps svg{padding:4px 15px;border-radius:20px;transition:transform .18s}
+#apps svg{overflow:visible;color:#fff;opacity:.8;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 3px #000a);transition:transform .18s}
 #apps[aria-expanded=true] svg{transform:rotate(180deg)}
 #appTree{pointer-events:auto;display:flex;align-items:center;gap:2px;max-width:100%;overflow:auto hidden;overscroll-behavior:contain;scrollbar-width:none;border-radius:22px;padding:1px 6px;animation:unfold .16s ease-out}#appTree::-webkit-scrollbar{display:none}
 /* clear glass: what is behind stays visible, blurred and darkened just enough to read on */
-#appTree,#apps svg{color:#fff;background:linear-gradient(155deg,#ffffff2e,#ffffff0d 38%,#ffffff05 62%,#ffffff1f);-webkit-backdrop-filter:blur(14px) saturate(1.8) brightness(.42);backdrop-filter:blur(14px) saturate(1.8) brightness(.42);border:1px solid #ffffff3d;box-shadow:inset 0 1px 1px #ffffff80,inset 0 -1px 1px #ffffff2e,inset 0 0 22px #ffffff14,0 10px 34px #0005}
+#appTree{color:#fff;background:linear-gradient(155deg,#ffffff2e,#ffffff0d 38%,#ffffff05 62%,#ffffff1f);-webkit-backdrop-filter:blur(14px) saturate(1.8) brightness(.42);backdrop-filter:blur(14px) saturate(1.8) brightness(.42);border:1px solid #ffffff3d;box-shadow:inset 0 1px 1px #ffffff80,inset 0 -1px 1px #ffffff2e,inset 0 0 22px #ffffff14,0 10px 34px #0005}
 #appTree{--soft:#e4ecf8;--on:#8ff5e2;text-shadow:0 1px 3px #000a}
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#appTree,#apps svg{background:#16263be0}}
-@media (prefers-reduced-transparency:reduce){#appTree,#apps svg{background:#101d31;-webkit-backdrop-filter:none;backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#appTree{background:#16263be0}}
+@media (prefers-reduced-transparency:reduce){#appTree{background:#101d31;-webkit-backdrop-filter:none;backdrop-filter:none}}
 #appTree button{flex:none;border:0;background:transparent;padding:0;font-size:12px;line-height:15px;border-radius:14px}
 #cards{flex:none;display:flex;gap:2px}#cards>div{position:relative}
 #appTree .device b{color:#fff;background:#ffffff24;border:1px solid #ffffff2e}#cards .pick,#appTree .device{position:relative;display:grid;place-items:center;width:44px;height:42px}
@@ -130,7 +130,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <button id="moreApps"></button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
-<button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+<button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="30" height="10" viewBox="0 0 30 10" aria-hidden="true"><path d="M1 9L15 1L29 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
 <div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
 <style>
 main{max-width:1240px;margin:auto;padding:14px 16px 40px;display:grid;gap:18px}
@@ -289,8 +289,11 @@ function fitted(){ // the view that holds every screen, wherever they have been 
  return{y,p,z}}
 // Vertical: with the phone upright, the screens stand in one column that fills it, and an opened one is
 // not turned on its side. Each way of holding the phone keeps its own places.
-let column=false,stacked=false,spotsTall={};if(!window.spliceWatch)try{column=localStorage.getItem('splice-vertical')==='on';spotsTall=JSON.parse(localStorage.getItem('splice-spots-tall'))||{}}catch{}
-const columnOn=()=>column&&!side.matches
+// It comes by itself in 1h, where one hand holds the phone upright. The button beside 1h decides otherwise.
+let wanted=false,handed=1 // hand control, with one hand or two
+let base=null             // where the phone pointed when the view last jumped. Moving the phone counts from there
+let column=null,stacked=false,spotsTall={};if(!window.spliceWatch)try{column={on:true,off:false}[localStorage.getItem('splice-upright')]??(localStorage.getItem('splice-vertical')==='on'||null);spotsTall=JSON.parse(localStorage.getItem('splice-spots-tall'))||{}}catch{}
+const columnWanted=()=>column??(wanted&&handed===1),columnOn=()=>columnWanted()&&!side.matches
 function restack(){
  if(!columnOn()){if(stacked){stacked=false;for(const s of S)if(s.wide){[s.y,s.p,s.k]=s.wide;s.wide=null;place(s)}}return}
  stacked=true;const W=560,gap=16,rows=[],narrow=[]
@@ -301,9 +304,9 @@ function restack(){
  for(const row of rows){let x=-(row.all.reduce((n,o)=>n+o.w,0)+gap*(row.all.length-1))/2
   for(const o of row.all){const own=spotsTall[o.s.n];[o.s.y,o.s.p,o.s.k]=own||[Math.atan((x+o.w/2)*q/R)/rad,Math.atan((y-row.h/2)*q/R)/rad,o.k*q];place(o.s);x+=o.w+gap}
   y-=row.h+gap}}
-function vertical(v){column=v;try{localStorage.setItem('splice-vertical',v?'on':'off')}catch{};upright=false;$('tall').setAttribute('aria-pressed',v)
+function vertical(v){column=v;try{localStorage.setItem('splice-upright',v?'on':'off')}catch{};upright=false;byButton=false;$('tall').setAttribute('aria-pressed',v)
  if(solo)turn=facingUp();fit=true;layout();hint(v?'Fitted to an upright phone':'Side by side again')}
-function seeAll(now){restack();const f=fitted();if(now){yaw=f.y;pitch=f.p;zoom=f.z;view()}else aim(f);fit=true}
+function seeAll(now){restack();const f=fitted();if(now){yaw=f.y;pitch=f.p;zoom=f.z;base=null;view()}else aim(f);fit=true}
 // When your own PC serves this page, screens it shares show its real picture. Elsewhere this does nothing.
 const REAL=!!window.spliceLive,WATCH=!!window.spliceWatch
 function drawRoomFrame(s){
@@ -1012,14 +1015,25 @@ function setFull(v,native){
 }
 const side=matchMedia('(orientation:landscape)')
 // An opened screen fills the whole display. A wide one is turned on its side when the phone is upright.
-let before=null,upright=false
-const facingUp=()=>upright||column||S[cur].tall||side.matches?0:1
+// In the upright layout it follows the phone instead: upright while you hold it upright, on its side once you turn it,
+// even when the phone's own rotation is locked. That needs the movement sensor, which 1h uses anyway.
+let before=null,upright=false,byButton=false,grip=0,tilt=0,tiltAt=0
+const facingUp=()=>upright||S[cur].tall||side.matches?0:columnWanted()?grip:1
+function holding(b,c){ // b, c: the phone's angles. Which way is down, along its sides?
+ const x=Math.cos(b)*Math.sin(c),y=-Math.sin(b),to=Math.abs(x)>.55&&Math.abs(x)>1.6*Math.abs(y)?(x<0?1:-1):Math.abs(y)>.35&&Math.abs(y)>1.6*Math.abs(x)?0:grip // lying flat or in between: as it was
+ const now=performance.now();if(to!==tilt){tilt=to;tiltAt=now}
+ if(tilt===grip||now-tiltAt<350||seen.some(h=>h.pin))return
+ grip=tilt;if(solo&&!byButton&&columnOn()&&turn!==facingUp()){turn=facingUp();sz=1;sx=sy=0;layout()}}
+let columnWas=null
+function columnUI(){ // 1h or 2h was chosen, or hands were switched off
+ const on=columnOn();$('tall').setAttribute('aria-pressed',columnWanted());if(columnWas===on)return
+ columnWas=on;if(solo){if(!byButton){turn=facingUp();layout()}}else{fit=true;layout()}}
 let taught=0
 function openOne(i){
  if(!S[i])return
  if(S[i].paused)S[i].enable(true)
  if(!solo)before={full,turn,native:!document.fullscreenElement}
- fit=fit||zoom<.7;select(i);solo=bare=full=true;turn=facingUp();sharp();layout()
+ fit=fit||zoom<.7;byButton=false;select(i);solo=bare=full=true;turn=facingUp();sharp();layout()
  if(before.native)document.documentElement.requestFullscreen?.().catch(()=>{})
  if(handMouse()){if(taught++<3)hint('Pinch to click. Hold still for a right click.')} // once it is known, it is only in the way
  else hint(canBrowse()?'Tap the arrow for shortcuts. Lock to click.':'Tap for buttons. Pinch in to go back.')
@@ -1201,16 +1215,16 @@ room.oncontextmenu=e=>e.preventDefault()
 $('open').onclick=()=>solo?closeOne():openOne(cur)
 $('popin').onclick=()=>S[cur].pop&&sendBack(S[cur])
 $('full').onclick=()=>setFull(!full,true)
-$('turn').onclick=()=>{if(column){column=false;vertical(false)}turn=turn===1?-1:turn===-1?0:1;if(solo)upright=!turn;full=true;layout()} // one way, the other way, upright
+$('turn').onclick=()=>{if(solo)byButton=true;else if(columnWanted())vertical(false);turn=turn===1?-1:turn===-1?0:1;if(solo)upright=!turn;full=true;layout()} // one way, the other way, upright
 $('typeb').onclick=()=>{turn=0;bare=false;stage.classList.add('typing');layout();$('text').focus()} // the bar is only there while it is in use
 $('text').onblur=()=>stage.classList.remove('typing')
 addEventListener('keydown',e=>{if(e.key==='Escape'&&(full||session)){if(session){dismissApps();return}solo?closeOne():setFull(false)}})
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)return;if(leaving){leaving=false;return}if(solo)closeOne();else if(full)setFull(false)})
 // When the phone itself is turned, the page is already the right way up, so drop our own turn.
 // Ask which way up the page is (side), not its size: iPhones report the new size late.
-$('tall').onclick=()=>vertical(!column);$('tall').setAttribute('aria-pressed',column)
+$('tall').onclick=()=>vertical(!columnWanted());columnUI()
 const upNow=()=>{$('tall').hidden=side.matches;stage.classList.toggle('col',columnOn())};upNow();side.addEventListener('change',upNow)
-const settle=()=>{turn=solo?facingUp():0;layout()}
+const settle=()=>{byButton=false;turn=solo?facingUp():0;layout()}
 const sideways=()=>{if(document.activeElement===$('text'))return;settle();for(const t of[150,400,800,1300])setTimeout(layout,t)}
 side.addEventListener('change',sideways)
 visualViewport?.addEventListener('resize',()=>{size();paint()});visualViewport?.addEventListener('scroll',size)
@@ -1267,7 +1281,7 @@ function tick(t){
  watch(t)
  requestAnimationFrame(tick)}
 // Camera and movement. Both need the viewer's permission and may be missing, as in the Claude app.
-let stream=null,facing='',moving=false,base=null,heard=0,handed=1,forHands=false
+let stream=null,facing='',moving=false,heard=0,forHands=false
 const keep=(k,v)=>{try{if(v===undefined)return sessionStorage.getItem(k);v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch{}}
 const pair=(a,b,on)=>{$(a).setAttribute('aria-pressed',!on);$(b).setAttribute('aria-pressed',on)}
 const elsewhere='If you are in the Claude app, open this demo in Safari or Chrome instead.'
@@ -1332,6 +1346,7 @@ function turned(e){
  if(!moving||e.alpha==null)return
  heard=performance.now()
  const a=e.alpha*rad,b=e.beta*rad,c=e.gamma*rad // where the back of the phone points
+ holding(b,c)
  const x=-(Math.cos(a)*Math.sin(c)+Math.sin(a)*Math.sin(b)*Math.cos(c)),y=-(Math.sin(a)*Math.sin(c)-Math.cos(a)*Math.sin(b)*Math.cos(c)),z=-Math.cos(b)*Math.cos(c)
  const h=Math.atan2(x,y)/rad,v=Math.asin(Math.max(-1,Math.min(1,z)))/rad
  // In 1h mode the phone's movement turns the view as well. In 2h mode it is ignored.
@@ -1358,7 +1373,7 @@ async function moveOn(turnTo){
  setTimeout(()=>{if(moving&&!heard)moveOff(no);else if(moving){keep('splice-ask',null);$('mh').textContent='Turn your phone to look around. Tap Fit to bring all the screens to where the phone is pointing. Drag to bring a screen in front of you, or tap one to open it.'}},1500)
 }
 // Hands. The model runs in the page. Each hand becomes one pointer that is either open or pinched.
-let finder=null,wanted=false,seen=[],two=null,lastRun=0,lastFrame=-1
+let finder=null,seen=[],two=null,lastRun=0,lastFrame=-1
 const ink=$('hands').getContext('2d')
 function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width;drawn=[]}
 $('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
@@ -1395,7 +1410,7 @@ async function load(){
  const make=delegate=>lib.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetBuffer:model.slice(),delegate},runningMode:'VIDEO',numHands:2})
  finder=await make('GPU').catch(()=>make('CPU'))
 }
-function modeUI(){$('h1').setAttribute('aria-pressed',wanted&&handed===1);$('h2').setAttribute('aria-pressed',wanted&&handed===2)}
+function modeUI(){$('h1').setAttribute('aria-pressed',wanted&&handed===1);$('h2').setAttribute('aria-pressed',wanted&&handed===2);columnUI()}
 async function handMode(n){ // choosing a mode also starts the hands if they are off
  if(firm){hint('Unlock to use your hands');return}
  handed=n;base=null;modeUI()
