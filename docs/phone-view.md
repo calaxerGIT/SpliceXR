@@ -241,3 +241,5 @@ Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound
 ## New gestures
 
 Each newer hand gesture has a switch under **New gestures** in the settings. The choice is saved on the phone. The older gestures (pinch, drag, hold, thumb to pinky, two-hand pinch, clap, middle finger) have no switch and win when two would conflict. Everything a gesture does also works by touch.
+
+**Thumb to pinky, phone upright.** Not new, but easier: touch your thumb to your pinky with the index and middle fingers up. A short touch is enough, the ring finger may bend along, and the tips no longer have to look as close as before. By touch: the button in the top right corner of an opened screen's bar, or close two fingers on it. Checked with simulated hands and points read off a screen recording (`tests/check_pinky.cjs`), not yet with a real hand.

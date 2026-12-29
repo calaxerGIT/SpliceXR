@@ -1,0 +1,1984 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Splice XR phone demo</title>
+<meta name="claude:search" content="An interactive demo of Splice XR, a five-screen spatial workspace. Drag to look around, hold a screen to open it full size, or go full screen and rotate. A dark room with three PC monitors, a Linux terminal and an iPhone screen, all simulated. The screen in the middle is selected and receives what you type. Compares the width of view of different headsets.">
+<style>
+:root{color-scheme:dark;--bg:#0c1420;--card:#18243a;--ink:#ecf1ff;--soft:#a9bbd6;--on:#66e3cb}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+html{scroll-padding-top:62svh}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#gestures{display:grid;gap:6px}#gestures label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px;margin:0;padding:9px 12px;background:#182842;border-radius:12px;min-height:46px;cursor:pointer;font-size:15px;font-weight:600}#gestures small{color:var(--soft);font-size:13px;font-weight:400}
+#streams{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:6px}
+#streams label{display:flex;align-items:center;justify-content:space-between;padding:9px 10px;background:#182842;border-radius:12px;min-height:46px;cursor:pointer;font-size:14px}
+:is(#streams,#gestures) input{appearance:none;margin:0;width:40px;min-width:40px;height:24px;border:0;border-radius:20px;background:#53657f;padding:3px;cursor:pointer}
+:is(#streams,#gestures) input:checked{background:var(--on)}
+:is(#streams,#gestures) input:before{content:'';display:block;background:white;width:18px;height:18px;border-radius:50%}
+:is(#streams,#gestures) input:checked:before{transform:translateX(16px);background:#102131}
+#dock{position:absolute;z-index:12;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:8px 12px calc(max(5px,env(safe-area-inset-bottom)) + 16px)}
+#dock[hidden],#appTree[hidden]{display:none}
+#stage.typing:not(.bare) #dock{bottom:66px}
+#dock.open{pointer-events:auto}
+#apps{pointer-events:auto;flex:none;width:58px;height:40px;display:grid;place-items:center;padding:0;border:none;background:none}
+#stage.bare.aside #apps{align-self:flex-end}
+#apps svg{overflow:visible;color:#fff;opacity:.8;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 3px #000a);transition:transform .18s}
+#apps[aria-expanded=true] svg{transform:rotate(180deg)}
+#appTree{pointer-events:auto;display:flex;align-items:center;gap:2px;max-width:100%;overflow:auto hidden;overscroll-behavior:contain;scrollbar-width:none;border-radius:22px;padding:1px 6px;animation:unfold .16s ease-out}#appTree::-webkit-scrollbar{display:none}
+/* clear glass: what is behind stays visible, blurred and darkened just enough to read on */
+#appTree{color:#fff;background:linear-gradient(155deg,#ffffff2e,#ffffff0d 38%,#ffffff05 62%,#ffffff1f);-webkit-backdrop-filter:blur(14px) saturate(1.8) brightness(.42);backdrop-filter:blur(14px) saturate(1.8) brightness(.42);border:1px solid #ffffff3d;box-shadow:inset 0 1px 1px #ffffff80,inset 0 -1px 1px #ffffff2e,inset 0 0 22px #ffffff14,0 10px 34px #0005}
+#appTree{--soft:#e4ecf8;--on:#8ff5e2;text-shadow:0 1px 3px #000a}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){#appTree{background:#16263be0}}
+@media (prefers-reduced-transparency:reduce){#appTree{background:#101d31;-webkit-backdrop-filter:none;backdrop-filter:none}}
+#appTree button{flex:none;border:0;background:transparent;padding:0;font-size:12px;line-height:15px;border-radius:14px}
+#cards{flex:none;display:flex;gap:2px}#cards>div{position:relative}
+#appTree .device b{color:#fff;background:#ffffff24;border:1px solid #ffffff2e}#cards .pick,#appTree .device{position:relative;display:grid;place-items:center;width:44px;height:42px}
+#cards.list>div{display:flex;align-items:center}#cards.list .pick{width:auto;padding:0 8px;font-size:13px}#cards.list b,#cards:not(.list) :is(span,.pin,.out),.device span{display:none}
+#appTree b{width:28px;height:28px;display:grid;place-items:center;color:#07111f;border-radius:9px;font-size:14px}#cards b svg{width:18px;height:18px}
+#appTree span{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cards .shut b,.device.shut b{opacity:.5}#cards .pick:not(.shut)::after{content:'';position:absolute;left:50%;bottom:1px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#ffffffb0}#cards .away::after{width:12px!important;margin-left:-6px!important;border-radius:3px!important}#cards.list .pick::after{display:none}
+#appTree .pin,#appTree .out{width:34px;height:42px;font-size:15px}
+#cards :is(.pin,.out)[aria-pressed=true]{color:var(--on)}#appTree [hidden]{display:none}:is(#moreApps,.tool){width:40px;height:42px;display:grid;place-items:center}#soundb[aria-pressed=true]{color:var(--on)}
+#appTree button:enabled:is(:active,:focus-visible){background:#ffffff26}@media(hover:hover){#appTree button:enabled:hover{background:#ffffff26}}
+#appTree,#appTree *{touch-action:none}#appTree b.own,#lifted b.own{background:none!important}#appTree b img{width:28px;height:28px;display:block;-webkit-user-drag:none}#lifted b img{width:38px;height:38px}
+.ghost canvas{box-shadow:0 0 0 4px #ffffffb0,0 20px 60px #000a!important;opacity:.92}.ghost.wait canvas{animation:wait 1.2s ease-in-out infinite}@keyframes wait{50%{opacity:.5}}
+#dock.lifting #appTree{opacity:.35}
+#shade{position:absolute;inset:0;z-index:30;background:#070c14;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--soft)}#shade[hidden],#stats[hidden]{display:none}#shade p{margin:0}#shade button{min-height:48px;padding:0 22px;border:1px solid #ffffff38;border-radius:99px;background:#ffffff14;color:#fff}
+#stats{position:absolute;z-index:11;left:50%;top:8px;transform:translateX(-50%);padding:5px 12px;border-radius:12px;background:#070c14c8;color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none}#stage:not(.wide):not(.bare) #stats{top:52px}
+#cards.plans .pick{display:flex;align-items:center;gap:7px;width:auto;padding:0 11px 0 7px;font-size:13px}#cards.plans b{background:#ffffff24!important;color:#fff!important}#cards.plans span{display:inline!important}#cards.plans>div{display:flex;align-items:center}#cards.plans .pick:not(.kept)::after{display:none}#cards.plans .on2 b{background:#fff!important;color:#0c1420!important}
+#dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
+#appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
+@keyframes unfold{from{opacity:0;transform:translateY(12px)}}
+@media(prefers-reduced-motion:reduce){#cards button{animation:none}}
+#eyeDot{position:fixed;pointer-events:none;z-index:100;width:22px;height:22px;border:4px solid white;box-shadow:0 0 0 4px #07111f;border-radius:50%;background:#ffb457;transform:translate(-50%,-50%)}
+.panel.eyeOutline canvas{outline:6px solid #ffb457;outline-offset:10px}
+</style></head><body>
+<style>
+header{padding:14px 16px 10px;max-width:1240px;margin:auto}
+h1{font-size:26px;line-height:1.05;margin:0 0 4px;font-weight:600}
+header p{margin:0;color:var(--soft);font-size:15px}
+#stage{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;flex-direction:column}
+#stage.full{position:fixed;z-index:9;left:0;top:0;width:100vw;height:var(--vh,100dvh)}
+#stage.full.turn{width:var(--vh,100dvh);height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}
+#stage.full.turn.ccw{transform:translateY(var(--vh,100dvh)) rotate(-90deg)}
+#stage.full #room{flex:1;height:auto}
+#stage.wide #tools{flex-direction:column}#stage.wide #zoom{flex-direction:column-reverse;right:auto;left:10px}#stage.wide #live{left:10px;bottom:auto;top:54px}
+@media(orientation:landscape) and (max-height:560px){ /* phone on its side: screens on the left, controls on the right */
+ body{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:start}
+ body>header,body>main,body>#nocam{grid-column:2}
+ #stage{grid-column:1;grid-row:1/span 4;height:100dvh}#stage:not(.full) #room{flex:1;height:auto}
+ #turn{display:none}#type{padding:8px 12px}#tl{position:absolute;clip-path:inset(50%)}
+}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#cam[hidden],#live[hidden]{display:none}
+#cam.mirror{scale:-1 1}.turn #cam.mirror{scale:1 -1}.turn.ccw #cam,.turn.ccw #pic{transform:translate(-50%,-50%) rotate(90deg)}
+#hands{position:absolute;left:0;top:0;z-index:13;pointer-events:none}
+.turn #cam{inset:auto;left:50%;top:50%;width:100cqh;height:100cqw;transform:translate(-50%,-50%) rotate(-90deg)}
+#stage.cam #solo{background:#070c1480}
+:is(#tools,#zoom,#modes) button,#zfit,#live,#flip,#lock,#fresh{position:relative;width:34px;height:34px;padding:0;border:1px solid #ffffff38;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(155deg,#ffffff33,#ffffff0f 45%,#ffffff1c);-webkit-backdrop-filter:blur(9px) saturate(1.7) brightness(.5);backdrop-filter:blur(9px) saturate(1.7) brightness(.5);box-shadow:inset 0 1px 1px #ffffff70,inset 0 -1px 1px #ffffff26,0 3px 12px #0005}
+:is(#tools,#zoom,#modes) button::after,#zfit::after,#live::after,#flip::after,#lock::after,#fresh::after{content:'';position:absolute;inset:-5px}
+:is(#tools,#zoom,#modes) button[aria-pressed=true],#lock[aria-pressed=true]{background:#fffffff0;color:#0c1420}:is(#tools,#zoom,#modes) button:active,#zfit:active,#flip:active,#live:active{background:#ffffff70}
+#stage button svg{display:block}#stage :is(#tools,#modes) [hidden],#zfit[hidden],#fresh[hidden]{display:none}
+@media (prefers-reduced-transparency:reduce){:is(#tools,#zoom,#modes) button,#zfit,#live,#flip,#lock,#fresh{background:#263a5a;-webkit-backdrop-filter:none;backdrop-filter:none}}
+#live{position:absolute;left:10px;bottom:10px;color:#ff9aa8}
+#cam.unseen{opacity:0}
+#flip{position:absolute;right:10px;top:54px}#flip:disabled{opacity:.5}#flip[hidden]{display:none}#stage.wide:not(.bare) #flip{top:auto;bottom:98px}#stage.bare #flip{right:8px;top:8px;z-index:3}#stage.bare #live,#stage.bare #zoom{display:none}
+#zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:10px}
+#nocam{margin:0 16px 12px;padding:14px;border-radius:12px;background:#f0c36a;color:#201804}#nocam[hidden]{display:none}#nocam p{margin:0 0 10px;font-size:15px}
+#nocam button,#nocam label{display:inline-block;min-height:44px;padding:10px 14px;margin:0 6px 0 0;border:0;border-radius:10px;background:#201804;color:#fff;font-weight:600}
+#nocam input{position:absolute;opacity:0;width:1px;height:1px}
+#pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#pic[hidden]{display:none}.turn #pic{inset:auto;left:50%;top:50%;width:100cqh;height:100cqw;transform:translate(-50%,-50%) rotate(-90deg)}
+#stage.turn #type{display:none}
+#type{width:100%;max-width:1240px;margin:auto;padding:12px 16px 10px}
+.full #type{padding:8px 12px max(8px,env(safe-area-inset-bottom))}.full #tl{position:absolute;clip-path:inset(50%)}
+#tools{position:absolute;right:10px;top:10px;display:flex;gap:10px}
+
+#tip{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:88%;padding:8px 14px;border-radius:12px;background:#0c1420e6;color:var(--ink);font-size:15px;text-align:center;pointer-events:none;z-index:2}#tip[hidden]{display:none}#stage:not(.bare) #tip,#stage.real #tip{bottom:68px}
+#stage.bare #tools,#stage.bare #now,#stage:not(.typing) #type{display:none}
+#solo{position:absolute;inset:0;background:#070c14;display:grid;place-items:center}#solo[hidden],#tools [hidden]{display:none}
+#room{container-type:size;-webkit-touch-callout:none;position:relative;height:min(46svh,600px);overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
+ background:linear-gradient(#0e1a2c 0 58%,#142238 58%,#0a111c)}
+#stage.col:not(.full) #room{height:min(84svh,900px)}
+#scene{position:absolute;inset:0;overflow:hidden;isolation:isolate}#dot,#now,#zfit,#solo,#zoom,#live,#flip,#tools{z-index:1}
+#world,.panel{position:absolute;left:50%;top:50%;transform-style:preserve-3d}
+.panel{backface-visibility:hidden}
+.corner{position:absolute;width:58px;height:58px;border:0 solid #ffffffd0;border-radius:22px;opacity:0;pointer-events:none;transition:opacity .15s}.panel.sizing .corner{opacity:.8}.panel .corner.near{opacity:1;border-color:#fff}.watch .corner{display:none}
+.panel canvas{display:block;width:100%;height:100%;border-radius:12px;box-shadow:0 0 0 3px #2b3d5c}
+.panel.on canvas{animation:picked 1.4s ease-out}.panel.sizing canvas{box-shadow:0 0 0 5px #ffffffc8;animation:none}.panel.calm canvas{animation:none}
+@keyframes picked{0%,35%{box-shadow:0 0 0 5px #ffffffa0}}
+.shutx{position:absolute;z-index:1;top:calc(5px*var(--u,2)/var(--k,1));right:calc(22px*var(--u,2)/var(--k,1));width:calc(20px*var(--u,2)/var(--k,1));height:calc(20px*var(--u,2)/var(--k,1));padding:0;border:0;border-radius:50%;background:#0c1420d0;color:#fff;opacity:0;pointer-events:none;transition:opacity .15s}.shutx.show,.shutx:focus-visible{opacity:.9}.shutx svg{display:block;width:100%;height:100%}.shutx circle{stroke-dasharray:32;stroke-dashoffset:32}.shutx.holding{background:#0c1420;opacity:1}.shutx.holding circle{stroke-dashoffset:0;transition:stroke-dashoffset 1s linear}
+#lock{display:none;position:absolute;left:8px;top:8px;z-index:3}#stage.bare.real #lock{display:grid}#stage.real:not(.bare) #lock{display:none}
+#spot{position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px;border:2px solid #fff;outline:2px solid #0c1420;border-radius:50%;pointer-events:none;z-index:2}#spot.down{background:#66e3cb99}#spot[hidden]{display:none}
+.watch,.watch body{height:100%;overflow:hidden}.watch header,.watch main,.watch #type,.watch #nocam,.watch #stage button,.watch #now,.watch #dot,.watch #tip,.watch #tools,.watch #zoom,.watch #modes{display:none!important}
+.watch #stage{position:fixed;left:50%;top:50%;margin:0;pointer-events:none}.watch.lost #stage{visibility:hidden}.watch.lost body::before{content:'Waiting for your phone. Open Splice XR on it.';position:fixed;inset:0;display:grid;place-items:center;font-size:24px;color:var(--soft)}
+#fresh{position:absolute;left:50%;top:10px;transform:translateX(-50%);width:44px;height:44px;z-index:4;animation:fresh 1.6s ease-in-out infinite}@keyframes fresh{50%{box-shadow:0 0 0 7px #ffffff2e,inset 0 1px 1px #ffffff70}}#stage:not(.bare):not(.wide) #fresh{top:auto;bottom:64px}
+#modes{position:absolute;left:10px;bottom:10px;display:flex;flex-direction:column;gap:10px;z-index:1}#stage:not(.wide):not(.bare) #live{left:56px}#stage.wide:not(.bare) #modes{left:auto;right:10px}#stage.bare #modes{left:auto;bottom:auto;right:8px;top:52px;z-index:3}
+#zfit{position:absolute;left:10px;top:10px}#zfit::after{inset:-10px}#stage.bare #zfit{display:none}
+#dot{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #fff;border-radius:50%;pointer-events:none;mix-blend-mode:difference}
+#now{position:absolute;left:54px;top:14px;padding:3px 11px;border-radius:99px;background:#0c1420b0;border:1px solid #ffffff26;color:#fff;font-size:13px;pointer-events:none}
+</style>
+<i hidden id="eyeDot" aria-hidden="true"></i>
+<header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
+<div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
+<button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
+<div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit"></button><button id="fresh" hidden></button><div id="now" aria-live="polite">PC 2</div>
+<div id="zoom"><button id="zout" aria-label="Zoom out"></button><button id="zin" aria-label="Zoom in"></button></div><button id="live" hidden aria-label="Stop camera"></button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
+<div id="modes" role="group" aria-label="Hand mode"><button id="tall" hidden aria-label="Fit the screens to an upright phone" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9h12M6 15h12"/></svg></button><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false"></button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false"></button></div>
+<div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
+<div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
+<canvas id="hands"></canvas><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
+<button id="moreApps"></button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
+<button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
+</section>
+<button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="30" height="10" viewBox="0 0 30 10" aria-hidden="true"><path d="M1 9L15 1L29 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
+<style>
+main{max-width:1240px;margin:auto;padding:14px 16px 40px;display:grid;gap:18px}
+label,.name{display:block;font-weight:600;margin-bottom:6px}
+#text{width:100%;height:48px;padding:0 14px;font-size:16px;border:2px solid #385072;border-radius:10px;background:var(--card)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row button{flex:1 1 auto;min-height:44px;padding:0 12px;border:0;border-radius:10px;background:var(--card)}
+.row button[aria-pressed=true]{background:var(--on);color:#0c1420;font-weight:600}
+.fader{display:grid;grid-template-columns:1fr auto 44px;align-items:center;gap:0 10px;padding:4px 0}.fader label{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fader input{grid-column:1/-1;grid-row:2}.fader input{width:100%;margin:0;min-height:40px;accent-color:var(--on)}.fader output{font-variant-numeric:tabular-nums;color:var(--soft);text-align:right}.fader button{width:44px;height:44px;border:0;border-radius:10px;background:var(--card);display:grid;place-items:center}.fader button[aria-pressed=true]{background:#5b2430}.fader .live{color:var(--on)}
+.hint{margin:8px 0 0;color:var(--soft);font-size:15px;max-width:68ch}
+</style>
+<main>
+<div><span class="name">Screen streams</span><div id="streams"></div><p class="hint">Switch off a screen to stop loading it here. Opening a shortcut turns its screen back on.</p></div>
+<div id="mixer" hidden><span class="name">Sound and volume</span><div class="row"><button id="listen" aria-pressed="false">Play PC sound here</button></div>
+<p class="hint" id="soundNote" role="status">Plays everything this PC plays, such as your browser and Stremio.</p>
+<div class="fader"><label for="mine">This phone</label><input id="mine" type="range" min="0" max="150" value="100"><output for="mine"></output></div>
+<div id="faders"></div><p class="hint">Only “This phone” belongs to the phone. The others are your PC’s own volumes, so they also change what you hear there.</p></div>
+<div><span class="name">Open a screen</span><div class="row" id="go"></div></div>
+<div><span class="name">Background</span><div class="row"><button id="bgroom" aria-pressed="true">Dark room</button><button id="bgcam" aria-pressed="false">Back camera</button><button id="bgfront" aria-pressed="false">Front camera</button></div>
+<p class="hint" id="ch" aria-live="polite">Shows the screens over what your camera sees. The picture stays on your phone and is not saved.</p></div>
+<div><span class="name">Camera picture</span><div class="row"><button id="seeyes" aria-pressed="true">Show</button><button id="seeno" aria-pressed="false">Hide</button></div>
+<p class="hint" id="ph" aria-live="polite">Applies to the back camera. When hidden, the camera still follows your hands and draws them, but its picture is not shown.</p></div>
+<div><span class="name">Hands</span><div class="row"><button id="handoff" aria-pressed="true">Off</button><button id="handon" aria-pressed="false">Use my hands</button><button id="handact" aria-pressed="false" hidden>Control</button></div>
+<label for="handReach">Front camera reach · <output id="reachValue"></output></label>
+<input id="handReach" type="range" min="0" max="24" step="2" value="16" style="width:100%;min-height:36px">
+<p class="hint">Increase reach to hit edge buttons with less hand movement. Set to 0 for direct pointing.</p>
+<p class="hint" id="hh" aria-live="polite">Raise your middle finger to the camera to turn hand control on or off. Downloads about 23 MB the first time.</p></div>
+<div id="gestureBox" hidden><span class="name">New gestures</span><div id="gestures"></div><p class="hint">Switch off any that get in your way. The older gestures always work. Saved on this phone.</p></div>
+<div><span class="name">Looking around</span><div class="row"><button id="bydrag" aria-pressed="true">Drag</button><button id="bymove" aria-pressed="false">Move my phone</button></div>
+<p class="hint" id="mh" aria-live="polite">Moving your phone turns your view, and the screens stay where they are.</p></div>
+<div><span class="name">Width of view</span><div class="row" id="fov"></div><p class="hint" id="fh"></p></div>
+<div><button id="eyeToggle" aria-pressed="false">Eye highlight · experiment</button>
+<p class="hint" id="eyeStatus" role="status">Off. Sideways with the front camera. Look at 9 dots and 4 checks. Only outlines screens.</p></div>
+<div><span class="name">Choosing a screen</span><div class="row" id="how"><button id="look" aria-pressed="true">By looking</button><button id="tap" aria-pressed="false">By tapping</button></div>
+<p class="hint">Looking switches after a short pause, so a quick glance does not move your typing.  This stands in for head direction on the glasses.</p></div>
+<div class="row"><button id="tidy">Put screens back</button></div>
+<p class="hint">Hand tracking uses <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker" style="color:inherit">Google MediaPipe</a> under the Apache 2.0 licence, and runs on this device.</p>
+<p class="hint" id="real">This demo is not connected to your PC. It shows the layout and controls, not real sharpness, speed or depth.</p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),R=1000,rad=Math.PI/180
+// The controls are icons. Each keeps a spoken name.
+const ICON={sound:'<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.3 9a4.2 4.2 0 0 1 0 6M17.8 6.5a7.8 7.8 0 0 1 0 11"/>',mute:'<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9.5l5 5M20.5 9.5l-5 5"/>',layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect x="16.5" y="5" width="4" height="8" rx="1.3"/><rect x="3.5" y="15.5" width="6" height="4" rx="1.3"/><rect x="12" y="15.5" width="8.5" height="4" rx="1.3"/>',hide:'<path d="M4 4l16 16M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.3 4.2 9.3 6.7a12 12 0 0 1-2.7 3.8M6.3 7.6A12.4 12.4 0 0 0 2.7 12c1 2.5 4.3 6.7 9.3 6.7 1.6 0 3-.4 4.2-1M9.9 10a3 3 0 0 0 4.1 4.2"/>',
+ motion:'<path d="M3 7h9M3 12h12M3 17h9"/><circle cx="18.5" cy="12" r="2.5"/>',speed:'<path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-5"/>',clip:'<rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V3.5h6V5M9 11h6M9 15h4"/>',save:'<path d="M7 4h10v16l-5-4-5 4z"/>',Productivity:'<rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V5.5h6V8M3.5 13h17"/>',Music:'<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="16.8" cy="15.5" r="2.3"/>',Entertainment:'<rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 8.8l5 2.7-5 2.7zM8 21h8"/>',
+ Travel:'<path d="M21 4L3 11l6.5 2.5L12 20z"/><path d="M9.5 13.5L21 4"/>',Focus:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',fit:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/>',stop:'<path d="M9 7h5v5M14 16v1H4V8M14 11l6-3v8l-3-1.5M4 4l16 16"/>',
+ open:'<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>',back:'<path d="M14.5 5.5L8 12l6.5 6.5"/>',full:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',exit:'<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
+ type:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/>',turn:'<rect x="9" y="8" width="9" height="13" rx="1.8"/><path d="M4 13V9a5 5 0 0 1 5-5h2M9 1.8L11.2 4 9 6.2"/>',
+ into:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 7.5v6M9.5 11l2.5 2.5 2.5-2.5M9 20.5h6"/>',less:'<path d="M6 12h12"/>',more:'<path d="M6 12h12M12 6v12"/>',fresh:'<path d="M12 4v10M8 10.5l4 4 4-4M5 19.5h14"/>',
+ one:'<path transform="translate(-1.5 2.6) scale(.9)" d="M7.2 13V7a1.4 1.4 0 0 1 2.8 0v4M10 11V5a1.4 1.4 0 0 1 2.8 0v6M12.8 11V5.8a1.4 1.4 0 0 1 2.8 0V12M15.6 12V8.6a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8c-2.6 0-4.2-1-5.4-2.9l-3-4.6a1.4 1.4 0 0 1 2.3-1.6l1.5 1.9"/><text x="20.3" y="9.2" text-anchor="middle" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">1</text>',two:'<path transform="translate(-1.5 2.6) scale(.9)" d="M7.2 13V7a1.4 1.4 0 0 1 2.8 0v4M10 11V5a1.4 1.4 0 0 1 2.8 0v6M12.8 11V5.8a1.4 1.4 0 0 1 2.8 0V12M15.6 12V8.6a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8c-2.6 0-4.2-1-5.4-2.9l-3-4.6a1.4 1.4 0 0 1 2.3-1.6l1.5 1.9"/><text x="20.3" y="9.2" text-anchor="middle" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">2</text>',
+ all:'<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+ linux:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'}
+const svg=(n,z=18)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`
+function face(b,icon,name){if(b.dataset.icon===icon)return;b.dataset.icon=icon;b.innerHTML=svg(icon);if(name){b.setAttribute('aria-label',name);b.title=name}}
+for(const[i,n,name]of[['layouts','layouts','Layouts'],['hideall','hide','Hide everything'],['clipb','clip','Clipboard'],['soundb','mute','PC sound'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
+for(const b of document.querySelectorAll('.device'))b.firstElementChild.innerHTML=svg(b.dataset.slot==='3'?'linux':b.dataset.slot==='4'?'phone':'pc',17)
+const S=[
+ {n:'PC 1',c:'#66e3cb',y:-27,p:9.7},{n:'PC 2',c:'#92acff',y:6.5,p:9.7},{n:'PC 3',c:'#ffbb77',y:-27,p:-9.7},
+ {n:'Linux',c:'#d3a1ff',y:6.5,p:-9.7},{n:'iPhone',c:'#ff93ac',y:30,p:0,tall:1}]
+// s.k is the size a screen was dragged to. Bigger ones stand a little nearer, drawn smaller to match, so their edges stay in front of their neighbours.
+const nearer=s=>{const k=s.k||1;return k<1.05?1:R/Math.hypot(R,(s.w||280)*k/2,(s.h||315)*k/2)-.03}
+const place=s=>{const f=nearer(s);s.e.style.setProperty('--k',(s.k||1)*f);s.e.style.transform=`rotateY(${-s.y}deg) rotateX(${-s.p}deg) translateZ(${-R*f}px) scale(${(s.k||1)*f})`}
+const FOV=[['Close-up',38,'A comfortable size for a phone screen.'],
+ ['Xreal Aura, 70°',70,'What fits across the Aura’s 70° view. On the glasses this fills your vision, so it looks far larger than it does here.'],
+ ['Galaxy XR, 109°',109,'What fits across the Galaxy XR’s 109° view. Nearly every screen is visible without turning your head.']]
+let fit=true,solo=false,scale=500,lens=500,zoom=1,sz=1,sx=0,sy=0,yaw=0,pitch=9,fov=0,cur=1,byLook=true,want=1,since=0,typing=false
+function build(s){
+ s.text='';s.sent=[];s.q=1
+ const w=s.w||(s.tall?190:560),h=s.h||(s.tall?372:315),e=document.createElement('div')
+ e.className='panel';e.style.cssText=`width:${w}px;height:${h}px;margin:${-h/2}px 0 0 ${-w/2}px`;s.home=[s.y,s.p]
+ const k=document.createElement('canvas');k.width=s.tall?380:1120;k.height=s.tall?744:630
+ e.append(k);s.corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>{const c=document.createElement('i');c.className='corner';c.style.cssText=`${a<0?'left':'right'}:-20px;${b<0?'top':'bottom'}:-20px;border-width:${b<0?9:0}px ${a>0?9:0}px ${b>0?9:0}px ${a<0?9:0}px`;e.append(c);return c})
+ const x=document.createElement('button');x.className='shutx';x.setAttribute('aria-label','Close '+s.n);x.innerHTML='<svg viewBox="0 0 12 12" fill="none" stroke-linecap="round" aria-hidden="true"><path d="M4 4l4 4M8 4L4 8" stroke="currentColor" stroke-width="1.2"/><circle cx="6" cy="6" r="5.1" stroke="#ff6b81" stroke-width="1.4" transform="rotate(-90 6 6)"/></svg>';x.onclick=e=>{if(!e.detail)shut(s)};s.x=x;e.append(x)
+ $('world').append(e);s.e=e;place(s);s.g=k.getContext('2d')
+ const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(S.indexOf(s));$('go').append(b);s.b=b
+}
+let shade=false,light=false // shade: everything hidden. light: smaller pictures, for a weak connection
+let discord=null // its screen, also while it is not in the room
+const hid=s=>!!(s.paused||s.none||s.away) // switched off here, or a monitor this PC does not have
+// Per-viewer settings. Never change the shared sender or other viewers.
+function streamSwitch(s,i){
+ const key='splice-screen-'+i
+ const label=document.createElement('label'),box=document.createElement('input')
+ box.type='checkbox';box.setAttribute('role','switch')
+ label.append(document.createTextNode(s.n),box);$('streams').append(label)
+ try{s.paused=!window.spliceWatch&&localStorage.getItem(key)==='off'}catch{}
+ function sync(){
+  box.checked=!s.paused
+  label.style.display=s.none?'none':''
+  if(s.e){s.e.hidden=hid(s);s.b.hidden=hid(s)}
+ }
+ s.syncSwitch=sync
+ s.enable=on=>{
+  if(on===!s.paused)return
+  s.paused=!on;sync()
+  try{localStorage.setItem(key,on?'on':'off')}catch{}
+  s.request?.abort();s.extra?.forEach(c=>c.abort());s.wake?.()
+  if(!on){
+   drop(s);if(s===S[cur]&&solo)closeOne()
+   s.live?.close?.();s.live=null;s.pinVisible=false
+   if(s.g)s.g.clearRect(0,0,s.g.canvas.width,s.g.canvas.height)
+  }else if(s.e)draw(s)
+  if(hid(S[cur])||on&&S.filter(w=>!hid(w)).length===1)select(S.findIndex(w=>!hid(w)))
+  if(fit&&!solo)seeAll(true)
+ }
+ box.onchange=()=>s.enable(box.checked)
+ sync()
+}
+S.forEach(build)
+S.forEach(streamSwitch)
+{const b=document.createElement('button');b.textContent='See all';b.onclick=()=>{closeOne();seeAll()};b.id='all';$('go').prepend(b)}
+FOV.forEach((f,i)=>{const b=document.createElement('button');b.textContent=f[0];b.onclick=()=>{fov=i;zoom=1;fit=false;view()};$('fov').append(b)})
+
+function view(){
+ const r=$('room'),wide=r.clientWidth/2/Math.tan(FOV[fov][1]/2*rad)
+ const P=lens=Math.max(1,zoom)*(fov?wide:Math.min(wide,r.clientHeight*2.1)),back=R*(1/Math.min(1,zoom)-1) // below 1, step back from the screens
+ scale=P*Math.min(1,zoom) // close-up also has to fit the height
+ $('scene').style.perspective=P+'px';$('world').style.setProperty('--u',Math.min(5,R/scale)) // keeps the close buttons the same size on the glass
+ $('world').style.transform=`translateZ(${P-back}px) rotateX(${pitch}deg) rotateY(${yaw}deg)`
+ ;[...$('fov').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===fov&&Math.abs(zoom-1)<.03))
+ $('fh').textContent=FOV[fov][2]
+}
+let aiming=0
+function aim(s){fit=false;aiming=performance.now()+450;const y0=yaw,p0=pitch,z0=zoom,z1=s.z||(zoom<.7?1:zoom),t0=performance.now(),ms=matchMedia('(prefers-reduced-motion:reduce)').matches?1:350
+ const step=t=>{const k=Math.min(1,(t-t0)/ms),q=k*(2-k);yaw=y0+(s.y-y0)*q;pitch=p0+(s.p-p0)*q;zoom=z0+(z1-z0)*q;view();if(k<1)requestAnimationFrame(step)}
+ requestAnimationFrame(step)}
+function select(i){
+ if(!S[i]||hid(S[i]))i=S.findIndex(w=>!hid(w))
+ $('open').disabled=i<0
+ if(i<0){
+  $('now').textContent='All screens off';$('text').disabled=true;return
+ }
+ if(i!==cur){sz=1;sx=sy=0}
+ if(S[cur])S[cur].recent=performance.now()+12000
+ cur=want=i;S[i].boost=performance.now()+1200;sharp()
+ S.forEach((s,k)=>{s.e.classList.toggle('on',k===i);if(k!==i)s.e.classList.remove('calm');s.b.setAttribute('aria-pressed',k===i)})
+ $('now').textContent=S[i].n;$('tl').textContent='Type on '+S[i].n;$('text').value=S[i].text
+ S.forEach(draw);typebox();S[i].wake?.()
+}
+function fitted(){ // the view that holds every screen, wherever they have been moved
+ const wide=stage.classList.contains('wide'),w=room.clientWidth/2-(wide?$('tools').offsetWidth+14:6),h=room.clientHeight/2-(wide?8:54),P=lens/Math.max(1,zoom)
+ const visible=S.filter(s=>!hid(s))
+ if(!visible.length)return {y:yaw,p:pitch,z:zoom}
+ const ys=visible.map(s=>s.y),ps=visible.map(s=>s.p),corners=(y,p,back)=>visible.flatMap(s=>[-1,1].flatMap(a=>[-1,1].map(b=>{
+  const u=(s.y-y)*rad,v=s.p*rad,f=nearer(s),k=(s.k||1)*f,hw=(s.w?s.w/2+4:s.tall?98:284)*k*a,hh=(s.h?s.h/2+4:s.tall?190:162)*k*b // turn each corner into the view's own directions
+  const Y=R*f*Math.sin(v)+hh*Math.cos(v),n=R*f*Math.cos(v)-hh*Math.sin(v),X=n*Math.sin(u)+hw*Math.cos(u),D=n*Math.cos(u)-hw*Math.sin(u)
+  const q=p*rad,y2=Y*Math.cos(q)-D*Math.sin(q),d=D*Math.cos(q)+Y*Math.sin(q)+back
+  return[P*X/d,P*y2/d,d]})))
+ let y=(Math.min(...ys)+Math.max(...ys))/2,p=(Math.min(...ps)+Math.max(...ps))/2,back=0
+ for(let i=0;i<60;i++){ // step back until it fits, centring as we go
+  const c=corners(y,p,back),x0=Math.min(...c.map(q=>q[0])),x1=Math.max(...c.map(q=>q[0])),y0=Math.min(...c.map(q=>q[1])),y1=Math.max(...c.map(q=>q[1])),near=Math.min(...c.map(q=>q[2]))
+  y+=(x0+x1)/2/P/rad*(R+back)/R*.5;p+=(y0+y1)/2/P/rad*(R+back)/R*.5
+  const over=Math.max((x1-x0)/2/w,(y1-y0)/2/h)
+  back=Math.max(0,near<200?back+300:back+(R+back)*(over-1)*.6)}
+ let z=Math.max(.15,R/(R+back))
+ if(columnOn()&&!back){const c=corners(y,p,0);z=Math.max(1,Math.min(3,Math.min(w/Math.max(...c.map(q=>Math.abs(q[0]))),h/Math.max(...c.map(q=>Math.abs(q[1])))))) } // a small column can also come closer
+ return{y,p,z}}
+// Vertical: with the phone upright, the screens stand in one column that fills it, and an opened one is
+// not turned on its side. Each way of holding the phone keeps its own places.
+// It comes by itself in 1h, where one hand holds the phone upright. The button beside 1h decides otherwise.
+// Every newer gesture has a switch in the settings. gesture() adds one, can() asks before the gesture does anything.
+const gestureSet=new Map();let gestureSaid={};try{const o=JSON.parse(localStorage.getItem('splice-gestures'));if(o&&typeof o==='object')gestureSaid=o}catch{}
+function gesture(key,title,how,on=true){
+ gestureSet.set(key,typeof gestureSaid[key]==='boolean'?gestureSaid[key]:on)
+ const row=document.createElement('label'),text=document.createElement('span'),more=document.createElement('small'),box=document.createElement('input')
+ more.textContent=how;text.append(title,document.createElement('br'),more);box.type='checkbox';box.setAttribute('role','switch');box.checked=gestureSet.get(key)
+ box.onchange=()=>{gestureSet.set(key,box.checked);gestureSaid[key]=box.checked;try{localStorage.setItem('splice-gestures',JSON.stringify(gestureSaid))}catch{}}
+ row.append(text,box);$('gestures').append(row);$('gestureBox').hidden=WATCH}
+function can(key){return gestureSet.get(key)===true}
+let wanted=false,handed=1 // hand control, with one hand or two
+let base=null             // where the phone pointed when the view last jumped. Moving the phone counts from there
+let column=null,stacked=false,spotsTall={};if(!window.spliceWatch)try{column={on:true,off:false}[localStorage.getItem('splice-upright')]??(localStorage.getItem('splice-vertical')==='on'||null);spotsTall=JSON.parse(localStorage.getItem('splice-spots-tall'))||{}}catch{}
+const columnWanted=()=>column??(wanted&&handed===1),columnOn=()=>columnWanted()&&!side.matches
+function restack(){
+ if(!columnOn()){if(stacked){stacked=false;for(const s of S)if(s.wide){[s.y,s.p,s.k]=s.wide;s.wide=null;place(s)}}return}
+ stacked=true;const W=560,gap=16,rows=[],narrow=[]
+ for(const s of S){s.wide||=[s.y,s.p,s.k||1];if(hid(s))continue
+  const w=s.w||(s.tall?190:560),h=s.h||(s.tall?372:315);if(w<h)narrow.push({s,w,h});else rows.push({h:h*W/w,all:[{s,w:W,k:W/w}]})}
+ for(let i=0;i<narrow.length;i+=2){const two=narrow.slice(i,i+2),a=two.reduce((n,o)=>n+o.w/o.h,0),h=Math.min(430,(W-gap*(two.length-1))/a);rows.push({h,all:two.map(o=>({s:o.s,w:o.w/o.h*h,k:h/o.h}))})}
+ const H=rows.reduce((n,o)=>n+o.h,gap*(rows.length-1)),q=Math.min(1,700/H);let y=H/2
+ for(const row of rows){let x=-(row.all.reduce((n,o)=>n+o.w,0)+gap*(row.all.length-1))/2
+  for(const o of row.all){const own=spotsTall[o.s.n];[o.s.y,o.s.p,o.s.k]=own||[Math.atan((x+o.w/2)*q/R)/rad,Math.atan((y-row.h/2)*q/R)/rad,o.k*q];place(o.s);x+=o.w+gap}
+  y-=row.h+gap}}
+function vertical(v){column=v;try{localStorage.setItem('splice-upright',v?'on':'off')}catch{};upright=false;byButton=false;$('tall').setAttribute('aria-pressed',v)
+ if(solo)turn=facingUp();fit=true;layout();hint(v?'Fitted to an upright phone':'Side by side again')}
+function seeAll(now){restack();const f=fitted();if(now){yaw=f.y;pitch=f.p;zoom=f.z;base=null;view()}else aim(f);fit=true}
+// When your own PC serves this page, screens it shares show its real picture. Elsewhere this does nothing.
+const REAL=!!window.spliceLive,WATCH=!!window.spliceWatch
+function drawRoomFrame(s){
+ const pic=s.live
+ const c=s.g.canvas;if(c.width!==pic.width||c.height!==pic.height){c.width=pic.width;c.height=pic.height}
+ s.g.setTransform(1,0,0,1,0,0);s.g.drawImage(pic,0,0)
+ s.roomPending=false
+}
+function frame(s,pic){
+ if(!pic)drop(s)
+ if(!pic&&s.pop&&!s.gone){ // minimized for now: keep its place in the room
+  if(s.live&&performance.now()-s.good>2500){s.live.close?.();s.live=null;s.q=0;sharp();draw(s);if(solo&&s===S[cur])paint()}
+  return}
+ if(pic)s.good=performance.now()
+ const had=s.live;s.live?.close?.();s.live=pic
+ if(s.side&&!pic!==!S.includes(s))pic?arrive(s,pic):leave(s)
+ if(s.side&&!pic)return
+ if(!pic){if(had){s.q=0;sharp();draw(s);typebox()}return}
+ // The solo canvas covers the room. Restore the latest frame once when leaving solo.
+ s.roomPending=solo&&s===S[cur]
+ if(!s.roomPending)drawRoomFrame(s)
+ const a=pic.width/pic.height,w=Math.round(Math.min(560,(s.pop?315:s.side?372:315)*a)),h=Math.round(w/a)
+ if(s.side)s.tall=pic.height>=pic.width?1:0
+ if(s.w!==w||s.h!==h){s.w=w;s.h=h;Object.assign(s.e.style,{width:w+'px',height:h+'px',margin:`${-h/2}px 0 0 ${-w/2}px`});if(fit&&!solo)seeAll(true)}
+ if(!had)typebox()
+ if(solo&&s===S[cur])paint()
+}
+function typebox(){const v=S[cur].paused||!!S[cur].live;$('typeb').hidden=v;if(v)$('text').blur();$('text').disabled=v;$('text').placeholder=v?'No typing on real screens yet':'Type here'}
+// A program's window on the PC, such as Discord, is a sixth screen to the left. It is only there while it is open.
+function arrive(s,pic){
+ const w=Math.min(560,(s.pop?315:372)*pic.width/pic.height)
+ Object.assign(s,{w:Math.round(w),h:Math.round(w*pic.height/pic.width),tall:pic.height>=pic.width?1:0})
+ s.p=0;s.y=Math.max(-75,Math.min(...S.map(o=>o.y))-17.5-Math.atan(w/2/R)/rad)
+ s.k=spots[s.n]?.[2]||1
+ const own=stacked&&spotsTall[s.n]||spots[s.n];if(s.at||own)s.k=(s.at||own)[2]||1
+ if(s.at||s.pop||own)[s.y,s.p]=s.at||own||beside(s) // where it was last left, or next to the monitor it came from
+ S.push(s);build(s);if(ghost&&!lifted)ghostGone();if(s.at){s.at=null;remember(s);if(stacked)s.wide=[...beside(s),1]}s.syncSwitch?.();if(!solo&&hid(S[cur]))select(S.length-1);if(fit&&!solo)seeAll();hint(s.n+' opened')}
+function leave(s){
+ const i=S.indexOf(s),selected=cur===i;if(i<0)return
+ if(selected&&solo)closeOne()
+ S.splice(i,1);s.e.remove();s.b.remove()
+ if(selected){cur=0;select(0)}else if(i<cur)cur=want=cur-1
+ if(fit&&!solo)seeAll();hint(s.pop?s.n+(s.sent2?' is back on the PC':' closed'):s.n+' closed')}
+// Windows pulled out of the PC's desktop, up to five. The PC keeps the list, so a reload finds them again.
+const POP=6
+let spots={};try{spots=JSON.parse(localStorage.getItem('splice-spots'))||{}}catch{}
+if(WATCH)spots={};for(const s of S)if(spots[s.n]){[s.y,s.p,s.k]=spots[s.n];place(s)}
+// A free place next to a window's own monitor: right, left, above or below, then further out.
+const half=(w,h)=>[Math.atan(w/2/R)/rad,Math.atan(h/2/R)/rad]
+const sizeOf=s=>half((s.w||(s.tall?190:560))*(s.k||1),(s.h||(s.tall?372:315))*(s.k||1))
+function beside(s){
+ const from=!hid(S[s.near||0])?S[s.near||0]:S.find(o=>!hid(o)&&o.live)||S[0],[W,H]=sizeOf(from),[w,h]=sizeOf(s),x=W+w+1.5,z=H+h+1.5
+ const free=([y,p])=>Math.abs(y)<=75&&Math.abs(p)<=32&&S.every(o=>{if(o===s||hid(o))return true;const[a,b]=sizeOf(o);return Math.abs(o.y-y)>=a+w+.5||Math.abs(o.p-p)>=b+h+.5})
+ const tries=[[from.y+x,from.p],[from.y-x,from.p]]
+ for(const v of[1,-1])for(const u of[0,x,-x])tries.push([from.y+u,from.p+v*z])
+ for(let k=1;k<4;k++){const f=k*(2*w+1.5);tries.push([from.y+x+f,from.p],[from.y-x-f,from.p])}
+ return tries.find(free)||[from.y,Math.min(32,from.p+z)]}
+const pops=new Map() // slot: screen, also while its first picture is on the way
+function popped({slot,label,near},then,at){
+ if(pops.has(slot))return
+ let n=label,k=2;while([...S,...pops.values()].some(s=>s.n===n))n=label+' '+k++
+ const s={n,c:'#7fd4ff',side:1,pop:1,slot,near,then,at,enable(){}};pops.set(slot,s);follow(s,slot)
+ if(then)setTimeout(()=>{if(s.then&&!s.gone)hint('No picture from '+n+' yet')},6000)}
+function unpop(s){s.gone=true;pops.delete(s.slot);s.request?.abort();s.extra?.forEach(c=>c.abort());s.wake?.();drop(s);s.live?.close?.();s.live=null;leave(s)}
+async function sendBack(s){
+ try{await appRequest('popin',s.slot,new AbortController());s.sent2=true;unpop(s)}
+ catch(e){hint(e.message||'The PC did not answer')}}
+function keepSpots(){try{localStorage.setItem('splice-spots',JSON.stringify(spots))}catch{}}
+function remember(s){if(stacked){spotsTall[s.n]=[Math.round(s.y*10)/10,Math.round(s.p*10)/10,Math.round((s.k||1)*100)/100];try{localStorage.setItem('splice-spots-tall',JSON.stringify(spotsTall))}catch{};return}
+ spots[s.n]=[Math.round(s.y*10)/10,Math.round(s.p*10)/10,Math.round((s.k||1)*100)/100];keepSpots()}
+// Dragging a corner makes a screen bigger or smaller. The opposite corner stays where it is.
+const middle=e=>{const b=e.getBoundingClientRect();return{x:(b.left+b.right)/2,y:(b.top+b.bottom)/2}}
+const tipOf=(s,i)=>{const b=s.corners[i].getBoundingClientRect(),m=middle(s.e),x=[b.left,b.right],y=[b.top,b.bottom];const X=x[+(Math.abs(x[1]-m.x)>Math.abs(x[0]-m.x))],Y=y[+(Math.abs(y[1]-m.y)>Math.abs(y[0]-m.y))],f=(s.w||(s.tall?190:560))/((s.w||(s.tall?190:560))+40)
+ return{x:m.x+(X-m.x)*f,y:m.y+(Y-m.y)*f}}
+const facing2=q=>{const[x,y]=fromMiddle(q);return[yaw+round(x),pitch-round(y)]}
+function cornerAt(q,reach){
+ let best=null
+ for(const s of S){if(hid(s)||Math.abs(s.y-yaw)>80)continue
+  const a=tipOf(s,0),lim=Math.max(16,Math.min(reach,.3*Math.min(...[1,3].map(i=>{const b=tipOf(s,i);return Math.hypot(a.x-b.x,a.y-b.y)}))))
+  s.corners.forEach((_,i)=>{const t=tipOf(s,i),d=Math.hypot(t.x-q.x,t.y-q.y);if(d<lim&&(!best||d-(s===S[cur]?6:0)<best.d))best={s,i,d:d-(s===S[cur]?6:0),dx:t.x-q.x,dy:t.y-q.y}})}
+ return best}
+function nearCorner(c){for(const e of document.querySelectorAll('.corner.near'))if(e!==c?.s.corners[c.i])e.classList.remove('near');c?.s.corners[c.i].classList.add('near')}
+function sized(c){c.s.e.classList.remove('sizing');c.s.e.classList.add('calm');remember(c.s);nearCorner()}
+// The X on a screen: an app goes back to the PC's desktop, any other screen is switched off here.
+// It has to be held for a second, so that it is never closed by accident.
+function xNear(q,reach){
+ let best=null
+ for(const s of S){if(hid(s)||Math.abs(s.y-yaw)>80)continue
+  const x=middle(s.x),t=tipOf(s,1),b=s.x.getBoundingClientRect(),d=Math.hypot(x.x-q.x,x.y-q.y),far=Math.min(d,Math.hypot(t.x-q.x,t.y-q.y))
+  const a=tipOf(s,0),c=tipOf(s,2),lim=Math.min(reach,.7*Math.min(Math.hypot(a.x-t.x,a.y-t.y),Math.hypot(c.x-t.x,c.y-t.y)))
+  if(far<lim&&(!best||d<best.d))best={s,d,on:d<Math.max(15,b.width*.8)&&d<Math.hypot(t.x-q.x,t.y-q.y)}}
+ return best}
+function showX(s){for(const o of S)o.x?.classList.toggle('show',o===s)}
+function holdX(s){for(const o of S)if(o!==s)o.x?.classList.remove('holding');s?.x.classList.add('holding')}
+function shut(s){
+ if(s.pop)return sendBack(s)
+ s.enable(false);hint(s.n+' is closed. '+(window.spliceApps?'Bring it back from the shortcuts.':'Bring it back under Screen streams.'))}
+function resize(c,q){
+ const s=c.s;if(!S.includes(s))return
+ if(!c.hold){c.hold=facing2(tipOf(s,(c.i+2)%4));fit=false;select(S.indexOf(s));s.e.classList.add('sizing');nearCorner(c)}
+ const o=tipOf(s,(c.i+2)%4),t=tipOf(s,c.i),vx=t.x-o.x,vy=t.y-o.y,f=((q.x+c.dx-o.x)*vx+(q.y+c.dy-o.y)*vy)/Math.max(1,vx*vx+vy*vy),was=s.k||1
+ s.k=Math.max(.4,Math.min(3,was*Math.max(.5,Math.min(2,f))));place(s)
+ for(let n=0;n<2;n++){const[y,p]=facing2(tipOf(s,(c.i+2)%4));s.y=Math.max(-75,Math.min(75,s.y+c.hold[0]-y));s.p=Math.max(-32,Math.min(32,s.p+c.hold[1]-p));place(s)}}
+// The PC monitor under a hand that is carrying a pulled-out window, if any.
+const over=h=>S.slice(0,3).find(s=>{if(hid(s))return;const b=s.e.getBoundingClientRect();return h.x>b.left&&h.x<b.right&&h.y>b.top&&h.y<b.bottom})
+// An open screen asks for several pictures at once. Each is sent once, so the trip there and back no longer sets the pace.
+const lanes=s=>Math.max(2,Math.min(6,Math.ceil((s.trip||40)/30)+1))
+function trip(s,res,began){const t=performance.now()-began-Number(res.headers.get('Held')||0);if(t>0)s.trip=(s.trip||t)*.9+t*.1}
+// Even motion. Pictures are shown as far apart as they were taken, not as they happened to arrive. After an idea in Vibepollo:
+// a fixed time is added to when each was taken. Here that time follows how long recent ones took to get here.
+const HOLD={Latency:0,Balanced:40,Smooth:80} // the most a picture may wait, in ms
+function pacer(){ // gives a function: when it was taken, when it was ready and the most it may wait, all in ms -> when to show it
+ // The two clocks may differ, because only differences count. Nothing here knows about JPEG or requests.
+ let ways=[],add=0,last=-1e9
+ return(taken,ready,most)=>{
+  if(Math.abs(taken-last)>150){ways=[];last=taken} // the first after a rest, or the PC started again
+  last=Math.max(last,taken);ways.push(ready-taken);if(ways.length>60)ways.shift()
+  const s=[...ways].sort((a,b)=>a-b),want=Math.min(s[0]+most,s[Math.floor((s.length-1)*(most>40?.97:.9))])
+  if(ways.length===1||!most)add=s[0]
+  add=Math.min(s[0]+most,add+Math.max(-1,Math.min(3,want-add))) // slowly, so that the change itself is not seen
+  return Math.max(ready,taken+add)}}
+const steering=()=>pts.size||performance.now()<(S[cur].boost||0)||seen.some(h=>h.pin) // then every ms counts
+function present(s,pic){ // show it now, or at the display refresh nearest to its time
+ if(!pic.at){s.count=(s.count||0)+1;frame(s,pic);return}
+ const now=performance.now(),most=S[cur]!==s||!s.live||steering()?0:HOLD[motion]
+ pic.due=(s.pace||=pacer())(pic.at,now,most);s.held.push(pic)
+ if(!most)reveal(s,Infinity);else{if(s.held.length>6)s.held.shift().close();s.raf||=requestAnimationFrame(t=>reveals(s,t))}}
+function reveals(s,t){s.raf=0;reveal(s,steering()?Infinity:t+8);if(s.held.length)s.raf=requestAnimationFrame(t=>reveals(s,t))}
+function reveal(s,t){ // the newest one whose time has come. Older ones are not shown any more
+ if(s.gone||s.paused||shade){drop(s);return}
+ let pic=null;for(const p of s.held)if(p.due<=t&&(!pic||p.num>pic.num))pic=p
+ if(!pic)return
+ s.held=s.held.filter(p=>p.num>pic.num||(p!==pic&&p.close(),false))
+ s.num=pic.num;s.off=false;s.count=(s.count||0)+1;s.wait=(s.wait||0)*.9+Math.max(0,performance.now()-pic.got)*.1;frame(s,pic)}
+function drop(s){s.held?.forEach(p=>p.close());s.held=[]}
+function anew(s){drop(s);s.vid=(Math.random().toString(36).slice(2)+'000000').slice(0,12);s.num=0}
+const PAGE=(Math.random().toString(36).slice(2)+'000000').slice(0,12)
+const about=s=>({'X-Splice-Page':PAGE,...(s.size>=0?{'X-Splice-Size':s.size.toFixed(3)}:{})}) // so that the PC can give the time to what is looked at
+const flowing=(s,q,fast)=>({headers:{...about(s),'X-Five-Quality':q,'X-Splice-Viewer':s.vid,...(fast?{'X-Splice-Pin':'1'}:{})},cache:'no-store',redirect:'error'})
+async function taken(s,res,vid){ // draws the picture unless a newer one is already there; true if it was drawn
+ // vid: what the request was sent with. If it has changed since, this picture belongs to an older series.
+ const num=Number(res.headers.get('Frame')),t=performance.now(),blob=await res.blob(),took=performance.now()-t
+ s.slow=(s.slow||0)*.9+took*.1;s.bytes=(s.bytes||0)+blob.size
+ // A faster lane can win during either download or decode.
+ const stale=()=>s.paused||shade||s.gone||vid!==s.vid||num&&num<=s.num
+ if(stale())return false
+ const pic=await createImageBitmap(blob)
+ if(stale()){pic.close();return false}
+ if(pic.at=Number(res.headers.get('Taken'))){pic.num=num;pic.got=performance.now()}else s.num=num // one with a time may still wait for its turn
+ s.fresh=num?num!==s.seen:s.seen===undefined;if(num)s.seen=num // the same picture sent again, sharper or smaller, is not movement
+ const all=performance.now()-t;s.load=(s.load||all)*.9+all*.1;return pic}
+async function lane(s,i,q){ // one more request on its way, for as long as the picture keeps moving
+ s.lanes=(s.lanes||0)+1;const c=new AbortController();s.extra.add(c)
+ try{while(!s.gone&&!s.paused&&!shade&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
+  const vid=s.vid,t=setTimeout(()=>c.abort(),6000),began=performance.now()
+  try{const res=await fetch('/frame/'+i,{...flowing(s,q,s.pinVisible),signal:c.signal});trip(s,res,began)
+   if(res.status===304)continue
+   if(!res.ok||!res.headers.get('Frame'))return
+   const pic=await taken(s,res,vid);if(pic){if(s.fresh)s.moved=performance.now();s.off=false;present(s,pic)}
+  }catch{if(vid===s.vid)anew(s);return}finally{clearTimeout(t)}}
+ }finally{s.lanes--;s.extra.delete(c)}}
+async function follow(s,i){
+ s.extra=new Set();s.moved=-1e9;anew(s)
+ const sleep=ms=>new Promise(resolve=>{
+  const t=setTimeout(done,ms)
+  function done(){clearTimeout(t);s.wake=null;resolve()}
+  s.wake=done
+ })
+ for(let tag='',mode='',changed=0;!s.gone;){
+  const start=performance.now(),front=S[cur]===s,fast=!!s.pinVisible,still=start-s.moved>600
+  // Video over a slow link is sent smaller, and sharp again once it stops.
+  if(still||!front)s.swift=false;else if(!s.swift&&s.slow>55){s.swift=start;s.slow=20}else if(s.swift&&s.slow<9&&start-s.swift>12000)s.swift=false
+  const q=front?s.swift||light?'swift':'full':'preview',flows=front&&s.flow!==false
+  let wait=0
+  if(s.paused||shade){mode=tag='';await sleep(60000);continue}
+  if(document.hidden){await sleep(500);continue}
+  if(q!==mode){mode=s.mode=q;tag='';anew(s)}
+  if(flows&&!still)while((s.lanes||0)<lanes(s)-1)lane(s,i,q)
+  const controller=s.request=new AbortController(),vid=s.vid
+  const timeout=setTimeout(()=>controller.abort(),6000)
+  try{
+   const res=await fetch('/frame/'+i,{...(flows?flowing(s,q,fast):{headers:{...about(s),'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error'}),signal:controller.signal})
+   if(flows&&res.ok&&res.headers.get('Mode')==='VIEW'&&!res.headers.get('Frame'))s.flow=false // an older sender
+   if(flows)trip(s,res,start)
+   if(controller.signal.aborted||s.paused||shade){tag='';continue}
+   if(res.status===304)wait=0
+   else if(res.ok&&res.headers.get('Mode')==='VIEW'){const at=performance.now();tag=res.headers.get('ETag')||'';const pic=await taken(s,res,vid);if(!pic)continue;if(controller.signal.aborted){pic.close();tag='';continue}if(s.fresh)s.moved=changed=at;s.off=false;s.n0||=performance.now();if(s.none){s.none=false;s.syncSwitch();if(fit&&!solo)seeAll()}if(s.gone){pic.close();return}present(s,pic);if(s.then){const f=s.then;s.then=null;f(s)}}
+   else if(s.pop&&res.status===404){if(!s.gone)unpop(s);return}
+   else{if(res.ok&&!s.side&&i>0&&!s.n0&&!s.none){s.none=true;s.syncSwitch();if(S[cur]===s)select(0);if(fit&&!solo)seeAll(true)}
+    s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
+  }catch{tag='';if(vid===s.vid)anew(s);if(s.paused||shade||s.gone)continue;s.off=true;frame(s,null);wait=1500}
+  finally{clearTimeout(timeout);s.request=null}
+  // Measure from request start. Slow links never build a queue of frames.
+  const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
+  const period=flows&&s.flow!==false?0:fast?28:front?(hot?33:250):solo?1200:s.size===0?1000:hot||now<(s.recent||0)?100:1000
+  if(fast!==!!s.pinVisible||front!==(S[cur]===s))continue
+  await sleep(wait||Math.max(flows?1:8,period-(now-start)))
+ }}
+// The part of the view each screen covers.
+function cover(s){
+ if(solo||hid(s)||!s.e)return S[cur]===s?1:0
+ const a=s.e.getBoundingClientRect(),b=room.getBoundingClientRect(),w=Math.min(a.right,b.right)-Math.max(a.left,b.left),h=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)
+ return w>0&&h>0?Math.max(.001,w*h/Math.max(1,b.width*b.height)):0}
+if(REAL){
+ $('stage').classList.add('real')
+ setInterval(()=>{if(!document.hidden&&!shade)for(const s of S){const was=s.size;s.size=cover(s);if(was===0&&s.size)s.wake?.()}},250)
+ document.querySelector('header p').textContent='PC screens are live from your computer. Linux and iPhone are simulated.'
+ $('real').textContent='Connected to your PC. Anyone holding this phone can see the shared screens while the page is open.'
+ S.slice(0,3).forEach((s,i)=>{if(window.spliceScreens&&i>=window.spliceScreens){s.none=true;s.syncSwitch?.()}follow(s,i)}) // monitors this PC does not have are left out
+ if(window.spliceSide){const extra=discord={n:window.spliceSide,c:'#a9b4ff',side:1};streamSwitch(extra,5);follow(extra,5)}
+ if(window.spliceApps)setTimeout(()=>appRequest('popouts',null,new AbortController()).then(l=>l.forEach(o=>popped(o))).catch(()=>{}),0)
+}
+function sharp(){ // draw the opened screen at double detail so it stays clear when zoomed
+ S.forEach((s,i)=>{
+  if(s.live){
+   if(s.roomPending&&(!solo||i!==cur)&&!shade)drawRoomFrame(s)
+   return
+  }
+  const q=solo&&i===cur?2:1;if(s.q!==q){s.q=q;s.g.canvas.width=(s.tall?380:1120)*q;s.g.canvas.height=(s.tall?744:630)*q;s.g.scale(q,q);draw(s)}})}
+function under(){ // the screen whose edges contain the centre of view, else none
+ return S.findIndex(s=>!hid(s)&&Math.abs(s.y-yaw)<(s.side?s.w/36:s.tall?6:16)*(s.k||1)&&Math.abs(s.p-pitch)<(s.tall?11:9.2)*(s.k||1))}
+let busy=false,drag=null,bare=false,full=false,turn=0,hold=0
+const room=$('room'),stage=$('stage'),big=$('solo').firstChild
+const at=e=>S.findIndex(s=>{if(hid(s))return false;const b=s.e.getBoundingClientRect();return e.clientX>b.left&&e.clientX<b.right&&e.clientY>b.top&&e.clientY<b.bottom})
+const lying=matchMedia('(orientation:landscape) and (max-height:560px)')
+const tree=$('appTree'),cards=$('cards')
+const pinned=new Set()
+let session=null
+// A shortcut dragged out of the row becomes a screen where it is let go.
+const icons=new Map() // the PC's own pictures for its programs: code or shortcut name -> picture, or null
+async function dress(badge,id){if(!id)return
+ if(!icons.has(id))icons.set(id,appRequest('icon',id,new AbortController()).then(a=>a.png?'data:image/png;base64,'+a.png:null).catch(()=>{icons.delete(id);return null}))
+ const src=await icons.get(id);if(!src)return;const i=new Image();i.alt='';i.draggable=false;i.src=src;badge.replaceChildren(i);badge.classList.add('own')}
+const wares=new WeakMap();let lifted=null,lastDrop=-1e9,dropper=null
+const outside=q=>{const b=tree.getBoundingClientRect();return q.x<b.left-8||q.x>b.right+8||q.y<b.top-8||q.y>b.bottom+8}
+// While it is carried, the screen it will become is already drawn in the room: right place, right size, live picture.
+let ghost=null
+const shortName=t=>{const n=t.split(/ [-\u2013\u2014] /).pop().trim()||t;return n.length>20?n.slice(0,19).trimEnd()+'\u2026':n}
+const pageName=t=>{const p=t.replace(/^\(\d+\+?\) /,'').split(/ [-\u2013\u2014|\u00b7\u2022] /).map(x=>x.trim()).filter(Boolean),n=p.at(-2)||p[0]||t;return n.length>20?n.slice(0,19).trimEnd()+'\u2026':n} // as popout.short() does
+function seed(n,at){(stacked?spotsTall:spots)[n]=at}
+function ghostGone(){if(!ghost)return;clearTimeout(ghost.t);ghost.over=true;ghost.e.remove();ghost=null}
+function ghostSize(g,a){g.w=Math.round(Math.min(560,(g.big?372:315)*a));g.h=Math.round(g.w/a);Object.assign(g.e.style,{width:g.w+'px',height:g.h+'px',margin:`${-g.h/2}px 0 0 ${-g.w/2}px`})}
+function ghostFace(g,src,a){ // src: a picture, or nothing yet
+ if(a)ghostSize(g,a);const c=g.e.firstChild,x=c.getContext('2d'),W=c.width=g.w*2,H=c.height=g.h*2;x.fillStyle='#101925';x.fillRect(0,0,W,H)
+ if(src){x.drawImage(src,0,0,W,H);return}
+ const z=Math.min(W,H)*.3;if(g.icon?.complete&&g.icon.naturalWidth)x.drawImage(g.icon,(W-z)/2,H/2-z*.75,z,z)
+ x.fillStyle='#fff';x.font='600 44px system-ui,sans-serif';x.textAlign='center';x.fillText(g.n,W/2,H/2+z*.75)}
+async function ghostLive(g){
+ for(;!g.over;await new Promise(f=>setTimeout(f,g.from?120:450))){
+  if(g.from){if(g.from.live||!g.from.side)ghostFace(g,g.from.live||g.from.g?.canvas,(g.from.w||(g.from.tall?190:560))/(g.from.h||(g.from.tall?372:315)));continue}
+  if(!g.id||document.hidden)continue
+  try{const res=await fetch('/preview',{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify({id:g.id}),signal:AbortSignal.timeout(4000)})
+   if(res.ok&&res.status===200){const pic=await createImageBitmap(await res.blob());if(!g.over)ghostFace(g,pic,pic.width/pic.height);pic.close()}}catch{}}}
+function liftOut(button,q){
+ if(lifted||!wares.has(button))return
+ if(solo)closeOne(true) // so that there is a room to put it in
+ ghostGone();const w=wares.get(button),big=w.item?.group==='discord'&&window.spliceSide
+ const from=w.slot!=null?S[w.slot]:S.find(s=>w.item?.out?s.slot===w.item.out:big&&s.n===window.spliceSide)
+ const n=from?.n||w.title&&(w.key?w.title:(w.browser?pageName:shortName)(w.title)),own=(stacked?spotsTall:spots)[big?window.spliceSide:n],like=S.filter(s=>!hid(s)&&!s.tall)
+ const e=document.createElement('div');e.className='panel ghost';e.append(document.createElement('canvas'));$('world').append(e)
+ const g=ghost={e,n,from,big,id:w.item&&!w.item.minimized?w.item.id:null,icon:button.querySelector('img'),y:0,p:0,k:from?from.k||1:own?.[2]||(stacked&&like.length?like.reduce((a,s)=>a+(s.k||1),0)/like.length:1)}
+ ghostSize(g,1.6);ghostFace(g);ghostLive(g);$('dock').classList.add('lifting');lifted={ware:w};moveLift(q)
+ $('appNote').textContent='Let go to put '+n+' here'}
+const landing=q=>{const[y,p]=facing2(q);return[Math.max(-75,Math.min(75,y)),Math.max(-32,Math.min(32,p))]}
+function moveLift(q){if(!ghost)return;[ghost.y,ghost.p]=landing(q);place(ghost);ghost.e.style.opacity=outside(q)?1:.35}
+function endLift(q){ // q: where it was let go, or nothing to give up
+ const l=lifted;if(!l)return;lifted=null;lastDrop=performance.now();$('dock').classList.remove('lifting');$('appNote').textContent=''
+ if(!q||!session||!outside(q)){ghostGone();return}
+ const at=[...landing(q),ghost?.k||1],g=ghost;fit=false // it stays where it was put, so the view does not move
+ if(g){g.e.classList.add('wait');g.t=setTimeout(()=>{if(ghost===g)ghostGone()},l.ware.item||l.ware.slot!=null?9000:32000)}
+ dropper(l.ware,at)}
+{let from=null // sideways slides the row, and out of it takes the shortcut along
+ tree.addEventListener('pointerdown',e=>{const b=e.target.closest('button');from={b:wares.has(b)?b:null,x:e.clientX,y:e.clientY,id:e.pointerId,left:tree.scrollLeft}})
+ addEventListener('pointermove',e=>{if(!from||e.pointerId!==from.id)return
+  const q={x:e.clientX,y:e.clientY};if(lifted){moveLift(q);return}
+  const[dx,dy]=local(q.x-from.x,q.y-from.y)
+  if(from.b&&(outside(q)||dy<-22&&-dy>Math.abs(dx)*1.2)){liftOut(from.b,q);return}
+  if(Math.abs(dx)>10)from.slid=true;if(from.slid){tree.scrollLeft=from.left-dx;lastDrop=performance.now()}})
+ for(const n of['pointerup','pointercancel'])addEventListener(n,e=>{if(!from||e.pointerId!==from.id)return;from=null;endLift(n==='pointerup'?{x:e.clientX,y:e.clientY}:null)})
+ tree.addEventListener('click',e=>{if(performance.now()-lastDrop<350){e.stopPropagation();e.preventDefault()}},true)}
+// The same pin can be visible in a zoomed desktop or in a projected room panel.
+let handRuns=0
+let windowsNow=[],tracking=false
+function inFrame(i,bounds){
+ if(!bounds||document.hidden||(solo&&cur!==i))return false
+ const [x,y,r,b]=bounds
+ if(r<=x||b<=y)return false
+ let rect
+ if(solo){
+  const v=big.getBoundingClientRect()
+  const [l,t,h,k]=!turn?[x,y,r,b]:turn>0?[1-b,x,1-y,r]:[y,1-r,b,1-x]
+  rect={left:v.left+l*v.width,right:v.left+h*v.width,top:v.top+t*v.height,bottom:v.top+k*v.height}
+ }else{
+  const panel=S[i]
+  if(!panel.probe){
+   panel.probe=document.createElement('i')
+   panel.e.append(panel.probe)
+  }
+  panel.probe.style.cssText='position:absolute;pointer-events:none;inset:'+y*100+'% '+(1-r)*100+'% '+(1-b)*100+'% '+x*100+'%'
+  rect=panel.probe.getBoundingClientRect()
+ }
+ const clip=room.getBoundingClientRect()
+ return rect.right>Math.max(0,clip.left)&&rect.left<Math.min(innerWidth,clip.right)&&
+        rect.bottom>Math.max(0,clip.top)&&rect.top<Math.min(innerHeight,clip.bottom)
+}
+setInterval(()=>{
+ if(!window.spliceApps)return
+ for(let i=0;i<3;i++){
+  const visible=!S[i].paused&&windowsNow.some(w=>pinned.has(w.id)&&!w.minimized&&w.slot===i&&inFrame(i,w.bounds))
+  if(visible!==!!S[i].pinVisible){S[i].pinVisible=visible;S[i].wake?.()}
+ }
+},100)
+setInterval(async()=>{
+ if(!pinned.size||document.hidden||session||tracking)return
+ tracking=true
+ try{
+  const list=await appRequest('apps',null,new AbortController())
+  if(!session)windowsNow=list
+ }catch{windowsNow=[]}
+ finally{tracking=false}
+},1500)
+// One tap hides every screen, stops loading them and lets go of the mouse. The live view for friends goes dark too.
+function setShade(on){
+ if(on===shade)return;shade=on;if(on)listen(false);$('shade').hidden=!on;try{on?sessionStorage.setItem('splice-shade','1'):sessionStorage.removeItem('splice-shade')}catch{}
+ if(on&&gaze)stopEye('Eye highlighting stopped. Turn it on again to recalibrate.')
+ if(on){
+  if(!WATCH){dismissApps();if(locked)lock(false);seen.forEach(dropMouse);seen=[];two=null;drawn=[];trace();closeOne()}
+  for(const s of new Set([...S,...pops.values(),discord])){if(!s)continue;s.request?.abort();s.extra?.forEach(c=>c.abort());drop(s)
+   if(s.live){s.live.close?.();s.live=null}if(s.g)s.g.clearRect(0,0,s.g.canvas.width,s.g.canvas.height)}
+  big.getContext('2d').clearRect(0,0,big.width,big.height)
+ }else for(const s of new Set([...S,...pops.values(),discord]))if(s){if(s.g)draw(s);s.wake?.()}}
+$('unshade').onclick=()=>setShade(false)
+// Layouts: which screens are on, where they stand and which apps are out. Kept on this phone only.
+const PLANS=['Productivity','Music','Entertainment','Travel','Focus'],GROUP={YouTube:'youtube',Stremio:'stremio',Ableton:'ableton',Discord:'discord'}
+let kept={};try{kept=JSON.parse(localStorage.getItem('splice-layouts'))||{}}catch{}
+const keepPlans=()=>{try{localStorage.setItem('splice-layouts',JSON.stringify(kept))}catch{}}
+const spotOf=a=>a.map((v,i)=>Math.round((v??1)*(i<2?10:100))/(i<2?10:100))
+function snapPlan(n){
+ const at={};for(const s of S)at[s.n]=spotOf(s.wide||[s.y,s.p,s.k||1])
+ kept[n]={on:S.filter(s=>!hid(s)).map(s=>s.n),out:[...pops.values()].map(s=>s.n.replace(/ \d+$/,'')),at,tall:{...spotsTall},light};keepPlans()}
+function standard(n){ // what a layout does until something is saved under its name
+ const pcs=S.slice(0,3).filter(s=>!s.none).map(s=>s.n),here=S[cur],wide=k=>Math.atan(280*k/R)/rad
+ if(n==='Productivity')return{on:[...pcs,'Discord'],out:null,at:{},tidy:true}
+ if(n==='Travel')return{on:['PC 1'],out:[],at:{'PC 1':[0,0,1]},light:true}
+ if(n==='Focus')return{on:[here.n],out:here.pop?[here.n]:[],at:{[here.n]:[0,0,1.2]}}
+ const app=n==='Music'?'Ableton':'YouTube',side=n==='Music'?'PC 1':'Discord'
+ return{on:[side],out:[app],main:app,at:{[app]:[0,0,1.6],[side]:[wide(1.6)+(side==='Discord'?14:wide(.9)+2),0,side==='Discord'?1.1:.9]}}}
+let planning=null
+async function usePlan(n){
+ planning?.abort();const me=planning=new AbortController(),L=kept[n]||standard(n);let missing=[]
+ closeOne();hint(n+'…');light=!!L.light;try{localStorage.setItem('splice-light',light?'1':'')}catch{}
+ for(const k of Object.keys(L.at)){spots[k]=L.at[k]}
+ if(L.tidy)spots={};keepSpots();spotsTall=L.tall?{...L.tall}:{};try{localStorage.setItem('splice-spots-tall',JSON.stringify(spotsTall))}catch{}
+ if(L.out){
+  for(const s of [...pops.values()])if(!L.out.includes(s.n.replace(/ \d+$/,'')))await sendBack(s)
+  const want=L.out.filter(a=>![...pops.values()].some(s=>s.n===a))
+  if(want.length&&window.spliceApps)try{
+   const list=await appRequest('apps',null,me)
+   for(const a of want){const w=list.find(w=>!w.out&&(GROUP[a]?w.group===GROUP[a]:!w.group&&shortName(w.title)===a||shortName(w.title)===a||w.browser&&pageName(w.title)===a))
+    if(!w){missing.push(a);continue}
+    const got=await appRequest('popout',w.id,me);if(me!==planning)return;popped(got,s=>{if(s.n===L.main)select(S.indexOf(s));if(fit)seeAll()})}
+  }catch(e){if(me!==planning)return;hint(e.message||'The PC did not answer');missing=missing.concat(want)}}
+ if(me!==planning)return
+ const on=new Set(L.on);if(L.main&&missing.includes(L.main))on.add('PC 1')
+ if(![...on].some(n=>S.some(s=>s.n===n&&!s.none))&&!pops.size)on.add('PC 1')
+ for(const s of [...S,...(discord&&!S.includes(discord)?[discord]:[])])if(!s.pop&&!s.none)s.enable?.(on.has(s.n))
+ stacked=false;for(const s of S){s.wide=null;const a=L.tidy?s.home&&[...s.home,1]:L.at[s.n];if(a&&!(L.tidy&&s.side)){[s.y,s.p,s.k]=a;place(s)}}
+ if(L.tidy)for(const s of S)if(s.side&&!hid(s)){s.k=1;[s.y,s.p]=beside(s);place(s)}
+ const main=S.findIndex(s=>s.n===(L.main||L.on[0])&&!hid(s));if(main>=0)select(main)
+ seeAll();hint(missing.length?n+'. Not open on your PC: '+missing.join(', '):n+(light?', with smaller pictures':''))}
+try{light=!WATCH&&!!localStorage.getItem('splice-light')}catch{}
+// Motion: how long a picture may wait so that movement is even.
+let motion='Balanced';try{const m=localStorage.getItem('splice-motion');if(HOLD[m]>=0)motion=m}catch{}
+function setMotion(m){motion=m;try{localStorage.setItem('splice-motion',m)}catch{}
+ hint(m==='Latency'?'Latency: every picture at once':`${m}: more even movement, at most ${HOLD[m]} ms later. No wait while you point, drag or scroll`)}
+// The PC's sound. One request stays open and brings 20 ms blocks. A small buffer evens out the network,
+// and playing 0.4% faster or slower keeps it from growing or running dry.
+const PLAYER=`registerProcessor('pc-sound',class extends AudioWorkletProcessor{
+ constructor(){super();this.n=1<<17;this.l=new Float32Array(this.n);this.r=new Float32Array(this.n);this.w=0;this.p=0;this.rate=48000;this.want=.1;this.on=false;this.g=0;this.dry=-1;this.k=0
+  this.port.onmessage=e=>{const{rate,pcm}=e.data
+   if(rate!==this.rate){this.rate=rate;this.w=this.p=0;this.on=false}
+   if(this.dry>=0){if(currentTime-this.dry<.3)this.want=Math.min(.45,this.want+.04);this.dry=-1} // it ran dry in the middle of sound, not because the PC went silent
+   for(let i=0;i<pcm.length;i+=2){const j=this.w++%this.n;this.l[j]=pcm[i]/32768;this.r[j]=pcm[i+1]/32768}
+   if(this.w-this.p>this.n-4096)this.p=this.w-this.want*rate}}
+ process(_,[out]){
+  const L=out[0],R=out[1]||L,left=()=>(this.w-this.p)/this.rate;let have=left()
+  if(!this.on&&have>=this.want){this.on=true}
+  if(this.on&&have>this.want+.25){this.p=this.w-this.want*this.rate;this.g=0;have=this.want} // far behind after a hiccup: skip to now
+  const step=this.rate/sampleRate*(1+Math.max(-.004,Math.min(.004,(have-this.want)*.05)))
+  for(let i=0;i<L.length;i++){
+   if(this.on&&this.w-this.p<2){this.on=false;this.g=0;this.dry=currentTime}
+   if(!this.on){L[i]=R[i]=0;continue}
+   const a=Math.floor(this.p),f=this.p-a,x=a%this.n,y=(a+1)%this.n;this.g=Math.min(1,this.g+.004)
+   L[i]=(this.l[x]*(1-f)+this.l[y]*f)*this.g;R[i]=(this.r[x]*(1-f)+this.r[y]*f)*this.g;this.p+=step}
+  this.want=Math.max(.1,this.want-.0000053*L.length/128) // slowly back to a short delay
+  if(++this.k%190===0)this.port.postMessage([this.on,have,this.want]);return true}})`
+let listening=false,ears=null,gainer=null,player=null,hearing=null,soundState=null,phoneLoud=1
+try{phoneLoud=Math.min(1.5,Math.max(0,Number(localStorage.getItem('splice-loud')??1)))}catch{}
+function soundSay(t){$('soundNote').textContent=t}
+function soundFace(){const b=$('soundb');b.setAttribute('aria-pressed',listening);face(b,listening?'sound':'mute',listening?'PC sound is on':'PC sound is off');$('listen').setAttribute('aria-pressed',listening);$('listen').textContent=listening?'Stop PC sound':'Play PC sound here'}
+async function listen(on){
+ if(!on){listening=false;hearing?.abort();hearing=null;soundState=null;ears?.suspend().catch(()=>{});soundFace();soundSay('Plays everything this PC plays, such as your browser and Stremio.');return}
+ if(listening||!window.spliceSound)return
+ // Phones allow sound only from a real tap, so this part runs inside it.
+ try{
+  if(navigator.audioSession)navigator.audioSession.type='playback' // heard with the ring switch on silent, too
+  ears||=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})
+  const ready=ears.resume();listening=true;soundFace();soundSay('Connecting…')
+  if(!player){const url=URL.createObjectURL(new Blob([PLAYER],{type:'text/javascript'}));await ears.audioWorklet.addModule(url);URL.revokeObjectURL(url)
+   player=new AudioWorkletNode(ears,'pc-sound',{numberOfInputs:0,outputChannelCount:[2]});gainer=ears.createGain();gainer.gain.value=phoneLoud;player.connect(gainer).connect(ears.destination)
+   player.port.onmessage=e=>soundState=e.data}
+  await Promise.race([ready,new Promise((_,no)=>setTimeout(no,1500))])
+  if(ears.state!=='running')throw 0
+ }catch{if(listening)listen(false);soundSay('Tap this one with your finger. Phones start sound only from a real tap.');hint('Tap the sound button with your finger');return}
+ follow1()}
+async function follow1(){ // keeps the request open, and opens it again after a dropped connection or an update
+ const me=hearing=new AbortController();let wait=300
+ while(listening&&hearing===me){
+  let why=''
+  try{
+   const res=await fetch('/sound',{method:'POST',redirect:'error',cache:'no-store',signal:me.signal,headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:'{"play":true}'})
+   if(!res.ok){why=(await res.json().catch(()=>({}))).why||'The PC did not send its sound';throw 0}
+   const from=res.body.getReader();let rest=new Uint8Array(0),timer=0
+   try{for(;;){
+    const{done,value}=await Promise.race([from.read(),new Promise((_,no)=>{clearTimeout(timer);timer=setTimeout(no,4000)})])
+    if(done||hearing!==me)break
+    let b=value;if(rest.length){b=new Uint8Array(rest.length+value.length);b.set(rest);b.set(value,rest.length)}
+    let at=0;const v=new DataView(b.buffer,b.byteOffset,b.byteLength)
+    while(b.length-at>=8){const n=v.getUint32(at,true),rate=v.getUint32(at+4,true);if(n>200000||n%4)throw 0
+     if(b.length-at-8<n)break
+     if(n){const pcm=new Int16Array(b.slice(at+8,at+8+n).buffer);player.port.postMessage({rate,pcm},[pcm.buffer]);soundSay('Playing your PC’s sound here.')}
+     else soundSay('Connected. Your PC is silent right now.')
+     wait=300;at+=8+n}
+    rest=b.slice(at)}}finally{clearTimeout(timer);from.cancel().catch(()=>{})}
+  }catch{}
+  if(!listening||hearing!==me)return
+  soundSay(why||'Reconnecting…');await new Promise(f=>setTimeout(f,wait));wait=Math.min(4000,wait*2)}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&listening&&ears?.state!=='running')ears.resume().catch(()=>{})})
+// The mixer in the settings. It asks the PC only while it can be seen.
+if(window.spliceSound){
+ $('mixer').hidden=false;const box=$('faders'),mine=$('mine'),rows=new Map();let seenNow=false
+ const ask=async body=>{const r=await fetch('/mixer',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(body)});const a=await r.json().catch(()=>({}));if(!r.ok)throw Error(a.why||'The PC did not answer');return a}
+ const percent=()=>mine.nextElementSibling.textContent=mine.value+'%'
+ mine.value=Math.round(phoneLoud*100);percent()
+ mine.oninput=()=>{phoneLoud=mine.value/100;percent();if(gainer)gainer.gain.setTargetAtTime(phoneLoud,ears.currentTime,.02);try{localStorage.setItem('splice-loud',phoneLoud)}catch{}}
+ const row=(id,name)=>{
+  let w=rows.get(id);if(w)return w
+  const e=document.createElement('div'),l=document.createElement('label'),i=document.createElement('input'),o=document.createElement('output'),b=document.createElement('button')
+  e.className='fader';l.textContent=l.title=name;i.type='range';i.min=0;i.max=100;i.id='fade-'+id;l.htmlFor=i.id;e.append(l,i,o,b);w={e,l,i,o,b,name,next:null,busy:false,at:-1e9};rows.set(id,w)
+  const send=async()=>{if(w.busy)return;w.busy=true;while(w.next!=null){const v=w.next;w.next=null;try{await ask({id,volume:v})}catch(x){soundSay(x.message)}}w.busy=false;w.at=performance.now()} // one at a time, always the newest
+  i.oninput=()=>{o.textContent=i.value+'%';w.next=i.value/100;w.at=performance.now();send()}
+  b.onclick=async()=>{const m=b.getAttribute('aria-pressed')!=='true';show(w,{muted:m,volume:i.value/100});w.at=performance.now();try{await ask({id,muted:m})}catch(x){soundSay(x.message);w.at=-1e9;look()}}
+  return w}
+ const show=(w,a)=>{w.i.value=Math.round(a.volume*100);w.o.textContent=w.i.value+'%';w.b.setAttribute('aria-pressed',a.muted);face(w.b,a.muted?'mute':'sound');w.b.setAttribute('aria-label',(a.muted?'Unmute ':'Mute ')+w.name);w.l.classList.toggle('live',!!a.playing)}
+ const look=async()=>{if(!seenNow||document.hidden||shade)return
+  try{const a=await ask({get:true}),all=[{id:'pc',name:'Whole PC',...a.pc},...a.apps],now=performance.now()
+   for(const[id,w]of rows)if(!all.some(x=>x.id===id)){w.e.remove();rows.delete(id)}
+   for(const x of all){const w=row(x.id,x.name);if(!w.e.isConnected)box.append(w.e);if(!w.busy&&now-w.at>1500)show(w,x)}
+  }catch(x){if(!rows.size)box.textContent=x.message==='Failed to fetch'?'':x.message}}
+ new IntersectionObserver(e=>{seenNow=e.at(-1).isIntersecting;look()}).observe($('mixer'));setInterval(look,2500)
+ $('listen').onclick=$('soundb').onclick=()=>listen(!listening)
+}
+// Speed: what arrives here, and what the PC manages.
+let gauge=0
+function setStats(on){
+ clearInterval(gauge);gauge=0;$('stats').hidden=!on;try{localStorage.setItem('splice-stats',on?'1':'')}catch{}
+ if(!on)return
+ let last=null,pc=null,busy=false
+ const read=async()=>{
+  const s=S[cur],t=performance.now(),now={s,t,n:s.count||0,b:s.bytes||0,h:handRuns},slot=s.pop?s.slot:s===discord?5:cur
+  if(REAL&&!busy&&!shade&&!document.hidden){busy=true;fetch('/speed',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3000)}).then(r=>r.ok?r.json():null).then(j=>{const v=j?.[slot];if(!v)return;v.t=performance.now();v.slot=slot
+    if(pc?.slot===slot&&v.taken>=pc.taken){const d=(v.t-pc.t)/1000,k=v.taken-pc.taken,m=v.made-pc.made;v.say=`PC takes ${(k/d).toFixed(0)}/s in ${k?((v.grab-pc.grab)/k*1000).toFixed(0):'-'} ms, packs in ${m?((v.encode-pc.encode)/m*1000).toFixed(0):'-'} ms`}
+    pc=v}).catch(()=>{}).finally(()=>busy=false)}
+  if(last?.s===s){const d=(t-last.t)/1000
+   $('stats').textContent=`${s.n}  ${((now.n-last.n)/d).toFixed(0)}/s  ${((now.b-last.b)/d/1024).toFixed(0)} KB/s  reply ${s.trip?s.trip.toFixed(0)+' ms':'-'} + load ${s.load?s.load.toFixed(0)+' ms':'-'}${s.wait>=1?` + wait ${s.wait.toFixed(0)} ms`:''}${s.mode==='swift'?'  smaller':''}${listening&&soundState?`  sound ${soundState[0]?Math.round(soundState[1]*1000)+' ms':'silent'}`:''}${finder&&wanted?`  hands ${((now.h-last.h)/d).toFixed(0)}/s`:''}${pc?.slot===slot&&pc.say?'\n'+pc.say:''}`}
+  else $('stats').textContent=s.n+'  measuring…'
+  last=now}
+ read();gauge=setInterval(read,1000)}
+function canBrowse(){return !!window.spliceApps}
+function dismissApps(){
+ endLift()
+ $('dock').classList.remove('open');$('appNote').textContent='';$('apps').setAttribute('aria-expanded','false')
+ if(!session)return
+ session.abort();session=null;tree.hidden=true;S[cur].wake?.();room.inert=false;cards.replaceChildren()
+ $('apps').focus({preventScroll:true})
+}
+async function appRequest(path,id,owner){
+ const abort=new AbortController(),cancel=()=>abort.abort(),timer=setTimeout(cancel,5000)
+ owner.signal.addEventListener('abort',cancel)
+ try{
+  const response=await fetch('/'+path,{method:'POST',redirect:'error',cache:'no-store',signal:abort.signal,
+   headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(path==='launch'?{id,device:'pc'}:{id})})
+  if(!response.ok&&path==='launch')throw Error((await response.json().catch(()=>({}))).why||'Launch unavailable. Update the Windows sender.')
+  if(!response.ok)throw Error(response.status===403?'Reload to reconnect':(await response.json().catch(()=>({}))).why||'Window unavailable')
+  return await response.json()
+ }finally{clearTimeout(timer);owner.signal.removeEventListener('abort',cancel)}
+}
+function browseApps(){
+ if(session||!canBrowse()||drag||pinch)return
+ if(touch||fingers.size){hint('Lift your fingers first');return}
+ seen.forEach(dropMouse);seen=[];two=null;busy=false
+ const owner=session=new AbortController()
+ room.inert=true;$('tip').hidden=true;tree.hidden=false;tree.scrollLeft=0;$('dock').classList.add('open')
+ $('apps').setAttribute('aria-expanded','true');$('moreApps').focus({preventScroll:true})
+ let more=false,plans=false,saving=false,items=[],choosing=false
+ const note=t=>$('appNote').textContent=t
+ note('Finding windows…')
+ async function choose(id,room){
+  if(choosing||sending){note('Finishing the previous action…');return}
+  choosing=true;note('Switching…')
+  try{
+   const {slot}=await appRequest('focus',id,owner)
+   if(session!==owner)return
+   dismissApps();if(room){closeOne();if(room===true)seeAll();hint('Opening '+window.spliceSide+'…');return}
+   sz=1;sx=sy=0;openOne(slot);hint('Switched to PC '+(slot+1))
+  }catch{if(session===owner)note('Windows could not switch. Try again.')}
+  finally{choosing=false}
+ }
+ dropper=async(w,at)=>{
+  const put=s=>{s.enable?.(true);[s.y,s.p]=at;s.k||=1;place(s);remember(s);ghostGone();dismissApps();hint(s.n+' moved here. Tap it to open it.')}
+  if(w.slot!=null)return put(S[w.slot])
+  const is=w.item&&S.find(s=>w.item.out?s.slot===w.item.out:w.item.group==='discord'&&s.n===window.spliceSide)
+  if(is)return put(is)
+  if(!w.item)return launch(w.key,w.title,at)
+  start(w.item,at)}
+ async function pull(item,at){ // give the window a screen of its own, or send it back
+  if(choosing||sending)return
+  choosing=true
+  try{
+   const mine=item.out&&pops.get(item.out)
+   if(item.out){note('Sending it back…');if(mine)await sendBack(mine);else await appRequest('popin',item.out,owner);item.out=null;note('');render();return}
+   note('Pulling it out…')
+   const got=await appRequest('popout',item.id,owner)
+   if(session!==owner)return
+   dismissApps();closeOne()
+   hint('Opening '+got.label+'…');popped(got,s=>{if(!at)seeAll();hint(s.n+(at?' is ready':' is next to your PC')+'. Tap it to open it.')},at)
+  }catch(err){if(session===owner)note(err.message||'Could not do that')}
+  finally{choosing=false}
+ }
+ function start(item,at){ // Discord already gets a screen by itself, as long as its window is open
+  if(item.group!=='discord'||!window.spliceSide)return pull(item,at)
+  const i=S.findIndex(s=>s.n===window.spliceSide);if(i<0){if(at)seed(window.spliceSide,at);discord?.enable(true);return choose(item.id,at||true)}dismissApps();openOne(i)}
+ async function launch(key,title,at){
+  if(choosing||sending)return
+  choosing=true;note('Opening '+title+' on Windows…')
+  try{
+   await appRequest('launch',key,owner)
+   const deadline=performance.now()+30000
+   while(session===owner&&performance.now()<deadline){
+    await new Promise(done=>setTimeout(done,500))
+    if(session!==owner)return
+    const list=await appRequest('apps',null,owner)
+    const found=list.find(w=>w.group===key||(key==='browser'&&w.browser))
+    if(session!==owner)return
+    if(found){
+     choosing=false
+     return start(found,at)
+    }
+   }
+   if(session===owner)note('No matching window yet. Check the PC or All windows.')
+  }catch(err){
+   if(session===owner)note(err.message||'Could not start '+title)
+  }finally{choosing=false}
+ }
+ const glyphs={
+  youtube:'M3 5h18v14H3z M10 9l5 3-5 3z',
+  discord:'M4 5h16v12H9l-5 4z M9 10v2 M15 10v2',
+  ableton:'M3 5v14 M6 5v14 M9 5v14 M13 6h8 M13 10h8 M13 14h8 M13 18h8',
+  stremio:'M3 4h18v13H3z M8 21h8 M10 8l5 2.5-5 2.5z',
+  browser:'M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20 M2 12h20 M12 2q-9 10 0 20q9-10 0-20',
+  explorer:'M2 6h7l2 2h11v12H2z M2 11h20'
+ }
+ const tile=(icon,name,act,label)=>{const line=document.createElement('div'),b=document.createElement('button'),i=document.createElement('b'),t=document.createElement('span');b.className='pick';i.innerHTML=svg(icon,17);t.textContent=name;b.append(i,t);if(label)b.setAttribute('aria-label',label);b.onclick=act;line.append(b);cards.append(line);return b}
+ function aside(){cards.replaceChildren();cards.className='plans';for(const b of tree.querySelectorAll('.device,.tool'))b.hidden=true
+  face($('moreApps'),'back','Back to shortcuts');tree.scrollLeft=0}
+ // The clipboard moves only when one of these is tapped. Safari allows it for a finger, not for a tracked hand.
+ function renderClip(){
+  let clipping=false;aside()
+  const ask=async body=>{const r=await fetch('/clip',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(body)})
+   const a=await r.json().catch(()=>({}));if(!r.ok)throw Error(r.status===403?'Reload to reconnect':a.why||'The PC did not accept it');return a}
+  const finger=e=>{if(e.isTrusted&&navigator.clipboard&&window.ClipboardItem)return true;note(e.isTrusted?'This browser does not share its clipboard':'Tap this one with your finger');return false}
+  const done=t=>{if(session===owner)dismissApps();hint(t)}
+  tile('phone','Copy from PC',async e=>{
+   if(!finger(e)||clipping)return
+   let why='';clipping=true;note('Copying…')
+   const text=ask({get:true}).then(a=>new Blob([a.text],{type:'text/plain'})).catch(x=>{why=x.message;throw x});text.catch(()=>{})
+   try{await navigator.clipboard.write([new ClipboardItem({'text/plain':text})]);done('Copied. Paste it anywhere on this phone.')} // asked for inside the tap, as Safari wants
+   catch{await text.catch(()=>{});if(session===owner)note(why||'Safari did not allow it. Try again.')}finally{clipping=false}})
+  tile('pc','Send to PC',async e=>{
+   if(!finger(e)||clipping)return
+   clipping=true;note('Tap Paste if your phone asks')
+   try{let t;try{t=await navigator.clipboard.readText()}catch{throw Error('Your phone did not share its clipboard')}
+    if(!t)throw Error('There is no text on this phone\u2019s clipboard');if(t.length>100000)throw Error('That text is too long to send')
+    await ask({text:t});done('On your PC\u2019s clipboard. Press Ctrl+V there.')}
+   catch(x){if(session===owner)note(x.message)}finally{clipping=false}})
+ }
+ function renderPlans(){
+  aside()
+  for(const n of PLANS){const b=tile(n,n,()=>{if(saving){snapPlan(n);dismissApps();hint('Saved as '+n)}else{dismissApps();usePlan(n)}},saving?'Save as '+n:n);if(kept[n])b.classList.add('kept')
+   if(saving&&kept[n]){const x=document.createElement('button');x.className='out';x.textContent='✕';x.setAttribute('aria-label','Forget what was saved as '+n);x.onclick=()=>{delete kept[n];keepPlans();renderPlans();note(n+' is back to standard')};b.parentNode.append(x)}}
+  if(!saving){tile('save','Save',()=>{saving=true;renderPlans();tree.scrollLeft=0;note('Pick a name for the layout you have now')},'Save this layout');const g=tile('speed','Speed',()=>{setStats(!gauge);g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)});g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)
+   const all=Object.keys(HOLD),say=()=>'Motion: '+motion+'. Tap to change',m=tile('motion',motion,()=>{setMotion(all[(all.indexOf(motion)+1)%all.length]);m.lastChild.textContent=motion;m.setAttribute('aria-label',say())},say())}
+ }
+ function render(){
+  if(plans)return
+  const defaults=[['youtube','YouTube','▶','#ff8585'],['discord','Discord','D','#a5adff'],
+   ['ableton','Ableton','|||','#e2e6eb'],['stremio','Stremio','▷','#b9a3ff'],['browser','Browser','◎','#87cfff'],['explorer','File Explorer','▰','#ffd179']]
+  const row=(title,icon,color,item,key)=>{
+   const line=document.createElement('div'),button=document.createElement('button')
+   const badge=document.createElement('b'),name=document.createElement('span')
+   button.className='pick';if(!item)button.classList.add('launch','shut')
+   if(key){
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
+    path.setAttribute('d',glyphs[key]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor')
+    path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linejoin','round')
+    svg.append(path);badge.append(svg)
+   }else badge.textContent=icon
+   badge.style.background=color;name.textContent=title
+   dress(badge,key==='youtube'?key:item?.icon||key) // YouTube's window is a browser's
+   const state=item?(item.out?'on its own screen':item.minimized?'minimized':'on PC '+(item.slot+1)):'closed, tap to open it on your PC'
+   if(item?.out)button.classList.add('away');else if(item?.minimized)button.classList.add('shut')
+   button.setAttribute('aria-label',title+', '+state);button.append(badge,name);line.append(button);cards.append(line);wares.set(button,{item,key,title})
+   if(!item){button.onclick=()=>launch(key,title);return}
+   button.title=item.title;button.onclick=()=>{const i=item.out?S.findIndex(s=>s.slot===item.out):-1;if(i<0)return start(item);dismissApps();openOne(i)}
+   if(item.out){
+    const out=document.createElement('button');out.className='out';out.textContent='✕';out.setAttribute('aria-pressed',!!item.out)
+    out.setAttribute('aria-label','Send back '+title);out.onclick=()=>pull(item);line.append(out)}
+   const star=document.createElement('button')
+   star.className='pin'
+   const update=()=>{
+    const on=pinned.has(item.id)
+    star.setAttribute('aria-pressed',on);star.textContent=on?'★':'☆'
+    star.setAttribute('aria-label',(on?'Unpin ':'Pin ')+title)
+   }
+   star.onclick=()=>{
+    if(pinned.has(item.id))pinned.delete(item.id);else pinned.add(item.id)
+    update();if(!more)render()
+   }
+   update();line.append(star)
+  }
+  cards.replaceChildren()
+  cards.className=more?'list':'';for(const b of tree.querySelectorAll('.tool'))b.hidden=more||b.id==='clipb'&&!window.spliceClip||b.id==='soundb'&&!window.spliceSound
+  for(const b of tree.querySelectorAll('.device')){const s=S[b.dataset.slot];b.hidden=more||b.dataset.slot<3&&(!s.paused||s.none);b.classList.toggle('shut',!!s.paused)}
+  face($('moreApps'),more?'back':'all',more?'Back to shortcuts':'All windows')
+  const used=new Set()
+  if(!more)for(const [key,label,icon,color] of defaults){
+   const matches=items.filter(w=>w.group===key||(key==='browser'&&w.browser))
+   const item=matches.find(w=>pinned.has(w.id)&&!used.has(w.id))||matches.find(w=>!used.has(w.id))||matches[0]
+   if(item)used.add(item.id)
+   row(label,icon,color,item,key)
+  }
+  for(const w of items)if(more||(!used.has(w.id)&&pinned.has(w.id)))row(w.title,(w.title.split(/ [-—–] /).pop().trim()[0]||'•').toUpperCase(),'#66e3cb',w)
+ }
+ $('moreApps').onclick=()=>{if(saving){saving=false;renderPlans();note('')}else{if(plans)plans=false;else more=!more;render()}tree.scrollLeft=0}
+ $('layouts').onclick=()=>{plans=true;renderPlans();tree.scrollLeft=0;note('')}
+ $('clipb').onclick=()=>{plans=true;renderClip();note('Text only, and only when you tap')}
+ $('hideall').onclick=()=>setShade(true)
+ async function refresh(){
+  if(session!==owner)return
+  if(!document.hidden&&!choosing&&!lifted){
+   try{
+    const list=await appRequest('apps',null,owner)
+    if(session!==owner||lifted){if(session===owner)setTimeout(refresh,600);return}
+    windowsNow=list
+    const ids=new Set(list.map(w=>w.id))
+    for(const id of pinned)if(!ids.has(id))pinned.delete(id)
+    if(JSON.stringify(items)!==JSON.stringify(list)||!cards.childElementCount){items=list;render()}
+    if(!choosing&&['Finding windows…','Reconnecting to PC…'].includes($('appNote').textContent))note('')
+   }catch{if(session===owner){cards.replaceChildren();note('Reconnecting to PC…')}}
+  }
+  if(session===owner)setTimeout(refresh,1800)
+ }
+ refresh()
+}
+for(const button of tree.querySelectorAll('.device'))wares.set(button,{slot:Number(button.dataset.slot)}),button.onclick=()=>{
+ if(!session)return
+ dismissApps()
+ if(locked)lock(false)
+ const s=S[button.dataset.slot];if(s.paused){s.enable(true);closeOne();seeAll();hint(s.n+' is back');return}
+ openOne(Number(button.dataset.slot))
+}
+$('apps').onclick=()=>session?dismissApps():browseApps()
+$('dock').onclick=e=>{if(e.target===$('dock'))dismissApps()}
+$('dock').hidden=!window.spliceApps
+function layout(){
+ $('dock').hidden=!canBrowse()
+ if(!canBrowse())dismissApps()
+ if(!solo){bare=false;sz=1;sx=sy=0}
+ sharp()
+ stage.classList.toggle('bare',bare)
+ // full screen fills the page itself, so it also works where the browser has no full-screen mode
+ stage.classList.toggle('full',full);stage.classList.toggle('turn',full&&!!turn);stage.classList.toggle('ccw',full&&turn<0)
+ document.documentElement.style.overflow=full?'hidden':''
+ $('solo').hidden=!solo;face($('open'),solo?'back':'open',solo?'Back to all screens':'Open');$('popin').hidden=!(solo&&S[cur].pop);$('open').setAttribute('aria-pressed',solo)
+ face($('full'),full?'exit':'full',full?'Exit full screen':'Full screen');$('turn').setAttribute('aria-pressed',full&&!!turn)
+ stage.classList.toggle('col',columnOn());size();stage.classList.toggle('wide',(full||lying.matches)&&room.clientWidth>room.clientHeight*1.5)
+ if(fit)seeAll(true);else if(stacked!==columnOn())seeAll(true);view();paint()
+}
+function size(){const v=window.visualViewport;stage.style.setProperty('--vh',(v?v.height:innerHeight)+'px');if(full)stage.style.top=(v?v.offsetTop:0)+'px';else stage.style.top=''}
+function setFull(v,native){
+ full=v;if(!v){turn=0;solo=false}
+ if(v&&native)document.documentElement.requestFullscreen?.().catch(()=>{})
+ if(!v&&document.fullscreenElement)document.exitFullscreen().catch(()=>{})
+ layout()
+}
+const side=matchMedia('(orientation:landscape)')
+// An opened screen fills the whole display. A wide one is turned on its side when the phone is upright.
+// In the upright layout it follows the phone instead: upright while you hold it upright, on its side once you turn it,
+// even when the phone's own rotation is locked. That needs the movement sensor, which 1h uses anyway.
+let before=null,upright=false,byButton=false,grip=0,tilt=0,tiltAt=0
+const facingUp=()=>upright||S[cur].tall||side.matches?0:columnWanted()?grip:1
+function holding(b,c){ // b, c: the phone's angles. Which way is down, along its sides?
+ const x=Math.cos(b)*Math.sin(c),y=-Math.sin(b),to=Math.abs(x)>.55&&Math.abs(x)>1.6*Math.abs(y)?(x<0?1:-1):Math.abs(y)>.35&&Math.abs(y)>1.6*Math.abs(x)?0:grip // lying flat or in between: as it was
+ const now=performance.now();if(to!==tilt){tilt=to;tiltAt=now}
+ if(tilt===grip||now-tiltAt<350||seen.some(h=>h.pin))return
+ grip=tilt;if(solo&&!byButton&&columnOn()&&turn!==facingUp()){turn=facingUp();sz=1;sx=sy=0;layout()}}
+let columnWas=null
+function columnUI(){ // 1h or 2h was chosen, or hands were switched off
+ const on=columnOn();$('tall').setAttribute('aria-pressed',columnWanted());if(columnWas===on)return
+ columnWas=on;if(solo){if(!byButton){turn=facingUp();layout()}}else{fit=true;layout()}}
+let taught=0
+function openOne(i){
+ if(!S[i])return
+ if(S[i].paused)S[i].enable(true)
+ if(!solo)before={full,turn,native:!document.fullscreenElement}
+ fit=fit||zoom<.7;byButton=false;select(i);solo=bare=full=true;turn=facingUp();sharp();layout()
+ if(before.native)document.documentElement.requestFullscreen?.().catch(()=>{})
+ if(handMouse()){if(taught++<3)hint('Pinch to click. Hold still for a right click.')} // once it is known, it is only in the way
+ else hint(canBrowse()?'Tap the arrow for shortcuts. Lock to click.':'Tap for buttons. Pinch in to go back.')
+}
+let tipping=0
+function closeOne(keep){
+ if(!solo)return
+ if(keep!==true)dismissApps()
+ if(locked)lock(false)
+ seen.forEach(dropMouse);$('spot').hidden=true
+ solo=false;full=before.full;turn=side.matches?0:before.turn;$('tip').hidden=true
+ if(before.native&&document.fullscreenElement){leaving=true;document.exitFullscreen().catch(()=>{})}
+ layout()
+}
+let leaving=false
+function hint(t){$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,Math.max(2200,t.length*45))}
+let painted=null,paintStyle=''
+function paint(){ // the opened screen, fitted to the space
+ if(!solo)return
+ const s=S[cur],c=s.live||s.g.canvas,k=Math.min(room.clientWidth/c.width,(room.clientHeight-(bare?0:56))/c.height)
+ const w=c.width*k,h=c.height*k,mx=Math.max(0,(w*sz-room.clientWidth)/2+(sz>1?30:0)),my=Math.max(0,(h*sz-room.clientHeight)/2+(sz>1?60:0))
+ sx=Math.max(-mx,Math.min(mx,sx));sy=Math.max(-my,Math.min(my,sy))
+ if(big.width!==c.width||big.height!==c.height){big.width=c.width;big.height=c.height}
+ const style=`width:${w}px;height:${h}px;margin-top:${bare?0:52}px;transform:translate(${sx}px,${sy}px) scale(${sz})`
+ if(style!==paintStyle)big.style.cssText=paintStyle=style
+ // Beside the picture when there is room for it, so that the arrow covers nothing.
+ stage.classList.toggle('aside',w*sz<=room.clientWidth-2*72)
+ // Zoom and pan only change CSS. Simulated screens reuse a mutable canvas.
+ if(!s.live||painted!==s.live){big.getContext('2d').drawImage(c,0,0);painted=s.live}
+}
+const local=(x,y)=>!full||!turn?[x,y]:turn>0?[y,-x]:[-y,x] // page movement to the view's own directions
+const move=e=>local(e.clientX-drag.x,e.clientY-drag.y)
+const pts=new Map();let pinch=null,tapped=-1e9
+const mid=()=>{const[a,b]=[...pts.values()];return{x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(20,Math.hypot(a.x-b.x,a.y-b.y))}}
+// How far round the room a point on the glass is, given its distance from the middle of the view.
+function round(v){const P=lens,back=R*(1/Math.min(1,zoom)-1),q=v*v+P*P,t=(back*P+Math.sqrt(Math.max(0,back*back*P*P-q*(back*back-R*R))))/q
+ return Math.atan2(t*v,t*P-back)/rad}
+const fromMiddle=m=>{const b=room.getBoundingClientRect();return local(m.x-b.left-b.width/2,m.y-b.top-b.height/2)}
+function grab(m){const[cx,cy]=fromMiddle(m);const b=big.getBoundingClientRect(),v=local(m.x-(b.left+b.right)/2,m.y-(b.top+b.bottom)/2);return{...m,zoom,sz,sx,sy,v,yaw,pitch,a:yaw+round(cx),e:pitch-round(cy)}}
+function apply(p,m,hands){const k=m.d/p.d,[dx,dy]=local(m.x-p.x,m.y-p.y)
+ if(p.over)return
+ if(solo&&!locked&&!hands&&p.sz<1.1&&p.sz*k<.8){closeOne();p.over=true;return} // pinching an opened screen smaller by touch goes back to the room, and by hand it stops at the full screen
+ if(solo){sz=Math.max(1,Math.min(6,p.sz*k));const f=sz/p.sz;sx=p.sx+dx+p.v[0]*(1-f);sy=p.sy+dy+p.v[1]*(1-f);paint()}
+ else{zoom=Math.max(.15,Math.min(4,p.zoom*k));fit=false;view()
+  const[cx,cy]=fromMiddle(m),l=moving?180:75 // turn so that the spot between the hands stays between them
+  yaw=Math.max(-l,Math.min(l,p.a-round(cx)));pitch=Math.max(-45,Math.min(45,p.e+round(cy)));view()}}
+// Hands on an opened real screen work the PC's mouse: move to point, pinch to click, hold the pinch
+// for a right click, pinch and move to drag, pinch with both hands and move them together to scroll.
+const handMouse=()=>!session&&solo&&active&&!locked&&!!S[cur].live&&!!window.spliceControl
+let pointer=null,hover={x:-9,y:-9},lostAt=-1e9
+const aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}) // exactly where the thumb and finger meet
+function dropTab(h){if(h.tab){tell('tabcancel',h.tab.at);h.tab=null}}
+function dropMouse(h){dropTab(h);if(h.mouse?.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
+function pointing(){ // the open hand moves the PC's pointer
+ if(!handMouse())return
+ if(!seen.includes(pointer))pointer=seen.find(h=>!h.wait)||null
+ const h=pointer;if(!h||h.pin||h.wait||h.little||h.tab)return
+ const e=aimed(h),at=where(e);if(!inside(at)){$('spot').hidden=true;return}
+ if(Math.hypot(at.x-hover.x,at.y-hover.y)>.003){hover=at;tell('move',at)}}
+// Locked: the view stays put and touches work the PC's mouse. Tap to click, hold for a right click,
+// drag to drag, two fingers to scroll. The PC only listens if 'control' was chosen there.
+let locked=false,firm=false,resume=false,touch=null,sending=false
+const line=[],fingers=new Map()
+let again={t:-1e9},told=-1e9
+function lock(v,button){ // the button also shuts out every hand gesture. The middle finger only swaps hands for touch.
+ if(v&&!window.spliceControl){hint('View only. On the PC, close Splice XR, start it again and type control.');return}
+ if(v&&!S[cur].live){hint('No picture from this screen');return}
+ if(!v&&touch?.kind==='drag')tell('up',touch.at)
+ clearTimeout(touch?.timer);touch=null;fingers.clear();locked=v;$('spot').hidden=true
+ if(v){resume=active&&!!button;firm=!!button;if(active)control(false,true)} // hands or touch, one at a time
+ else firm=false
+ $('lock').setAttribute('aria-pressed',v);$('shackle').setAttribute('d',v?'M8 11V8a4 4 0 0 1 8 0v3':'M8 11V8a4 4 0 0 1 7.5-2')
+ $('lock').setAttribute('aria-label',v?'Unlock the view':'Lock the view and use the mouse')
+ hint(v?'Touch works the PC. Tap to click, hold to right click, or drag. Two fingers scroll, or pinch to zoom.':'Touch no longer works the PC')
+ if(!v&&resume){resume=false;if(wanted)control(true)}
+}
+$('lock').onclick=()=>lock(!locked,true)
+function where(e){ // a touch as a fraction of the PC's screen, whatever way up and however far zoomed in
+ const b=big.getBoundingClientRect(),[x,y]=local(e.clientX-(b.left+b.right)/2,e.clientY-(b.top+b.bottom)/2)
+ return{x:x/(parseFloat(big.style.width)*sz)+.5,y:y/(parseFloat(big.style.height)*sz)+.5}}
+const inside=p=>p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1
+const held=v=>Math.max(0,Math.min(1,v))
+function spot(e,down){const b=room.getBoundingClientRect(),[x,y]=local(e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2)
+ $('spot').hidden=false;$('spot').className=down?'down':'';$('spot').style.transform=`translate(${x+room.clientWidth/2}px,${y+room.clientHeight/2}px)`}
+function tell(kind,p,more){
+ if(kind!=='move'||performance.now()>(S[cur].boost||0)){
+  S[cur].boost=performance.now()+1200;S[cur].wake?.()
+ }
+ if(performance.now()-lostAt<1500)return
+ const e={slot:S[cur].slot??cur,kind,x:held(p.x),y:held(p.y),...more},last=line.at(-1)
+ // only the newest position matters, and scrolling adds up, but clicks are never merged or reordered
+ if(last&&kind==='move'&&last.kind==='move')line[line.length-1]=e
+ else if(last&&kind==='scroll'&&last.kind==='scroll'){last.dx+=e.dx;last.dy+=e.dy}
+ else line.push(e)
+ if(!sending)pump()}
+async function pump(){
+ sending=true
+ while(line.length){const e=line.shift()
+  for(const k of['dx','dy'])if(k in e)e[k]=Math.max(-2400,Math.min(2400,Math.round(e[k])))
+  try{const r=await fetch('/mouse',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(e),redirect:'error',signal:AbortSignal.timeout(4000)})
+   if(r.status===409){const why=(await r.json().catch(()=>({}))).why
+    if(e.kind!=='move'||why==='admin'&&performance.now()-told>8000){told=performance.now()
+     hint(why==='admin'?'That window runs as administrator, so Windows blocks the mouse there. Start Splice XR as administrator to use it.':'Windows did not accept that here')}}
+   else if(!r.ok)throw Error((await r.json().catch(()=>({}))).why||'code '+r.status)}
+  catch(x){const lost='Mouse stopped: '+(x.name==='TimeoutError'||x.name==='TypeError'?'the PC did not answer':x.message)+'.';line.length=0;lostAt=performance.now();if(!locked)hint(lost);if(locked){lock(false);hint(lost)}}}
+ sending=false}
+setInterval(()=>{if(touch?.kind==='drag')tell('move',touch.at);for(const h of seen){if(h.mouse?.kind==='drag')tell('move',h.mouse.at);if(h.tab)tell('tabstep',h.tab.at,{dx:0})}},500) // so the PC knows a still finger is still down
+const mean=()=>{const a=[...fingers.values()],x=a.reduce((n,p)=>n+p.clientX,0)/a.length,y=a.reduce((n,p)=>n+p.clientY,0)/a.length
+ return{clientX:x,clientY:y,x,y,d:a.length>1?Math.max(20,Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY)):20}}
+function touched(e){
+ if(!locked||!solo||e.target.closest('#apps,#lock,#flip,#modes,#fresh'))return
+ e.stopImmediatePropagation();e.preventDefault()
+ const p={clientX:e.clientX,clientY:e.clientY}
+ if(e.type==='pointerdown'){
+  try{room.setPointerCapture(e.pointerId)}catch{}
+  fingers.set(e.pointerId,p)
+  if(fingers.size===1){const at=where(p);if(!inside(at)){touch={kind:'none'};return}
+   spot(p);touch={kind:'tap',at,from:p,id:e.pointerId,timer:setTimeout(()=>{if(touch?.kind==='tap'){touch.kind='done';tell('right',at);spot(p,true);navigator.vibrate?.(15)}},550)}}
+  else if(touch&&touch.kind!=='none'){clearTimeout(touch.timer);if(touch.kind==='drag')tell('up',touch.at);touch={kind:'two',at:touch.at,view:grab(mean())}}
+ }else if(e.type==='pointermove'){
+  if(!fingers.has(e.pointerId)||!touch)return
+  fingers.set(e.pointerId,p)
+  // two fingers spreading or closing zoom the view, and two moving together scroll the PC
+  if(touch.kind==='two'&&fingers.size===2){const m=mean(),v=touch.view
+   if(Math.abs(m.d-v.d)>18)touch.kind='zoom';else if(Math.hypot(m.x-v.x,m.y-v.y)>14){touch.kind='scroll';touch.last=m}
+   $('spot').hidden=true}
+  if(touch.kind==='zoom'&&fingers.size===2)apply(touch.view,mean())
+  if(touch.kind==='scroll'&&fingers.size>1){const m=mean(),[dx,dy]=local(m.clientX-touch.last.clientX,m.clientY-touch.last.clientY);touch.last=m;if(dx||dy)tell('scroll',touch.at,{dx:-dx*5,dy:dy*5})}
+  else if(touch.kind==='tap'&&Math.hypot(p.clientX-touch.from.clientX,p.clientY-touch.from.clientY)>9){clearTimeout(touch.timer);touch.kind='drag';tell('down',touch.at)}
+  if(touch.kind==='drag'&&e.pointerId===touch.id){touch.at=where(p);tell('move',touch.at);spot(p,true)}
+ }else{
+  if(!fingers.delete(e.pointerId)||!touch)return
+  clearTimeout(touch.timer)
+  if(touch.kind==='tap'){if(e.type==='pointerup'){
+    const n=performance.now(),two=n-again.t<450&&Math.hypot(p.clientX-again.x,p.clientY-again.y)<28 // fingers wander, so a double tap uses the first spot
+    if(!two)again={x:p.clientX,y:p.clientY,at:touch.at};again.t=two?-1e9:n;tell('click',again.at)}}
+  else if(touch.kind==='drag'&&e.pointerId===touch.id)tell('up',touch.at)
+  else if(fingers.size>1){if(touch.kind==='scroll')touch.last=mean();return}
+  if(!fingers.size)touch=null;else touch.kind='done'
+  $('spot').className=''
+ }}
+for(const n of['pointerdown','pointermove','pointerup','pointercancel'])room.addEventListener(n,touched,true)
+let xGone=0
+room.onpointerdown=e=>{if(e.target.closest('#tools,#modes,#live,#flip,#zoom,#zfit,#apps,#lock,#fresh'))return
+ room.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ if(pts.size>1){clearTimeout(hold);holdX();drag=null;if(pts.size===2)pinch=grab(mid());return}
+ drag={x:e.clientX,y:e.clientY,yaw,pitch,far:0,dx:0,dy:0,sx,sy};$('text').blur()
+ clearTimeout(hold);const i=solo?-1:at(e)
+ if(!solo){const q={x:e.clientX,y:e.clientY},x=xNear(q,64);showX(x?.s);clearTimeout(xGone);xGone=setTimeout(showX,3500)
+  if(x?.on){const d=drag;d.x1=x;holdX(x.s);hold=setTimeout(()=>{if(drag===d&&d.x1){drag=null;holdX();showX();navigator.vibrate?.(15);shut(x.s)}},1000);return}
+  drag.corner=cornerAt(q,24)}
+ if(i>=0)hold=setTimeout(()=>{if(drag&&drag.far<10){drag=null;openOne(i)}},450)}
+room.onpointermove=e=>{if(pts.has(e.pointerId))pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ if(pinch&&pts.size===2){apply(pinch,mid());return}
+ if(!drag)return
+ const[dx,dy]=move(e),d=1/(scale*rad)
+ drag.dx=dx;drag.dy=dy;drag.far=Math.max(drag.far,Math.hypot(dx,dy))
+ if(drag.x1&&drag.far<14)return
+ if(drag.x1){drag.x1=null;holdX()}
+ if(drag.far>=10)clearTimeout(hold)
+ if(drag.corner){if(drag.far>=6)resize(drag.corner,{x:e.clientX,y:e.clientY});return}
+ if(solo){if(sz>1){sx=drag.sx+dx;sy=drag.sy+dy;paint()}return}
+ fit=false;const lim=moving?[180,80,80]:[60,32,30];yaw=Math.max(-lim[0],Math.min(lim[0],drag.yaw-dx*d));pitch=Math.max(-lim[1],Math.min(lim[2],drag.pitch+dy*d));view()}
+const lift=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null}
+room.onpointerup=e=>{clearTimeout(hold);lift(e);if(!drag)return
+ if(solo){if(drag.far<10){
+   bare=!bare;layout()
+   if(e.timeStamp-tapped<320){tapped=0;const p=grab({x:e.clientX,y:e.clientY,d:1});apply(p,{...p,d:sz>1?.01:2.5})}else tapped=e.timeStamp}}
+ else if(drag.x1){holdX();hint('Hold the ✕ for a second to close '+drag.x1.s.n)}
+ else if(drag.far<10){const i=at(e);if(i>=0)openOne(i)}
+ if(drag.corner?.hold)sized(drag.corner)
+ drag=null}
+function step(k){
+ if(solo){if(k<1&&sz<=1.01){closeOne();return}
+  const f=Math.max(1,Math.min(6,sz*k))/sz;sz*=f;sx*=f;sy*=f;paint()}
+ else{zoom=Math.max(.15,Math.min(4,zoom*k));fit=false;view()}}
+$('zout').onclick=()=>step(.75);$('zfit').onclick=()=>{closeOne();seeAll()};$('zin').onclick=()=>step(1/.75)
+room.oncontextmenu=e=>e.preventDefault()
+$('open').onclick=()=>solo?closeOne():openOne(cur)
+$('popin').onclick=()=>S[cur].pop&&sendBack(S[cur])
+$('full').onclick=()=>setFull(!full,true)
+$('turn').onclick=()=>{if(solo)byButton=true;else if(columnWanted())vertical(false);turn=turn===1?-1:turn===-1?0:1;if(solo)upright=!turn;full=true;layout()} // one way, the other way, upright
+$('typeb').onclick=()=>{turn=0;bare=false;stage.classList.add('typing');layout();$('text').focus()} // the bar is only there while it is in use
+$('text').onblur=()=>stage.classList.remove('typing')
+addEventListener('keydown',e=>{if(e.key==='Escape'&&(full||session)){if(session){dismissApps();return}solo?closeOne():setFull(false)}})
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)return;if(leaving){leaving=false;return}if(solo)closeOne();else if(full)setFull(false)})
+// When the phone itself is turned, the page is already the right way up, so drop our own turn.
+// Ask which way up the page is (side), not its size: iPhones report the new size late.
+$('tall').onclick=()=>vertical(!columnWanted());columnUI()
+const upNow=()=>{$('tall').hidden=side.matches;stage.classList.toggle('col',columnOn())};upNow();side.addEventListener('change',upNow)
+const settle=()=>{byButton=false;turn=solo?facingUp():0;layout()}
+const sideways=()=>{if(document.activeElement===$('text'))return;settle();for(const t of[150,400,800,1300])setTimeout(layout,t)}
+side.addEventListener('change',sideways)
+visualViewport?.addEventListener('resize',()=>{size();paint()});visualViewport?.addEventListener('scroll',size)
+room.onpointercancel=e=>{clearTimeout(hold);lift(e);holdX();if(drag?.corner?.hold)sized(drag.corner);drag=null}
+addEventListener('gesturestart',e=>e.preventDefault()) // keep Safari from zooming the page instead
+room.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();const p=grab({x:e.clientX,y:e.clientY,d:1});apply(p,{...p,d:Math.exp(-e.deltaY/120)})},{passive:false})
+room.onkeydown=e=>{const m={ArrowLeft:[-3,0],ArrowRight:[3,0],ArrowUp:[0,3],ArrowDown:[0,-3]}[e.key]
+ if(m){e.preventDefault();yaw=Math.max(-60,Math.min(60,yaw+m[0]));pitch=Math.max(-32,Math.min(30,pitch+m[1]));view()}}
+$('look').onclick=()=>mode(true);$('tap').onclick=()=>mode(false)
+function mode(v){byLook=v;$('look').setAttribute('aria-pressed',v);$('tap').setAttribute('aria-pressed',!v)}
+$('text').oninput=e=>{S[cur].text=e.target.value.slice(0,200);draw(S[cur]);paint()}
+$('text').onkeydown=e=>{const s=S[cur];if(e.key==='Enter'&&!e.isComposing&&s.text){s.sent=[...s.sent,s.text].slice(-4);s.text=e.target.value='';draw(s)}}
+
+const mono='ui-monospace,Menlo,Consolas,monospace',sans='Geist,system-ui,sans-serif'
+function draw(s){
+ if(s.paused)return
+ if(s.live)return // frame() has drawn it
+ const g=s.g,W=g.canvas.width/s.q,H=g.canvas.height/s.q,i=S.indexOf(s),on=i===cur,t=Date.now()/1000,blink=on&&t%1<.5?'▏':''
+ const T=(x,y,m,z=26,c='#dfe7f7',f=sans)=>{g.font=z+'px '+f;g.fillStyle=c;g.fillText(m,x,y)}
+ const B=(x,y,w,h,c,r=10)=>{g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+ const tail=(m,n)=>m.length>n?'…'+m.slice(-n):m
+ B(0,0,W,H,'#101925',0);B(0,0,W,56,'#1b2940',0);T(20,38,s.n,28,s.c)
+ if(s.pop){T(26,110,'No picture right now.',26,'#a9bbd6');T(26,148,'Is it minimized on your PC?',26,'#a9bbd6');return}
+ T(W-(s.tall?82:100),38,new Date().toTimeString().slice(0,5),26)
+ if(REAL&&s.off&&i<3){T(26,110,'No picture from this screen. Check that Splice XR',26,'#a9bbd6');T(26,148,'is still running on your PC.',26,'#a9bbd6')}
+ else if(i===0){
+  ['def share(monitor):','    frame = capture(monitor)','    if frame.changed:','        relay.send(encode(frame))','    return frame.size',''].forEach((l,k)=>{T(26,108+k*42,k+1,24,'#5f7596',mono);T(78,108+k*42,l,26,k%3?'#9cdcfe':'#c9a2f2',mono)})
+  s.sent.concat(s.text+blink).slice(-6).forEach((l,k)=>{T(26,360+k*42,k+7,24,'#5f7596',mono);T(78,360+k*42,tail(l,62),26,'#fff',mono)})
+ }else if(i===1){
+  T(30,112,'Traffic, last minute',30)
+  for(let k=0;k<30;k++){const h=Math.max(8,80+55*Math.sin(k*.5+t*.8)+35*Math.sin(k*1.7-t*.5));B(30+k*35.6,350-h,26,h,k===29?s.c:'#38538f',5)}
+  T(30,408,'Notes',26,s.c);B(26,424,W-52,180,'#1b2940')
+  s.sent.slice(-3).concat(s.text?s.text+blink:s.sent.length?blink:blink+'Empty note').forEach((l,k)=>T(48,464+k*40,tail(l,66),26))
+ }else if(i===2){
+  const m=[['Sam','Can you see all five screens?'],['Sam','Try typing back']].map(a=>({me:0,x:a[1]})).concat(s.sent.map(x=>({me:1,x}))).slice(-5)
+  m.forEach((a,k)=>{g.font='26px '+sans;const x=tail(a.x,54),w=g.measureText(x).width+40,l=a.me?W-w-30:30;B(l,82+k*82,w,60,a.me?'#8a5420':'#263753',18);T(l+20,121+k*82,x)})
+  B(26,524,W-52,70,'#1b2940',35);T(56,568,s.text?tail(s.text,64)+blink:blink+'Message',26,s.text?'#fff':'#8498b8')
+ }else if(i===3){
+  const l=['user@linux:~$ uptime',' up 12 days, load average: '+(0.4+.2*Math.sin(t/3)).toFixed(2)]
+  s.sent.forEach(x=>l.push('user@linux:~$ '+x,'demo: command not run'));l.push('user@linux:~$ '+s.text+(on&&t%1<.5?'█':''))
+  l.slice(-12).forEach((x,k)=>T(26,108+k*42,x.length>66?x.slice(0,14)+'…'+x.slice(-50):x,26,x.startsWith('user')?'#e3d0ff':'#9fb1cc',mono))
+ }else{
+  ['#5b8def','#49c48b','#f0a53c','#e0637c','#8d6be8','#3fb6c9'].forEach((c,k)=>{B(38+k%3*110,88+(k/3|0)*110,84,84,c,20)})
+  T(30,352,'New note',28,s.c);B(22,370,W-44,340,'#1b2940',18)
+  const x=s.sent.concat(s.text+blink).join('\n').split('\n').flatMap(a=>a.match(/.{1,22}/g)||['']);x.slice(-8).forEach((a,k)=>T(40,412+k*38,a,26))
+ }
+}
+let last=0
+function tick(t){
+ if(t-last>120&&!document.hidden){last=t
+  draw(S[cur]);paint();draw(S[(t/480|0)%S.length]) // the selected screen refreshes faster, as in the app
+  if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
+   if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
+ watch(t)
+ requestAnimationFrame(tick)}
+// Camera and movement. Both need the viewer's permission and may be missing, as in the Claude app.
+let stream=null,facing='',moving=false,heard=0,forHands=false
+const keep=(k,v)=>{try{if(v===undefined)return sessionStorage.getItem(k);v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch{}}
+const pair=(a,b,on)=>{$(a).setAttribute('aria-pressed',!on);$(b).setAttribute('aria-pressed',on)}
+const elsewhere='If you are in the Claude app, open this demo in Safari or Chrome instead.'
+let perms=null
+Promise.resolve(window.claude?.use?.('permissions')).then(async p=>{perms=p;if(p&&await p.state?.('camera')==='unavailable')blocked()}).catch(()=>{})
+const blocked=()=>$('nocam').hidden=false
+if(/iPhone|iPad/.test(navigator.userAgent)&&!/Safari\//.test(navigator.userAgent))blocked()
+$('copy').onclick=async()=>{const u='https://claude.ai/artifact/UiGgiLTVAXn1yKyc48pZj1'
+ try{await navigator.clipboard.writeText(u);$('copy').textContent='Copied'}catch{$('nocam').firstChild.textContent='Open Safari and type this address: '+u}}
+$('photo').onchange=e=>{const f=e.target.files[0];if(!f)return;const o=$('pic').src;$('pic').src=URL.createObjectURL(f);if(o)URL.revokeObjectURL(o)
+ $('pic').hidden=false;stage.classList.add('cam');$('bgroom').setAttribute('aria-pressed',false);$('ch').textContent='Showing your photo. It stays on this device.'}
+function camOff(){handsOff();stream?.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;camUI()}
+// Whether each camera's picture is shown behind the screens. Hands are followed and drawn either way.
+const passing={user:false,environment:true}
+try{Object.assign(passing,JSON.parse(localStorage.getItem('splice-passthrough')||'{}'))}catch{}
+const seeing=()=>!!passing[facing||'environment']
+function pass(v){
+ passing[facing||'environment']=v;try{localStorage.setItem('splice-passthrough',JSON.stringify(passing))}catch{}
+ camUI();$('ph').textContent=passText()}
+const passText=()=>'Applies to the '+(facing==='user'?'front':'back')+' camera. When hidden, the camera still follows your hands and draws them, but its picture is not shown.'
+$('seeyes').onclick=()=>pass(true);$('seeno').onclick=()=>pass(false)
+function camUI(){$('ph').textContent=passText();const on=!!stream;$('pic').hidden=true;$('cam').hidden=$('live').hidden=$('flip').hidden=!on;stage.classList.toggle('cam',on&&seeing());$('cam').classList.toggle('unseen',!seeing());pair('seeno','seeyes',seeing());$('cam').classList.toggle('mirror',facing==='user')
+ for(const[i,v]of[['bgroom',!on],['bgcam',on&&facing!=='user'],['bgfront',on&&facing==='user']])$(i).setAttribute('aria-pressed',v)}
+$('bgroom').onclick=$('live').onclick=camOff
+$('bgcam').onclick=()=>camOn('environment');$('bgfront').onclick=()=>camOn('user');$('flip').onclick=async()=>{const b=$('flip');b.disabled=true;hint(facing==='user'?'Back camera':'Front camera');try{await camOn(facing==='user'?'environment':'user')}finally{b.disabled=false}}
+// 4:3 uses the whole sensor. 16:9 would crop the top and bottom away.
+const shape={width:{ideal:1280},height:{ideal:960}},ask=v=>navigator.mediaDevices.getUserMedia({video:{...shape,...v},audio:false})
+let lens2=''
+async function widest(want){
+ let got=await ask({facingMode:{ideal:want}}),track=got.getVideoTracks()[0]
+ lens2=track.label||(want==='user'?'front camera':'back camera')
+ try{ // camera names are only listed once permission is given
+  const all=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'),front=/front|user|facetime|truedepth/i
+  const ultra=all.find(d=>/ultra.?wide|0[.,]5/i.test(d.label)&&front.test(d.label)===(want==='user'))
+  if(ultra&&ultra.deviceId!==track.getSettings?.().deviceId){
+   track.stop() // one camera at a time
+   try{got=await ask({deviceId:{exact:ultra.deviceId}});lens2=ultra.label}catch{got=await ask({facingMode:{ideal:want}})}
+   track=got.getVideoTracks()[0]
+  }
+  const z=track.getCapabilities?.().zoom
+  if(z&&z.min<(track.getSettings().zoom??z.max)){await track.applyConstraints({advanced:[{zoom:z.min}]});lens2+=', zoomed out to '+z.min}
+ }catch(e){console.warn(e)}
+ return got
+}
+async function camOn(want){
+ if(stream&&facing===want)return true
+ const old=stream; // Safari runs one camera at a time, so let go of the first before asking for the other
+ if(old){old.getVideoTracks()[0].onended=null;old.getTracks().forEach(t=>t.stop());stream=null}
+ keep('splice-ask','camera');$('ch').textContent='Waiting for permission. If the page reloads, tap the camera button again.'
+ try{
+  const got=await widest(want)
+  if(stream){got.getTracks().forEach(t=>t.stop());return}
+  stream=got;facing=want;$('nocam').hidden=true;got.getVideoTracks()[0].onended=camOff
+  $('cam').srcObject=got;camUI();await $('cam').play().catch(()=>{});keep('splice-ask',null)
+  $('ch').textContent='Lens in use: '+lens2+'. The picture stays on your phone and is not saved.';return true
+ }catch(e){camOff()
+  if(e.name!=='NotFoundError')blocked()
+  $('ch').textContent=(e.name==='NotFoundError'?'No camera was found on this device.':'The camera is not available here, or was not allowed. '+elsewhere)+' ('+(e.name||'unknown')+')'}
+}
+addEventListener('pagehide',camOff)
+function turned(e){
+ if(!moving||e.alpha==null)return
+ heard=performance.now()
+ const a=e.alpha*rad,b=e.beta*rad,c=e.gamma*rad // where the back of the phone points
+ holding(b,c)
+ const x=-(Math.cos(a)*Math.sin(c)+Math.sin(a)*Math.sin(b)*Math.cos(c)),y=-(Math.sin(a)*Math.sin(c)-Math.cos(a)*Math.sin(b)*Math.cos(c)),z=-Math.cos(b)*Math.cos(c)
+ const h=Math.atan2(x,y)/rad,v=Math.asin(Math.max(-1,Math.min(1,z)))/rad
+ // In 1h mode the phone's movement turns the view as well. In 2h mode it is ignored.
+ if(!base||drag||pinch||busy==='view'||heard<aiming||wanted&&handed===2){base={h:h-yaw,v:v-pitch};return} // dragging or jumping sets a new starting point
+ const near=d=>((d%360)+540)%360-180
+ yaw+=near(h-base.h-yaw)*.4;yaw=near(yaw);pitch+=(v-base.v-pitch)*.4;view()
+}
+function moveOff(text){moving=false;base=null;removeEventListener('deviceorientation',turned);pair('bydrag','bymove',false);if(text)$('mh').textContent=text
+ yaw=Math.max(-60,Math.min(60,yaw));pitch=Math.max(-32,Math.min(30,pitch));view()}
+$('bydrag').onclick=()=>{forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')}
+$('bymove').onclick=()=>{forHands=false;return moveOn(true)}
+async function moveOn(turnTo){
+ if(moving)return
+ const no='Movement is not available here, or was not allowed. '+elsewhere,D=window.DeviceOrientationEvent
+ keep('splice-ask','move');$('mh').textContent='Waiting for permission. If the page reloads, tap Move my phone again.'
+ try{
+  // Safari only asks straight after a tap, so try it first and ask the page's host if that is refused.
+  let ok=!D?.requestPermission||await D.requestPermission().then(x=>x==='granted').catch(()=>false)
+  if(perms){const got=await perms.request(['motion']);if(got===false)ok=false
+   else if(!ok&&D?.requestPermission)ok=await D.requestPermission().then(x=>x==='granted').catch(()=>false)}
+  if(!ok){moveOff(no);return}
+ }catch{moveOff(no);return}
+ if(turnTo)aim(S[cur]);moving=true;base=null;heard=0;addEventListener('deviceorientation',turned);pair('bydrag','bymove',true)
+ setTimeout(()=>{if(moving&&!heard)moveOff(no);else if(moving){keep('splice-ask',null);$('mh').textContent='Turn your phone to look around. Tap Fit to bring all the screens to where the phone is pointing. Drag to bring a screen in front of you, or tap one to open it.'}},1500)
+}
+// Hands. The model runs in the page. Each hand becomes one pointer that is either open or pinched.
+let finder=null,seen=[],two=null,lastRun=0,lastFrame=-1
+const ink=$('hands').getContext('2d')
+function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width;drawn=[]}
+$('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
+const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse, and touching your left thumb to your left pinky switches programs. In the room, pinch and move to drag a screen, or pinch a corner of it to change its size. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. In 2h, pinching with both hands zooms in on the spot between them. Touch your right thumb to your right pinky, or clap in 2h, to see all the screens. In 2h, the right pinky on an open screen only zooms it back out.'
+const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
+// Hands are always drawn, but they only act on the screens while control is on.
+let active=false,flip={from:0,last:-1e9,done:false}
+function control(on,quiet){
+ const pc=solo&&!!S[cur].live&&!!window.spliceControl
+ if(on&&locked)lock(false)
+ seen.forEach(h=>{h.spent=true;release(h);h.wait=true});two=null;busy=false;paths=[];active=on
+ $('handact').setAttribute('aria-pressed',on);$('hh').textContent=on?guide:paused;$('spot').hidden=true
+ if(quiet)return
+ if(pc&&!on)lock(true)
+ else hint(!on?'Hand control off':pc?'Hands work the PC. Pinch to click, hold to right click, or move to drag.':'Hand control on')}
+$('handact').onclick=()=>control(!active)
+const reach=(q,tip,mid)=>far(q[tip],q[0])/Math.max(.001,far(q[mid],q[0])) // about 1 when curled, 1.7 or more when straight
+function middleUp(q){const m=reach(q,12,9),rest=Math.max(reach(q,8,5),reach(q,16,13),reach(q,20,17));return m>1.45&&rest<1.35&&rest<m*.78}
+function flipped(up,now){ // true once each time the finger is held up, however long it stays up
+ if(up){if(now-flip.last>400)flip={from:now,done:false};flip.last=now;if(!flip.done&&now-flip.from>=220)return flip.done=true}
+ return false}
+async function load(){
+ if(finder)return
+ const say=n=>$('hh').textContent='Loading hand tracking'+(n?', '+n+' of 8 MB':'')+'…'
+ say()
+ const at=n=>new URL('hands/'+n,location.href.split('#')[0].split('?')[0]).href
+ const[lib,model]=await Promise.all([import('./hands/vision.js'),(async()=>{
+  const res=await fetch('hands/hand_landmarker.bin');if(!res.ok)throw Error('model '+res.status)
+  const parts=[],reader=res.body.getReader();let n=0
+  for(;;){const{done,value}=await reader.read();if(done)break;parts.push(value);n+=value.length;say((n/1e6).toFixed(0))}
+  return new Uint8Array(await new Blob(parts).arrayBuffer())})()])
+ $('hh').textContent='Starting hand tracking…'
+ const files={wasmLoaderPath:at('vision_wasm_internal.js'),wasmBinaryPath:at('vision_wasm_internal.wasm')}
+ const make=delegate=>lib.HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetBuffer:model.slice(),delegate},runningMode:'VIDEO',numHands:2})
+ finder=await make('GPU').catch(()=>make('CPU'))
+}
+function modeUI(){$('h1').setAttribute('aria-pressed',wanted&&handed===1);$('h2').setAttribute('aria-pressed',wanted&&handed===2);columnUI()}
+async function handMode(n){ // choosing a mode also starts the hands if they are off
+ if(firm){hint('Unlock to use your hands');return}
+ handed=n;base=null;modeUI()
+ if(!wanted)return startHands(true)
+ if(n===1&&!moving){await moveOn(false);forHands=moving}
+ hint(n===1?'One hand, and move the phone to look around. Two-hand gestures are in 2h.':'Two hands, phone movement off')}
+$('h1').onclick=()=>handMode(1);$('h2').onclick=()=>handMode(2)
+$('handon').onclick=()=>startHands()
+async function startHands(front){
+ if(wanted)return
+ if(handed===1&&!moving){await moveOn(false);forHands=moving} // asked first, because Safari only allows it straight after a tap
+ if((!stream||front&&facing!=='user')&&!await camOn('user')){$('hh').textContent='Hand tracking needs the camera. See the note under Background.';return}
+ wanted=true;pair('handoff','handon',true);modeUI()
+ try{await load();if(wanted){$('handact').hidden=false;control(false);hint('Raise your middle finger to turn on hand control')}}
+ catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking could not start on this device.'}
+}
+const far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,((a.z||0)-(b.z||0))*.6)
+const reachSlider=$('handReach')
+try{const saved=localStorage.getItem('splice-hand-reach');if(saved!==null)reachSlider.value=saved}catch{}
+let reachMargin
+function updateReach(){
+ reachMargin=reachSlider.valueAsNumber/100
+ $('reachValue').textContent=reachMargin?reachSlider.value+'% margin':'Direct'
+ for(const h of seen)h.history=[]
+}
+reachSlider.oninput=updateReach
+reachSlider.onchange=()=>{try{localStorage.setItem('splice-hand-reach',reachSlider.value)}catch{}}
+updateReach()
+// Keep the center 40% one-to-one. Ease outward to the edge inside the visible camera crop.
+function handCursor(p){
+ if(facing!=='user'||!reachMargin)return p
+ const b=room.getBoundingClientRect()
+ function map(value,start,size){
+  const center=start+size/2,d=(value-center)/size,r=Math.abs(d)
+  if(r<=.2||!size)return value
+  const t=Math.min(1,(r-.2)/(.3-reachMargin))
+  return center+Math.sign(d)*Math.min(size/2-2,size*(r+reachMargin*t*t))
+ }
+ return {x:map(p.x,b.left,b.width),y:map(p.y,b.top,b.height)}
+}
+function toPage(p){ // from the camera picture to the page, allowing for the cropped edges
+ const v=$('cam'),b=room.getBoundingClientRect(),k=Math.max(b.width/v.videoWidth,b.height/v.videoHeight)
+ const x=(facing==='user'?1-p.x:p.x)-.5
+ return{x:b.left+b.width/2+x*v.videoWidth*k,y:b.top+b.height/2+(p.y-.5)*v.videoHeight*k}}
+// A clap: two open hands far apart, then quickly together. The tracker often loses a hand
+// at the moment they meet, so hands that vanish while closing fast also count.
+let paths=[],quiet=0
+function clapped(now){
+ paths=paths.filter(p=>now-p.t<700)
+ const pair=seen.filter(h=>h.at===now)
+ if(pair.length===2){
+  const[a,b]=pair,len=h=>{const w=toPage(h.m[0]),k=toPage(h.m[9]);return Math.hypot(w.x-k.x,w.y-k.y)}
+  paths.push({t:now,d:Math.hypot(a.root.x-b.root.x,a.root.y-b.root.y)/Math.max(20,(len(a)+len(b))/2),
+   open:pair.every(h=>!h.pin||now-h.t0<200)})}
+ const last=paths.at(-1);if(!last||now<quiet||now-last.t>250)return false
+ const from=paths.findLastIndex(p=>p.d>1.8);if(from<0)return false // hands were well apart, in hand lengths
+ const way=paths.slice(from);if(way.length<2||!way.every(p=>p.open))return false
+ const speed=(way[0].d-last.d)/Math.max(.03,(last.t-way[0].t)/1000)
+ if(speed<2.5||!(last.d<.95||pair.length<2&&last.d<1.75))return false
+ quiet=now+1200;paths=[];return true}
+// Hands on their way to a clap can look pinched for a moment.
+function meeting(now){
+ const near=paths.filter(p=>now-p.t<250),a=near[0],b=near.at(-1)
+ return near.length>1&&(a.d-b.d)/Math.max(.03,(b.t-a.t)/1000)>2.5}
+const HAND={turn:.25,sway:.07,bend:.06,turning:1500,apart:.75,history:400,near:14,drag:250,right:1000,ring:350,still:12,settle:350,glimpse:40,lost:250,flash:120,one:60,two:22}
+function euro(prev,value,now){
+ const dt=prev&&(now-prev.time)/1000
+ if(!dt||dt<0||dt>HAND.lost/1000)return {time:now,raw:value,pos:value,speed:0}
+ const alpha=hz=>1/(1+1/(2*Math.PI*hz*dt))
+ const speed=prev.speed+alpha(3)*((value-prev.raw)/dt-prev.speed)
+ return {time:now,raw:value,speed,pos:prev.pos+alpha(1.15+.022*Math.abs(speed))*(value-prev.pos)}
+}
+// Turning the hand can hide the thumb behind the index finger, and the tracker then puts the two
+// fingertips together. A real pinch closes while the hand keeps facing the same way.
+function faces(q){const ax=q[5].x-q[0].x,ay=q[5].y-q[0].y,bx=q[17].x-q[0].x,by=q[17].y-q[0].y;return(ax*by-ay*bx)/Math.max(1e-6,Math.hypot(ax,ay)*Math.hypot(bx,by))}
+const twice=(a,b,asp)=>{const d=(p,q)=>Math.hypot((p.x-q.x)*asp,p.y-q.y),L=Math.max(d(a[0],a[9]),d(b[0],b[9]),.01);return[5,9,13,17].reduce((n,i)=>n+d(a[i],b[i]),0)/4<L*.4}
+const straight=q=>far(q[8],q[5])/Math.max(.01,far(q[9],q[0])) // drops when the index finger bends
+function hidden(h,q,m,gap,now){
+ const e=straight(q),f=faces(q);h.turns=(h.turns||[]).filter(t=>now-t.t<HAND.turning);h.turns.push({t:now,f,e,open:gap>.48})
+ const w=m.world,contact=h.contact
+ h.contact=null
+ // Use unflattened model coordinates to distinguish contact from overlap during a turn.
+ const distance=(a,b)=>Math.hypot(w[a].x-w[b].x,w[a].y-w[b].y,w[a].z-w[b].z)
+ const separation=w&&distance(4,8)/Math.max(.03,distance(5,17))
+ if(gap>.48){
+  h.openPose=separation>.5?{time:now,index:distance(5,8)}:null
+  h.fake=false;return false
+ }
+ if(h.pin||gap>=.3)return!!h.fake
+ const spread=ms=>{const a=h.turns.filter(t=>now-t.t<ms).map(t=>t.f);return Math.max(...a)-Math.min(...a)}
+ const opens=h.turns.filter(t=>t.open).map(t=>t.e).sort((a,b)=>a-b),was=opens[opens.length>>1]
+ // turned a lot just now, or turned a little while the index finger stayed as straight as before
+ if(spread(450)>HAND.turn||was&&spread(HAND.turning)>HAND.sway&&e>was*(1-HAND.bend))h.fake=true
+ else if(w&&far(w[4],w[8])>HAND.apart*Math.max(.03,far(w[5],w[17])))return true // the tracker's own guess in metres
+ // A turn used to veto the whole hold. Recover only after a recent open hand,
+ // real index flexion and two consecutive close samples with a steady palm.
+ if(h.fake&&separation<.26&&h.openPose&&now-h.openPose.time<HAND.history&&
+    distance(5,8)<h.openPose.index*(1-HAND.bend)){
+  if(contact&&now-contact.time<150&&Math.abs(f-contact.f)<HAND.sway)h.fake=false
+  else h.contact={time:now,f}
+ }
+ return!!h.fake}
+function openAim(h,now){
+ // Only the aiming around where the hand ended up. A sweep on the way there would pull the click back.
+ let x=0,y=0,total=0
+ const all=h.history||[],end=all.at(-1),from=all.findLastIndex(p=>Math.hypot(p.x-end.x,p.y-end.y)>HAND.near)+1
+ for(const p of all.slice(from)){
+  const weight=Math.max(0,1-(now-p.t)/HAND.history)**2
+  x+=weight*p.x;y+=weight*p.y;total+=weight
+ }
+ h.history=[]
+ return total?{x:x/total,y:y/total}:h
+}
+let lastView,settled=0 // no clicks for a moment after a screen opens
+function handPair(a,b){
+ // Zoom and scroll use physical motion, independent of the reach slider.
+ a=a.physical;b=b.physical
+ return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(30,Math.hypot(a.x-b.x,a.y-b.y))}
+}
+function pairMotion(start,m){
+ if(Math.abs(m.d/start.d-1)>.18)return 'zoom'
+ if(Math.hypot(m.x-start.x,m.y-start.y)>18)return 'scroll'
+}
+function readHands(list,now){
+ handRuns++;if(shade)return
+ if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
+ const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
+ if(list.length===2&&twice(list[0],list[1],asp)){ // the tracker sometimes finds the same hand two times
+  const near=m=>Math.min(9e9,...left.filter(h=>h.pin).map(h=>{const t=handCursor(toPage({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2}));return Math.hypot(t.x-h.x,t.y-h.y)})),[a,b]=list
+  list=[near(a)-near(b)||(b.side?.score||0)-(a.side?.score||0)>0?b:a];if(near(a)!==near(b))list=[near(a)<near(b)?a:b]}
+ // 1h follows one hand only: the hand holding the phone often shows at the edge and must not count.
+ if(handed===1&&list.length>1){
+  const was=left[0]?.m[9],score=m=>{const p=m[9],edge=Math.min(p.x,1-p.x,p.y,1-p.y)
+   return Math.hypot(p.x-.5,p.y-.5)+(edge<.08?.5:0)-(was&&Math.hypot(p.x-was.x,p.y-was.y)<.12?.15:0)}
+  list=[list.reduce((a,b)=>score(b)<score(a)?b:a)]}
+ const shown=solo?S[cur]:null;if(shown!==lastView){if(shown&&lastView!==undefined)settled=now+HAND.settle;lastView=shown
+  for(const h of seen)if(h.pin&&h.mouse){dropMouse(h);h.spent=true}} // it was aimed at the screen before
+ let up=false,all=false;seen=[]
+ for(const m of list){
+  const q=m.map(p=>({x:p.x*asp,y:p.y,z:p.z*asp})),palm=Math.max(far(q[0],q[9])*.6,far(q[5],q[17]),.01),gap=far(q[4],q[8])/palm
+  const root=toPage(m[9]);let h=null,best=160
+  for(const o of left){const d=Math.hypot(o.root.x-root.x,o.root.y-root.y);if(d<best){best=d;h=o}}
+  if(h)left.splice(left.indexOf(h),1);else h={pin:false,x:null}
+  const tip=toPage({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2})
+  h.fx=euro(h.fx,tip.x,now);h.fy=euro(h.fy,tip.y,now)
+  h.physical={x:h.fx.pos,y:h.fy.pos}
+  const cursor=handCursor(h.physical)
+  h.x=cursor.x;h.y=cursor.y;h.gap=gap
+  h.root=root;h.m=m;h.at=now;seen.push(h)
+  const mid=middleUp(q);up=up||mid
+  if(mid){h.spent=true;release(h,now);h.wait=true} // the finger itself never clicks, nor does the hand closing after it
+  else if(h.wait&&gap>.48&&reach(q,8,5)>1.4)h.wait=false
+  // Which hand it is, by agreement over several frames, since a single frame can be wrong.
+  if(m.side?.score>.6&&!h.tab)h.vote=Math.max(-6,Math.min(6,(h.vote||0)+(m.side.categoryName==='Left'?1:-1)))
+  const little=far(q[4],q[20])/palm
+  // Left thumb to pinky on an open PC screen: switch programs. Move sideways to choose, let go to switch.
+  if(h.tab){
+   if(little>.5||!handMouse()){tell('tabend',h.tab.at);h.tab=null;h.little=0;h.wait=true;continue}
+   const n=Math.round(local(h.x-h.tab.x,h.y-h.tab.y)[0]/48);if(n!==h.tab.n){tell('tabstep',h.tab.at,{dx:Math.max(-20,Math.min(20,n-h.tab.n))});h.tab.n=n}
+   continue}
+  // Otherwise thumb to pinky with the other fingers up goes back to all the screens, once per pinch.
+  if(little<.32&&gap>.48&&reach(q,8,5)>1.35&&reach(q,12,9)>1.35){h.little||=now;h.spent=true;release(h,now)
+   if(active&&!h.wait&&!h.sent&&now-h.little>=110){
+    h.sent=true
+    if(h.vote>1&&handMouse()){const at=where(aimed(h));h.tab={x:h.x,y:h.y,n:0,at:{x:held(at.x),y:held(at.y)}};h.history=[];tell('tabstart',h.tab.at);hint('Move left or right to choose, let go to switch')}
+    else all=true}
+   continue}
+  if(little>.45){h.little=0;h.sent=false}
+  if(!active||h.wait||h.little){dropTab(h);continue}
+  if(!h.pin&&gap>.55){
+   h.history=(h.history||[]).filter(p=>now-p.t<HAND.history)
+   h.history.push({x:h.x,y:h.y,t:now})
+  }
+  const fake=hidden(h,q,m,gap,now)
+  // A hand that comes into view already closed, or closes while another screen is coming up, has not aimed at anything.
+  if(gap>.48)h.seenOpen=now>=settled;else if(now<settled&&!h.pin)h.seenOpen=false
+  if(!h.pin&&gap<.3&&!fake&&h.seenOpen)press(h,now);else if(h.pin&&gap>.48){
+   // Only an observed opening counts. A timeout or a mode change also calls release().
+   if(h.mouse?.kind==='paired')h.mouse.opened=now
+   release(h,now)
+  }
+ }
+ for(const o of left)if(now-o.at<HAND.lost){o.contact=null;o.openPose=null;seen.push(o)}else{o.spent=true;release(o,now)} // forgive a few missed frames
+ if(flipped(up,now)){control(!active);show();return}
+ if(!active){show();return}
+ if(session){two=null;busy=false // the shortcuts window takes the hands while it is open
+  if(all){seen.forEach(h=>h.spent=true);dismissApps();show();return}
+  const p=seen.find(h=>h.pin&&h.dock&&h.at===now);if(p)carry(p,now)
+  aimDock(p||seen.find(h=>!h.wait));show();return}
+ const clap=clapped(now)
+ if(all&&!clap&&solo&&handed===2){ // in 2h, the pinky only undoes the zoom and the screen stays open
+  seen.forEach(h=>{dropMouse(h);h.spent=true});two=null;busy=false;sz=1;sx=sy=0;paint();hint(S[cur].n+' fitted');show();return}
+ if(clap||all){
+  seen.forEach(h=>h.spent=true);two=null;busy=false;closeOne();
+  seeAll();$('now').textContent='All screens';setTimeout(()=>$('now').textContent=S[cur].n,1100);show();return}
+ const pins=seen.filter(h=>h.pin)
+ if(pins.length===1&&pins[0].mouse?.kind==='tap'&&meeting(now)){dropMouse(pins[0]);pins[0].spent=true}
+ if(pins.length===2){const[a,b]=pins,m=handPair(a,b)
+  busy='view'
+  if(!two){
+   two=grab(m);two.at=where({clientX:m.x,clientY:m.y});two.last=m
+   // Reserve both original targets until we can distinguish two taps from a gesture.
+   if(handMouse()&&handed===2&&pins.every(h=>!h.spent&&h.mouse?.kind==='tap'&&h.mouse.screen===S[cur])){
+    two.screen=S[cur]
+    two.taps=pins.map(h=>{h.mouse.kind='paired';return {h,mouse:h.mouse,start:h.t0}})
+   }else{dropMouse(a);dropMouse(b)}
+  }
+  else if(!handMouse())apply(two,m,true)
+  else{ // hands moving apart or together zoom the view, and hands moving side by side scroll the PC
+   if(!two.kind)two.kind=pairMotion(two,m)
+   if(two.kind==='zoom')apply(two,m,true)
+   else if(two.kind){const[dx,dy]=local(m.x-two.last.x,m.y-two.last.y);tell('scroll',two.at,{dx:-dx*5,dy:dy*5});two.last=m}}
+  a.spent=b.spent=true
+ }
+ // Wait for both releases so a lost hand cannot turn a zoom into a single click.
+ if(two?.taps){
+  const taps=two.taps
+  const [{h:a},{h:b}]=taps
+  const valid=!two.kind&&handMouse()&&two.screen===S[cur]&&handed===2&&
+   !pairMotion(two,handPair(a,b))&&
+   taps.every(({h,mouse,start})=>h.at===now&&h.t0===start&&!h.wait&&!h.little&&
+    now-start<=HAND.drag&&(mouse.opened!==undefined||h.mouse===mouse)&&
+    strayed(h)<=HAND.two)
+  if(!valid)two.taps=null
+  else if(taps.every(t=>t.mouse.opened!==undefined)){
+   // The PC has one pointer. Queue clicks in release order with a stable tie break.
+   taps.sort((a,b)=>a.mouse.opened-b.mouse.opened||a.start-b.start||a.mouse.at.x-b.mouse.at.x)
+   for(const {h,mouse} of taps){h.flash=now+HAND.flash;tell('click',mouse.at)}
+   two.taps=null
+  }
+ }
+ if(pins.length!==2){
+  if(!two?.taps)two=null
+  if(pins[0]&&pins[0].at===now)carry(pins[0],now);else busy=false
+ }
+ pointing()
+ if(!solo){ // near the top right corner the X shows up, and a corner a pinch would take lights up
+  showX(seen.map(h=>h.wait?null:h.x1||xNear(h,90)).find(Boolean)?.s)
+  if(!pins.length)nearCorner(seen.map(h=>h.wait||xNear(h,90)?.on?null:cornerAt(h,30)).find(Boolean))}
+ show()
+}
+// The button under a hand in the shortcuts window, or the nearest one within a fingertip's width.
+function dockHit(p){
+ const direct=document.elementsFromPoint(p.x,p.y).map(n=>n.closest?.('#dock button,#dock summary')).find(Boolean);if(direct)return direct
+ const t=tree.getBoundingClientRect();if(p.x<t.left-16||p.x>t.right+16||p.y<t.top-16||p.y>t.bottom+16)return 'outside'
+ let best=16,hit=null
+ for(const n of $('dock').querySelectorAll('button,summary')){const b=n.getBoundingClientRect();if(!b.width)continue
+  const d=Math.hypot(Math.max(b.left-p.x,0,p.x-b.right),Math.max(b.top-p.y,0,p.y-b.bottom));if(d<best){best=d;hit=n}}
+ return hit}
+function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');on?.classList?.add('aim')}
+function press(h,now){
+ h.from=h.physical&&{...h.physical}
+ if(session){const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{at,hit:dockHit(at),from:tree.scrollLeft}});return}
+ h.dock=null
+ const pc=handMouse(),from=openAim(h,now)
+ const e=aimed(h,pc?from:h)
+ h.mouse=null
+ Object.assign(h,{pin:true,spent:false,moved:false,t0:now,x0:h.x,y0:h.y,yaw,pitch,sx,sy})
+ h.button=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.matches?.('#apps,#lock,#fresh,#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
+ {const x=h.button||solo?null:xNear(from,90);h.x1=x?.on?x:null;if(h.x1)holdX(x.s)}
+ h.corner=h.button||solo||h.x1?null:cornerAt(from,30);h.screen=h.corner?S.indexOf(h.corner.s):h.button||solo?-1:at(e)
+ if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p,screen:S[cur]}}else h.spent=true}
+ if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
+}
+// How far the hand itself moved since the pinch. The reach setting speeds the pointer up near the edges,
+// and that must not turn a quick pinch there into a drag.
+function strayed(h){const p=h.physical||h,o=h.from||{x:h.x0,y:h.y0};return Math.hypot(p.x-o.x,p.y-o.y)}
+function carry(h,now){
+ if(h.dock){const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=Math.hypot(dx,dy) // a held pinch slides the row, or takes a shortcut out of it
+  if(h.dock.lift){if(lifted)moveLift(h);return}
+  if(!h.spent&&wares.has(h.dock.hit)&&outside(h)){liftOut(h.dock.hit,h);h.dock.lift=true;return}
+  if(!h.spent&&(d>45||d>18&&now-h.t0>HAND.drag))h.dock.moved=true
+  if(h.dock.moved)tree.scrollLeft=h.dock.from-dx
+  return}
+ if(h.spent||h.button||h.screen>=S.length)return
+ if(h.mouse){const m=h.mouse,far=strayed(h);busy='solo'
+  if(m.kind==='tap'&&now-h.t0>HAND.drag&&far>(handed===1?HAND.one:HAND.two)){m.kind='drag';tell('down',m.at)}
+  else if(m.kind==='tap'){ // a right click takes a second of holding still, and a ring shows it coming
+   const p=h.physical||h
+   m.still||={x:(h.from||p).x,y:(h.from||p).y,t:h.t0}
+   if(Math.hypot(p.x-m.still.x,p.y-m.still.y)>HAND.still)m.still={x:p.x,y:p.y,t:now}
+   m.ring=Math.max(0,(now-m.still.t-HAND.ring)/(HAND.right-HAND.ring))
+   if(m.ring>=1){m.kind='done';m.ring=0;h.flash=now+HAND.flash;tell('right',m.at)}
+  }
+  if(m.kind==='drag'){const e=aimed(h);m.at=where(e);tell('move',m.at)}
+  return}
+ const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=1/(scale*rad)
+ if(h.x1){if(Math.hypot(dx,dy)<26){if(now-h.t0>=1000){const s=h.x1.s;h.x1=null;h.spent=true;h.flash=now+HAND.flash;holdX();showX();shut(s)}return}
+  h.x1=null;holdX()}
+ if(h.corner){if(!h.moved&&Math.hypot(dx,dy)<10)return;if(!h.moved){h.moved=true;Object.assign(h.corner,(t=>({dx:t.x-h.x0,dy:t.y-h.y0}))(tipOf(h.corner.s,h.corner.i)))}busy='screen';resize(h.corner,h);return}
+ if(!h.moved&&Math.hypot(dx,dy)<16&&!(h.screen>=0&&Math.hypot(yaw-h.yaw,pitch-h.pitch)>5))return // turning the phone while holding a screen carries it too
+ if(!h.moved){h.moved=true;if(h.screen>=0)select(h.screen)}
+ if(solo){busy='solo';if(sz>1){sx=h.sx+dx;sy=h.sy+dy;paint()}}
+ else if(h.screen>=0){busy='screen';const s=S[h.screen] // stays under the hand even if the view turns meanwhile
+  s.y=Math.max(-75,Math.min(75,h.py+(yaw-h.yaw)+dx*d));s.p=Math.max(-32,Math.min(32,h.pp+(pitch-h.pitch)-dy*d));place(s)
+  if(s.pop){const on=over(h);S.forEach(o=>o.e.classList.toggle('drop',o===on));if(on&&!h.told){h.told=true;hint('Let go to send it back to the PC')}}}
+ else{busy='view';yaw=Math.max(-75,Math.min(75,h.yaw-dx*d));pitch=Math.max(-32,Math.min(30,h.pitch+dy*d));view()}
+}
+function release(h,now){
+ if(h.spent)dropTab(h)
+ if(!h.pin)return
+ h.pin=false;busy=false;$('spot').className='';for(const o of S)o.e.classList.remove('drop')
+ const m=h.mouse;dropMouse(h)
+ if(h.dock){const d=h.dock;h.dock=null;if(d.lift){endLift(h.spent?null:h);return}
+  if(h.spent||d.moved||!session)return
+  h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();return}
+ {const x=h.x1;h.x1=null;if(x){holdX();if(!h.spent)hint('Hold the ✕ for a second to close '+x.s.n);return}}
+ if(h.spent){if(h.corner?.hold)sized(h.corner);return}
+ if(now-h.t0<HAND.glimpse)return // closed in one picture only: the tracker slipped
+ if(m){if(m.kind==='tap'){if(m.ring>.45)hint('Let go early, so nothing was clicked');else{h.flash=now+HAND.flash;tell('click',m.at)}}return}
+ if(h.moved&&h.corner){sized(h.corner);return}
+ if(h.moved){const s=S[h.screen],on=s?.pop&&h.at===now&&over(h);h.told=false
+  if(on)sendBack(s);else if(s)remember(s);return}
+ if(h.button)h.button.click()
+ else if(solo)closeOne()
+ else if(h.screen>=0)openOne(h.screen)
+}
+const BONES=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]]
+let drawn=[] // the hands as last drawn, also sent to the live view window on the PC
+function show(){
+ const W=room.clientWidth,H=room.clientHeight,b=room.getBoundingClientRect()
+ const loc=p=>{const[x,y]=local(p.x-b.left-b.width/2,p.y-b.top-b.height/2);return[x+W/2,y+H/2]}
+ // The pointer is steadied, and reaches further than the hand does. The drawn hand goes along with it, so
+ // that the pointer always sits between the thumb and the finger.
+ const joined=h=>{const pt=h.m.map(p=>loc(toPage(p))),at=loc(h),dx=at[0]-(pt[4][0]+pt[8][0])/2,dy=at[1]-(pt[4][1]+pt[8][1])/2
+  return{at,pt:pt.map(([x,y])=>[x+dx,y+dy])}}
+ drawn=seen.map(h=>({...joined(h),radius:8+7*Math.min(1,Math.max(0,(h.gap-.3)/.5)),flash:h.flash>performance.now(),pin:h.pin,on:active,ring:h.pin&&h.mouse?.kind==='tap'?h.mouse.ring||0:0}));trace()
+}
+function trace(){
+ const W=room.clientWidth,H=room.clientHeight,q=WATCH?3:Math.min(2,devicePixelRatio||1)
+ ink.canvas.width=W*q;ink.canvas.height=H*q;ink.canvas.style.width=W+'px';ink.canvas.style.height=H+'px';ink.scale(q,q);ink.lineCap=ink.lineJoin='round'
+ for(const h of drawn){
+  for(const[c,w]of[['#0c1420aa',8],[h.pin?'#66e3cb':h.on?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...h.pt[i]):ink.moveTo(...h.pt[i]));ink.stroke()}}
+  const[x,y]=h.at;ink.beginPath();ink.arc(x,y,h.radius??(h.pin?9:15),0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();(h.flash??h.pin)?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
+  if(h.ring>0)for(const[c,w]of[['#0c1420',9],['#ffcf5c',5]]){ink.beginPath();ink.arc(x,y,24,-Math.PI/2,Math.PI*(2*Math.min(1,h.ring)-.5));ink.lineWidth=w;ink.strokeStyle=c;ink.stroke()}
+ }
+}
+// Local-only gaze experiment. Its only outputs are the calibration UI and a CSS outline.
+const eyeButton=$('eyeToggle'),dot=$('eyeDot')
+const targets=[.14,.5,.86].flatMap(y=>[.14,.5,.86].map(x=>[x,y]))
+targets.push([.29,.29],[.71,.71],[.29,.71],[.71,.29])
+let gaze=null
+function eyeStatus(text){
+ if($('eyeStatus').textContent!==text){
+  $('eyeStatus').textContent=text
+  if(full&&!solo&&!session&&!locked)hint(text)
+ }
+}
+function clearEye(g){
+ g.candidate=g.outlined=null
+ for(const s of S)s.e.classList.remove('eyeOutline')
+}
+function stopEye(text){
+ if(gaze){
+  clearEye(gaze)
+  gaze.abort?.abort()
+  gaze.model?.close()
+ }
+ gaze=null;dot.hidden=true;eyeButton.setAttribute('aria-pressed','false')
+ eyeStatus(text)
+}
+function turnEye(){
+ if(gaze)stopEye('Phone turned. Turn on eye highlighting again to recalibrate.')
+}
+side.addEventListener('change',turnEye)
+screen.orientation?.addEventListener('change',turnEye)
+window.addEventListener('orientationchange',turnEye)
+eyeButton.onclick=()=>{
+ if(gaze)return stopEye('Eye highlighting off.')
+ gaze={rows:[],samples:[],last:-Infinity,frame:-1,handTimes:[],start:0}
+ eyeButton.setAttribute('aria-pressed','true')
+ eyeStatus('Turn sideways and use the front camera in the room.')
+}
+function eyeReady(){
+ return !shade&&!WATCH&&side.matches&&!turn&&!document.hidden&&stream&&facing==='user'&&!solo&&!locked&&!session&&!firm
+}
+async function loadEye(g){
+ g.loading=true;g.abort=new AbortController()
+ eyeStatus('Loading the local face model…')
+ try{
+  const res=await fetch('hands/face_landmarker.task',{signal:g.abort.signal})
+  if(!res.ok)throw Error()
+  const modelAssetBuffer=new Uint8Array(await res.arrayBuffer())
+  if(gaze!==g)return
+  const lib=await import('./hands/vision.js')
+  if(gaze!==g||!eyeReady()){g.loading=false;return}
+  const files={wasmLoaderPath:new URL('hands/vision_wasm_internal.js',location.href).href,
+   wasmBinaryPath:new URL('hands/vision_wasm_internal.wasm',location.href).href}
+  const model=await lib.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetBuffer,delegate:'CPU'},
+   runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true})
+  if(gaze!==g){model.close();return}
+  g.model=model
+ }catch{
+  if(gaze===g)stopEye('Face model missing or unavailable. Run python get_hands.py --face on the PC. Hands still work.')
+ }
+}
+function features(result){
+ const m=result.facialTransformationMatrixes?.[0]?.data,c=result.faceBlendshapes?.[0]?.categories
+ if(!m||!c||result.faceLandmarks?.length!==1)return null
+ const scores=Object.fromEntries(c.map(v=>[v.categoryName,v.score]))
+ if(scores.eyeBlinkLeft>.45||scores.eyeBlinkRight>.45)return null
+ const a=[m[8],m[9],m[12]/30,m[13]/30]
+ for(const side of ['Left','Right']){
+  for(const dir of ['In','Out','Up','Down'])a.push(scores['eyeLook'+dir+side])
+ }
+ return a.every(Number.isFinite)?a:null
+}
+const average=rows=>rows[0].map((_,i)=>rows.reduce((sum,row)=>sum+row[i],0)/rows.length)
+// Fit both coordinates together. Centre features and leave the intercept unpenalized.
+function fitEyes(rows){
+ const center=average(rows),n=center.length
+ const data=rows.map((row,i)=>row.map((v,j)=>v-center[j]).concat(targets[i].map(t=>t-.5)))
+ const matrix=center.map((_,i)=>data[0].map((_,j)=>data.reduce((v,r)=>v+r[i]*r[j],i===j ? .003 : 0)))
+ for(let i=0;i<n;i++){
+  const pivot=matrix[i][i]
+  matrix[i]=matrix[i].map(v=>v/pivot)
+  matrix.forEach((row,j)=>{
+   if(i!==j)matrix[j]=row.map((v,k)=>v-row[i]*matrix[i][k])
+  })
+ }
+ return row=>[0,1].map(k=>row.reduce((v,x,i)=>v+(x-center[i])*matrix[i][n+k],.5))
+}
+function eyePanels(){
+ const clip=room.getBoundingClientRect()
+ return S.map(s=>{
+  const b=s.e.getBoundingClientRect()
+  return {s,x:b.left+b.width/2,y:b.top+b.height/2,w:b.width,h:b.height}
+ }).filter(p=>p.x>Math.max(0,clip.left)&&p.x<Math.min(innerWidth,clip.right)&&p.y>Math.max(0,clip.top)&&p.y<Math.min(innerHeight,clip.bottom))
+}
+function checkEyes(g){
+ const errors=g.rows.slice(9).map((row,i)=>g.predict(row).map((v,j)=>Math.abs(v-targets[9+i][j])*(j?innerHeight:innerWidth)))
+ const [dx,dy]=[0,1].map(j=>Math.max(...errors.map(e=>e[j])))
+ const panels=eyePanels()
+ const gap=axis=>Math.min(...panels.map(p=>axis==='x'?p.w:p.h),...panels.flatMap(p=>panels.map(q=>Math.abs(p[axis]-q[axis])).filter(d=>d>20)))
+ const report='Largest miss on four checks was '+Math.round(dx)+' px sideways and '+Math.round(dy)+' px vertically. '
+ if(panels.length<2||!Number.isFinite(dx+dy)||dx>=gap('x')/2){
+  stopEye(report+'Cannot distinguish columns reliably. Eye highlighting is off.');return
+ }
+ g.vertical=dy<gap('y')/2
+ g.report=report+(g.vertical?'Both directions enabled.':'Columns only. Stacked screens stay unmarked.')
+ g.rows=[];g.samples=[];dot.hidden=true
+ eyeStatus(g.report)
+}
+function calibrateEye(g,row,now){
+ const i=g.rows.length
+ if(!g.start){
+  g.start=now
+  const [x,y]=targets[i]
+  dot.style.left=x*100+'vw';dot.style.top=y*100+'vh';dot.hidden=false
+  eyeStatus(i<9?'Look at the dot · '+(i+1)+' of 9':'Checking accuracy · '+(i-8)+' of 4')
+ }
+ if(now-g.start<500)return
+ g.samples.push(row)
+ if(g.samples.length<5)return
+ g.rows.push(average(g.samples));g.samples=[];g.start=0
+ if(g.rows.length===9)g.predict=fitEyes(g.rows)
+ if(g.rows.length===13)checkEyes(g)
+}
+function outlineEye(g,point,now){
+ const [x,y]=point
+ const matches=eyePanels().filter(p=>{
+  const band=g.outlined===p.s ? .47 : .38
+  return Math.abs(x-p.x)<p.w*band
+ })
+ const rows=g.vertical?matches.filter(p=>Math.abs(y-p.y)<p.h*(g.outlined===p.s ? .47 : .38)):matches
+ if(rows.length!==1)return clearEye(g)
+ const s=rows[0].s
+ if(g.candidate!==s){clearEye(g);g.candidate=s;g.since=now;return}
+ if(now-g.since>=300){g.outlined=s;s.e.classList.add('eyeOutline')}
+}
+function eyeFrame(now,v,handFrame){
+ const g=gaze
+ if(!g)return
+ if(!eyeReady()){
+  clearEye(g);dot.hidden=true;g.start=0;g.samples=[];g.handTimes=[];g.sinceCheck=0
+  eyeStatus('Paused. Use the unlocked room sideways with the front camera.');return
+ }
+ if(!g.model){if(!g.loading)loadEye(g);return}
+ if(wanted&&finder){
+  if(!g.sinceCheck)g.sinceCheck=now
+  if(handFrame)g.handTimes.push(now)
+  if(now-g.sinceCheck>=2000){
+   const fps=g.handTimes.length*1000/(now-g.sinceCheck)
+   if(g.baseline&&fps<g.baseline*.8)return stopEye('Eye highlighting stopped because hand tracking slowed down.')
+   if(!g.baseline&&fps>0)g.baseline=fps
+   g.handTimes=[];g.sinceCheck=now
+  }
+  if(!g.baseline){eyeStatus('Checking hand speed…');return}
+ }
+ if(now-g.last>350)clearEye(g)
+ if(handFrame||now-g.last<100||v.readyState<2||!v.videoWidth||g.frame===v.currentTime)return
+ g.last=now;g.frame=v.currentTime
+ try{
+  const row=features(g.model.detectForVideo(v,now))
+  if(!row){clearEye(g);g.samples=[];g.start=0;dot.hidden=true;eyeStatus('Face or eyes unclear. Look toward the camera.');return}
+  if(!g.report)return calibrateEye(g,row,now)
+  eyeStatus(g.report)
+  if(busy||seen.some(h=>h.pin)){clearEye(g);return}
+  outlineEye(g,g.predict(row).map((v,i)=>v*(i?innerHeight:innerWidth)),now)
+ }catch{stopEye('Eye highlighting unavailable. Hands still work.')}
+}
+function watch(now){
+ const v=$('cam')
+ let handFrame=false
+ if(wanted&&finder&&stream&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&now-lastRun>45){
+  handFrame=true;lastRun=now;lastFrame=v.currentTime
+  try{const r=finder.detectForVideo(v,now),side=r.handedness||r.handednesses||[]
+   r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
+ }
+ if(gaze)eyeFrame(now,v,handFrame)
+}
+$('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;s.k=1;s.wide=null;place(s)});spots={};spotsTall={};keepSpots();try{localStorage.removeItem('splice-spots-tall')}catch{};closeOne();seeAll()}
+{const a=keep('splice-ask');keep('splice-ask',null)
+ if(a==='camera')$('ch').textContent='If you allowed the camera, tap the camera button again to start it.'
+ if(a==='move')$('mh').textContent='If you allowed movement, tap Move my phone again to start it.'}
+const ro=new ResizeObserver(()=>{stage.classList.toggle('wide',(full||lying.matches)&&room.clientWidth>room.clientHeight*1.5);view();if(fit)seeAll(true);paint()});ro.observe(room)
+// The live view: the phone sends where it looks and what is open, and a window on the PC draws the same.
+$('fresh').onclick=()=>location.reload()
+const near2=n=>Math.round(n*100)/100
+async function mirror(){
+ for(let wait=0;;){
+  await new Promise(f=>setTimeout(f,wait));if(document.hidden){wait=1000;continue}
+  const s0=S[cur],net=[S.reduce((n,s)=>n+(s.count||0),0),Math.round(s0.trip||0),Math.round(s0.load||0),s0.mode==='swift'?1:0],v=shade?{w:room.clientWidth,h:room.clientHeight,hide:1}:{net,w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
+   s:S.map(s=>[s.n,near2(s.y),near2(s.p),s.pop?s.slot:0,near2(s.k||1),hid(s)?1:0]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on,ring:near2(h.ring||0)})),
+   spot:$('spot').hidden?null:[$('spot').style.transform.match(/-?[\d.]+/g).map(n=>Math.round(n)),$('spot').className]}
+  try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
+   const a=r.ok?await r.json():{};wait=a.watching?60:2000
+   if(a.build&&window.spliceBuild&&a.build!==window.spliceBuild&&$('fresh').hidden){
+    if(stream||moving||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
+    else location.reload()}}catch{wait=3000}}}
+// The live view window reloads itself when this page has been updated on the PC.
+async function stayNew(){const get=()=>fetch('/',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.text():'').catch(()=>''),was=await get()
+ for(;;){await new Promise(f=>setTimeout(f,5000));const now=await get();if(was&&now.endsWith('</html>\n')&&now!==was){location.reload();return}}}
+async function watchPhone(){
+ stayNew();const root=document.documentElement;root.classList.add('watch');byLook=false;fit=false
+ let to=null,size=''
+ const fill=()=>{if(to)stage.style.transform=`translate(-50%,-50%) scale(${Math.min(innerWidth/to.w,innerHeight/to.h)})`};addEventListener('resize',fill)
+ const ease=()=>{if(to){const k=.35;yaw+=(to.yaw-yaw)*k;pitch+=(to.pitch-pitch)*k;zoom+=(to.zoom-zoom)*k;view();if(solo){sz+=(to.sz-sz)*k;sx+=(to.sx-sx)*k;sy+=(to.sy-sy)*k;paint()}}requestAnimationFrame(ease)};ease()
+ for(;;){
+  try{
+   const r=await fetch('/mirror',{cache:'no-store',signal:AbortSignal.timeout(3000)});if(!r.ok)throw 0
+   const v=await r.json();if(v.hide){root.classList.remove('lost');setShade(true);await new Promise(f=>setTimeout(f,250));continue}
+   setShade(false);const first=!to;to=v;root.classList.remove('lost')
+   if(size!==v.w+'x'+v.h){size=v.w+'x'+v.h;stage.style.width=v.w+'px';stage.style.height=room.style.height=v.h+'px';fill()}
+   for(const[n,,,k]of v.s)if(k&&pops.get(k)?.n!==n){if(pops.has(k))unpop(pops.get(k));popped({slot:k,label:n})}
+   for(const[k,s]of pops)if(!v.s.some(a=>a[3]===k))unpop(s)
+   for(const[n,y,p,,k,off]of v.s){const s=S.find(s=>s.n===n);if(s&&!!s.away!==!!off){s.away=!!off;s.syncSwitch?.()}if(s&&(s.y!==y||s.p!==p||s.k!==k)){s.y=y;s.p=p;s.k=k;place(s)}}
+   const c=S.findIndex(s=>s.n===v.cur);fov=v.fov;if(c>=0&&c!==cur)select(c)
+   if(solo!==v.solo&&(c>=0||!v.solo)){solo=v.solo;bare=true;layout()}
+   if(first){({yaw,pitch,zoom,sz,sx,sy}=v);view()}
+   drawn=v.hands;trace();$('spot').hidden=!v.spot;if(v.spot){$('spot').style.transform=`translate(${+v.spot[0][0]}px,${+v.spot[0][1]}px)`;$('spot').className=v.spot[1]==='down'?'down':''}
+  }catch{root.classList.add('lost')}
+  await new Promise(f=>setTimeout(f,root.classList.contains('lost')?700:50))}}
+window.claude?.hot?.snapshot(()=>({cur,yaw,pitch,fov,byLook,fit,zoom,s:S.map(s=>[s.text,s.sent,s.y,s.p])}))
+const start=d=>{if(d?.s){d.s.forEach((a,i)=>{S[i].text=a[0];S[i].sent=a[1];if(a.length>2){[,,S[i].y,S[i].p]=a;place(S[i])}});({yaw,pitch,fov}=d);zoom=d.zoom||1;mode(d.byLook)}fit=d?.fit??true;view();select(d?.cur??1);if(fit)seeAll(true);requestAnimationFrame(tick)}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{})
+if(!WATCH)try{if(sessionStorage.getItem('splice-shade'))setShade(true);if(localStorage.getItem('splice-stats'))setStats(true)}catch{}
+if(WATCH)watchPhone();else if(window.spliceMirror)mirror()
+}
+</script></body></html>

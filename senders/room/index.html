@@ -1403,6 +1403,10 @@ function control(on,quiet){
 $('handact').onclick=()=>control(!active)
 const reach=(q,tip,mid)=>far(q[tip],q[0])/Math.max(.001,far(q[mid],q[0])) // about 1 when curled, 1.7 or more when straight
 function middleUp(q){const m=reach(q,12,9),rest=Math.max(reach(q,8,5),reach(q,16,13),reach(q,20,17));return m>1.45&&rest<1.35&&rest<m*.78}
+// Thumb to pinky: the thumb is much nearer to that tip than to any other, the pinky is folded, and the index and middle fingers are up.
+function pinkyTouch(q,d){
+ const i=reach(q,8,5),m=reach(q,12,9),near=k=>far(q[4],q[k])
+ return i>1.35&&m>1.35&&reach(q,20,17)<.93*Math.max(i,m)&&d<.7*near(8)&&d<.6*Math.min(near(12),near(16))}
 function flipped(up,now){ // true once each time the finger is held up, however long it stays up
  if(up){if(now-flip.last>400)flip={from:now,done:false};flip.last=now;if(!flip.done&&now-flip.from>=220)return flip.done=true}
  return false}
@@ -1576,20 +1580,21 @@ function readHands(list,now){
   else if(h.wait&&gap>.48&&reach(q,8,5)>1.4)h.wait=false
   // Which hand it is, by agreement over several frames, since a single frame can be wrong.
   if(m.side?.score>.6&&!h.tab)h.vote=Math.max(-6,Math.min(6,(h.vote||0)+(m.side.categoryName==='Left'?1:-1)))
-  const little=far(q[4],q[20])/palm
+  // The tracker's depth is its weakest guess, so it counts for less here, and the pinky is judged against the other fingers.
+  const little=Math.hypot(q[4].x-q[20].x,q[4].y-q[20].y,(q[4].z-q[20].z)*.25)/palm
   // Left thumb to pinky on an open PC screen: switch programs. Move sideways to choose, let go to switch.
   if(h.tab){
    if(little>.5||!handMouse()){tell('tabend',h.tab.at);h.tab=null;h.little=0;h.wait=true;continue}
    const n=Math.round(local(h.x-h.tab.x,h.y-h.tab.y)[0]/48);if(n!==h.tab.n){tell('tabstep',h.tab.at,{dx:Math.max(-20,Math.min(20,n-h.tab.n))});h.tab.n=n}
    continue}
   // Otherwise thumb to pinky with the other fingers up goes back to all the screens, once per pinch.
-  if(little<.32&&gap>.48&&reach(q,8,5)>1.35&&reach(q,12,9)>1.35){h.little||=now;h.spent=true;release(h,now)
-   if(active&&!h.wait&&!h.sent&&now-h.little>=110){
+  if(little<(h.little?.48:.38)&&pinkyTouch(q,little*palm)){h.little||=now;h.near=now;h.spent=true;release(h,now)
+   if(active&&!h.wait&&!h.sent&&now-h.little>=60){ // two or three pictures, since a quick touch lasts no longer
     h.sent=true
     if(h.vote>1&&handMouse()){const at=where(aimed(h));h.tab={x:h.x,y:h.y,n:0,at:{x:held(at.x),y:held(at.y)}};h.history=[];tell('tabstart',h.tab.at);hint('Move left or right to choose, let go to switch')}
     else all=true}
    continue}
-  if(little>.45){h.little=0;h.sent=false}
+  if((gap<.3||little>.45)&&!(now-h.near<=130)){h.little=0;h.sent=false} // one or two bad pictures do not end it
   if(!active||h.wait||h.little){dropTab(h);continue}
   if(!h.pin&&gap>.55){
    h.history=(h.history||[]).filter(p=>now-p.t<HAND.history)
