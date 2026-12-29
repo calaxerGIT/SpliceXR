@@ -222,20 +222,21 @@ async function photo(title,text){
  const c=el('canvas',{width:v.videoWidth,height:v.videoHeight}),g=c.getContext('2d',{willReadFrequently:true});if(!c.width)return null
  g.drawImage(v,0,0);return c}
 const wipe=c=>{c.width=c.height=0}
-// Four handles on the picture, with a magnifier. The handle moves slower than the finger, and the finger need not cover it
-async function handles(pic,title,text,points,colours){
- const c=el('canvas',{className:'shot'}),p=points.map(q=>[...q]);let held=-1,was=null,k=1
- const g=c.getContext('2d'),paint=()=>{const dpr=Math.min(3,devicePixelRatio||1),wide=Math.min(box.clientWidth-28,innerHeight*.62*pic.width/pic.height);k=wide/pic.width;c.style.width=wide+'px';c.width=wide*dpr;c.height=wide*pic.height/pic.width*dpr;g.scale(dpr*k,dpr*k)
+// Handles on the picture, or on a part of it, with a magnifier. A handle moves slower than the finger, and the finger need not cover it.
+// Without colours it only asks where to look: a tap gives that one place
+async function handles(pic,title,text,points,colours,part){
+ const c=el('canvas',{className:'shot'}),p=points.map(q=>[...q]),[px,py,pw,ph]=part||[0,0,pic.width,pic.height];let held=-1,was=null,k=1,tapped
+ const g=c.getContext('2d'),paint=()=>{const dpr=Math.min(3,devicePixelRatio||1),wide=Math.min(box.clientWidth-28,innerHeight*.62*pw/ph);k=wide/pw;c.style.width=wide+'px';c.width=wide*dpr;c.height=wide*ph/pw*dpr;g.scale(dpr*k,dpr*k);g.translate(-px,-py)
   g.drawImage(pic,0,0);g.lineWidth=1.5/k;g.strokeStyle='#fff';g.beginPath();p.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));g.closePath();g.stroke()
-  p.forEach((q,i)=>{g.strokeStyle='#000';g.lineWidth=5/k;for(const col of['#000',colours[i]]){g.strokeStyle=col;g.beginPath();g.arc(...q,13/k,0,7);g.stroke();g.lineWidth=2.5/k}})
-  if(held>=0){const r=58/k,z=4,[x,y]=p[held],ox=x*k<wide/2?pic.width-r*1.1:r*1.1,oy=r*1.1;g.save();g.beginPath();g.arc(ox,oy,r,0,7);g.clip();g.fillStyle='#000';g.fillRect(ox-r,oy-r,2*r,2*r);g.translate(ox,oy);g.scale(z,z);g.translate(-x,-y);g.drawImage(pic,0,0);g.restore()
+  p.forEach((q,i)=>{g.lineWidth=5/k;for(const col of['#000',colours[i]]){g.strokeStyle=col;g.beginPath();g.arc(...q,13/k,0,7);g.stroke();g.lineWidth=2.5/k}})
+  if(held>=0){const r=58/k,z=4,[x,y]=p[held],ox=(x-px)*k<wide/2?px+pw-r*1.1:px+r*1.1,oy=py+r*1.1;g.save();g.beginPath();g.arc(ox,oy,r,0,7);g.clip();g.fillStyle='#000';g.fillRect(ox-r,oy-r,2*r,2*r);g.translate(ox,oy);g.scale(z,z);g.translate(-x,-y);g.drawImage(pic,0,0);g.restore()
    g.lineWidth=1/k;g.strokeStyle=colours[held];g.beginPath();g.arc(ox,oy,r,0,7);g.moveTo(ox-r,oy);g.lineTo(ox+r,oy);g.moveTo(ox,oy-r);g.lineTo(ox,oy+r);g.stroke()}}
- const at=e=>{const b=c.getBoundingClientRect();return[(e.clientX-b.x)/k,(e.clientY-b.y)/k]}
+ const at=e=>{const b=c.getBoundingClientRect();return[px+(e.clientX-b.x)/k,py+(e.clientY-b.y)/k]},tap=new Promise(f=>tapped=f)
  c.onpointerdown=e=>{const q=at(e);let best=60/k;held=-1;p.forEach((o,i)=>{const d=Math.hypot(o[0]-q[0],o[1]-q[1]);if(d<best){best=d;held=i}});was=q;if(held>=0){c.setPointerCapture(e.pointerId);paint()}}
  c.onpointermove=e=>{if(held<0)return;const q=at(e),slow=Math.hypot(q[0]-was[0],q[1]-was[1])*k<6?.4:1;p[held]=p[held].map((v,i)=>Math.max(0,Math.min(i?pic.height:pic.width,v+(q[i]-was[i])*slow)));was=q;paint()}
- c.onpointerup=c.onpointercancel=()=>{held=-1;paint()}
- const done=screen(title,text,[['Done','done'],['New picture','no']],c);paint();addEventListener('resize',paint)
- try{return await done==='done'?p:null}finally{removeEventListener('resize',paint)}}
+ c.onpointerup=c.onpointercancel=()=>{held=-1;paint()};if(!colours)c.onclick=e=>tapped(at(e))
+ const done=screen(title,text,[...colours?[['Done','done']]:[],['New picture','no']],c);paint();addEventListener('resize',paint)
+ try{const a=await Promise.race([done,tap]);return a==='done'?p:a==='no'?null:a}finally{removeEventListener('resize',paint)}}
 async function markers(pic){
  const g=pic.getContext('2d',{willReadFrequently:true}),got=T.findMarks(g.getImageData(0,0,pic.width,pic.height));if(got)return got
  return handles(pic,'Where are the four markers?','They were not found. Drag each ring onto the middle of the marker with its colour. If the picture does not show all four, take a new one.',T.MARKS.map(m=>[m[0]*pic.width*.8+pic.width*.1,m[1]*pic.height*.6+pic.height*.2]),COLOURS)}
@@ -245,8 +246,10 @@ async function byCard(){for(;;){
  try{
   const m=await markers(pic);check();if(!m)continue
   if(T.convex(m)>0)views.push(seen(pic,m))
-  const h=T.homography(T.MARKS,m),s=.05,first=h?[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>T.apply(h,[.5+x*s,.5+y*s*1.1])):null
-  const q=first&&await handles(pic,'The card’s corners','Drag the rings onto the four corners of the card. Its corners are rounded, so aim for where the straight edges would meet.',first,['#fff','#fff','#fff','#fff']);check();if(!q)continue
+  const back=T.homography(m,T.MARKS),there=back&&await handles(pic,'Where is the card?','Tap the middle of the card in the picture.',[]);check();if(!there)continue
+  const h=T.homography(T.MARKS,m),[u,v]=T.apply(back,there),near=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>T.apply(h,[u+x*.09,v+y*.12])),xs=near.map(n=>n[0]),ys=near.map(n=>n[1]),x=Math.max(0,Math.min(...xs)),y=Math.max(0,Math.min(...ys)),w=Math.min(pic.width,Math.max(...xs))-x,t=Math.min(pic.height,Math.max(...ys))-y
+  if(!(w>40&&t>30))continue
+  const q=await handles(pic,'The card’s corners','Drag the four rings onto the corners of the card. Its corners are rounded, so aim for where the straight edges would meet.',[[.2,.2],[.8,.2],[.8,.8],[.2,.8]].map(([a,b])=>[x+w*a,y+t*b]),['#fff','#fff','#fff','#fff'],[x,y,w,t]);check();if(!q)continue
   const r=T.cardSize(m,q,1);if(!r.why)return{inch:r.inch,range:r.range,from:'The card'}
   await screen('That did not work',r.why,[['Try again',1]]);check()
  }finally{wipe(pic)}}}

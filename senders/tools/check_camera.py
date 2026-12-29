@@ -1,6 +1,7 @@
 """The camera page against the real phone server and Room, with a made-up camera, made-up hands and a fake mouse.
 Run from senders with Playwright Chromium (CHROMIUM=path). SHOTS=folder saves pictures. NEWER=path/to/index.html also tries
 the hand code of another version of the phone page. This is not an iPhone and not a TV."""
+import base64
 import json
 import math
 import os
@@ -32,7 +33,7 @@ function front(g){let r=7;const rnd=()=>(r=(r*16807)%2147483647)/2147483647;g.fi
 function back(g){const path=q=>{g.beginPath();q.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.closePath();g.fill()};g.fillStyle='#8a8378';g.fillRect(0,0,1920,1440);g.fillStyle='#0a0a0c';path([S.tv(0,0),S.tv(1,0),S.tv(1,1),S.tv(0,1)])
  if(S.markers)['#ff0000','#00ff00','#0000ff','#ffff00'].forEach((c,i)=>{g.fillStyle=c;const[u,v]=[[.1,.1],[.9,.1],[.9,.9],[.1,.9]][i];path(Array.from({length:60},(_,k)=>S.tv(u+.04*Math.cos(k*Math.PI/30),v+.04*16/9*Math.sin(k*Math.PI/30))))})
  if(S.card){g.fillStyle='#c9b27a';path(S.corners())}}
-navigator.mediaDevices.getUserMedia=async({video:v})=>{const user=v.facingMode.ideal==='user',c=document.createElement('canvas');[c.width,c.height]=user?[1280,960]:[1920,1440];const g=c.getContext('2d'),draw=()=>(user?front:back)(g);draw()
+if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=async({video:v})=>{const user=v.facingMode.ideal==='user',c=document.createElement('canvas');[c.width,c.height]=user?[1280,960]:[1920,1440];const g=c.getContext('2d'),draw=()=>(user?front:back)(g);draw()
  const s=c.captureStream(30),t=setInterval(()=>{if(!S.frozen)draw()},50);S.streams.push(s);const stop=s.getVideoTracks()[0].stop.bind(s.getVideoTracks()[0]);s.getVideoTracks()[0].stop=()=>{clearInterval(t);stop()};return s}
 const old=CanvasRenderingContext2D.prototype.drawImage
 CanvasRenderingContext2D.prototype.drawImage=function(v,...a){if(a.length===8)this.canvas.from=a;return old.call(this,v,...a)}
@@ -57,6 +58,12 @@ export class HandLandmarker{static async createFromOptions(){sim.made=(sim.made|
 """
 
 
+# Where ring i is on the page, and where the card's corner i is. The part of the picture on show is worked out as the page does it.
+LENS = """i=>{const T=tvSetup,m=T.MARKS.map(p=>sim.tv(...p)),h=T.homography(T.MARKS,m),[u,v]=T.apply(T.homography(m,T.MARKS),tapped),n=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>T.apply(h,[u+x*.09,v+y*.12])),
+ xs=n.map(p=>p[0]),ys=n.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,t=Math.max(...ys)-y,b=document.querySelector('canvas.shot').getBoundingClientRect(),k=b.width/w,to=p=>[b.x+(p[0]-x)*k,b.y+(p[1]-y)*k]
+ return[to([x+w*[.2,.8,.8,.2][i],y+t*[.2,.2,.8,.8][i]]),to(sim.corners()[i])]}"""
+
+
 class Mouse:
     admin = False
 
@@ -76,11 +83,21 @@ class Mouse:
         return [d[0] for d in self.did if d[0] != "move"]
 
 
+class Tailscale(phone.Phone):
+    """Names the owner on every request, as Tailscale Serve does. The browser cannot: it forgets such a header when a page closes."""
+    def parse_request(self):
+        good = super().parse_request()
+        if good:
+            self.headers["Tailscale-User-Login"] = LOGIN
+        return good
+
+
 class PC:
     def __init__(self, files=ROOM, control=True, sizes=lambda: [55.0]):
         self.mouse = Mouse()
         self.room = Room(Desk(), 1, mouse=self.mouse)
         self.srv = phone.phone_server(Desk(), LOGIN, 0, mouse=self.mouse if control else None)
+        self.srv.RequestHandlerClass = Tailscale
         self.srv.tv = TV(self.room, files, size=sizes)
         self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
         self.srv.origin = self.url
@@ -107,7 +124,7 @@ class PC:
 class Page:
     def __init__(self, browser, pc, size=(390, 844)):
         self.pc, self.posts, self.errors = pc, [], []
-        self.context = browser.new_context(viewport=dict(width=size[0], height=size[1]), device_scale_factor=2, extra_http_headers={"Tailscale-User-Login": LOGIN})
+        self.context = browser.new_context(viewport=dict(width=size[0], height=size[1]), device_scale_factor=2)
         self.p = self.context.new_page()
         self.p.on("pageerror", lambda e: self.errors.append(str(e)))
         self.p.on("request", lambda r: r.method != "GET" and self.posts.append((r.url.removeprefix(pc.url), r.post_data)))
@@ -214,22 +231,26 @@ def from_start_to_end(browser):
         assert pc.state()["setup"] == {"show": "markers"}, "the markers went away while the phone was measuring"
         page.shot("card")
         page.tap("Take the picture")
+        page.title("Where is the card?")
+        page.shot("find-card")
+        x, y = page.js("""()=>{const c=document.querySelector('canvas.shot').getBoundingClientRect(),p=sim.see([40,20,0]);return[c.x+p[0]*c.width/1920,c.y+p[1]*c.width/1920]}""")
+        page.js("()=>{const c=document.querySelector('canvas.shot');window.tapped=null;c.addEventListener('click',e=>{const b=c.getBoundingClientRect();tapped=[(e.clientX-b.x)/b.width*1920,(e.clientY-b.y)/b.width*1920]},true)}")
+        page.p.mouse.click(x, y)
         page.title("The card’s corners")
-        moved = 0
-        for i in range(4):      # each ring is dragged to its corner, as a finger would
-            for _ in range(4):
-                a, b = page.js("""i=>{const c=document.querySelector('canvas.shot').getBoundingClientRect(),k=c.width/1920,s=.05,at=window.rings||=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>sim.tv(.5+x*s,.5+y*s*1.1)),w=sim.corners()[i];return[[c.x+at[i][0]*k,c.y+at[i][1]*k],[c.x+w[0]*k,c.y+w[1]*k]]}""", i)
-                if math.dist(a, b) < .1:
+        for i in range(4):      # each ring is dragged to its corner, as a finger would. Moves of less than 6 px count for less, so it takes one more
+            a, b = page.js(LENS, i)
+            for _ in range(8):
+                if math.dist(a, b) < .15:
                     break
                 page.p.mouse.move(*a)
                 page.p.mouse.down()
                 page.p.mouse.move(*b)
-                if not moved:
+                if i == 1 and SHOTS:
                     page.p.wait_for_timeout(50)
-                    page.p.screenshot(path=f"{SHOTS}/magnifier.png") if SHOTS else None
+                    page.p.screenshot(path=f"{SHOTS}/magnifier.png")
                 page.p.mouse.up()
-                moved += 1
-                page.js("""([i,a,b])=>{const c=document.querySelector('canvas.shot').getBoundingClientRect(),k=c.width/1920,d=Math.hypot(b[0]-a[0],b[1]-a[1]),r=d<6?.4:1;rings[i]=rings[i].map((v,j)=>v+(b[j]-a[j])/k*r)}""", [i, a, b])
+                k = .4 if math.dist(a, b) < 6 else 1
+                a = [p + (q - p) * k for p, q in zip(a, b)]
         page.shot("corners")
         page.tap("Done")
         page.title("How large is the TV")
@@ -466,6 +487,27 @@ def by_hand_and_two_spots(browser):
         pc.close()
 
 
+def the_tv_itself(browser):
+    """The markers that the TV's own page draws are the ones the phone looks for."""
+    pc = PC()
+    door = pc.srv.tv.open_local(0)
+    tv = browser.new_page(viewport=dict(width=1920, height=1080))
+    page = Page(browser, pc)
+    tv.goto(f"http://127.0.0.1:{door.server_address[1]}/tv")
+    who = pc.room.camera()["id"]
+    pc.room.setup(dict(id=who, show="markers"))
+    tv.wait_for_timeout(700)
+    got = page.js("""async src=>{const i=new Image();i.src=src;await i.decode();const c=document.createElement('canvas');c.width=2200;c.height=1400;const g=c.getContext('2d');g.fillStyle='#998f80';g.fillRect(0,0,2200,1400);g.drawImage(i,140,160)
+     return tvSetup.findMarks(g.getImageData(0,0,2200,1400))}""", "data:image/png;base64," + base64.b64encode(tv.screenshot()).decode())
+    assert got, "the TV's own markers were not found"
+    for (x, y), (u, v) in zip(got, ((.1, .1), (.9, .1), (.9, .9), (.1, .9))):
+        assert math.hypot(x - 140 - u * 1920, y - 160 - v * 1080) < 1.5, got
+    tv.close()
+    page.context.close()
+    pc.srv.tv.close()
+    pc.close()
+
+
 def without_control(browser):
     pc = PC(control=False)
     page = Page(browser, pc)
@@ -514,6 +556,7 @@ if __name__ == "__main__":
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM"))
         without_control(browser)
+        the_tv_itself(browser)
         from_start_to_end(browser)
         by_hand_and_two_spots(browser)
         if os.environ.get("NEWER"):
