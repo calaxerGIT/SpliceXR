@@ -306,8 +306,8 @@ class Phone(Handler):
             if time.monotonic() > until:
                 return self.reply(status=304, Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000))
             time.sleep(.004)
-        self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000))
-        self.server.sent[slot] = self.server.sent.get(slot, 0) + 1
+        if self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000)):
+            self.server.sent[slot] = self.server.sent.get(slot, 0) + 1     # handed to Tailscale, not yet seen on the phone
 
     def pop_frame(self):
         feed = self.server.popouts.feed(POPS[self.path])

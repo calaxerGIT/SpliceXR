@@ -186,4 +186,4 @@ To keep your own arrangement, tap **Save**, then a name. The ✕ beside a saved 
 
 **Hide everything** (the crossed-out eye) covers all screens, stops loading them, lets go of the mouse and ignores your hands. The live view for friends goes dark too. It stays on after a reload, until you tap **Show my screens**. The PC keeps capturing its own monitors in its memory, but nothing is sent to the phone or the live view.
 
-**Speed** shows, for the selected screen, how many new pictures arrive each second, how much data that is and the network delay, then how fast the PC takes and packs them. A still screen correctly shows 0 pictures a second.
+**Speed** shows, for the selected screen, how many new pictures arrive each second, how much data that is, how long the PC's first answer takes without its waiting time (reply) and how long the picture then takes to download and unpack (load), then how fast the PC takes and packs them. A still screen correctly shows 0 pictures a second.
