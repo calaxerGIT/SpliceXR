@@ -243,3 +243,15 @@ Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound
 **Show friends**, under Layouts in the shortcuts row, or `show-friends.bat` on the PC, opens the live view on the PC in a window of its own. In Discord, choose **Share your screen**, then the window **Splice XR live view**. It mirrors what the phone shows: the room, the opened screen and your hands. The camera picture is never part of it.
 
 The window uses a browser that is already installed, with a profile of its own, and goes on drawing while other windows cover it. Do not minimize it, because Windows then stops its picture. It has no sound. Hide everything makes it go dark.
+
+## Wrist player (phone experiment)
+
+On Windows, use the sender virtual environment and install the optional media bindings.
+
+    python -m pip install winrt-Windows.Media.Control winrt-Windows.Media winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Storage.Streams
+
+Start Splice in control mode. Start playback in a Windows app or browser tab that registers with Windows media controls. Try Spotify, Apple Music or SoundCloud in a browser. Windows chooses the current session. Titles, artwork, seek and transport support vary by player. This cannot control other apps on iOS.
+
+In the phone settings enable **Wrist player** under Hands, then use 1h or 2h with hand control active. Hold either fist sideways with your wrist near the center of the camera for 420 ms. Centering approximates looking at a watch. There is no eye measurement. Keep the fist raised. Tap the card or in 2h aim your other hand until a transport button lights up and pinch. Seek and volume use touch. For audio on the phone, enable **Play PC sound here** separately. The volume slider adjusts that stream. Lower the wrist to dismiss. The switch resets on reload.
+
+Synthetic check: node tests/wrist.cjs covers pose, timing, hand order and reset. On Windows and iPhone separately verify both wrists, dismissal, lock, no desktop clicks during playback control, artwork, each app's controls and missing dependencies. No native headset support in this experiment.

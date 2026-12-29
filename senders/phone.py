@@ -40,6 +40,7 @@ from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
 from splicesend.popout import Feed as SideFeed  # noqa: E402
 from splicesend.priority import Budget, Priority  # noqa: E402
+from splicesend.music import Music
 from splicesend.sound import Listener, Mixer, SoundError  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
 
@@ -237,6 +238,9 @@ class Phone(Handler):
             return self.reply(status=403)
         if self.path == "/":  # the five screens in space, with this PC's real pictures
             page = (ROOM / "index.html").read_text(encoding="utf-8")
+            if self.server.mouse:
+                page = page.replace("/* wrist-player */", "\n".join(
+                    (ROOM / name).read_text(encoding="utf-8") for name in ("wrist.js", "player.js")))
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
@@ -398,7 +402,7 @@ class Phone(Handler):
         why = None
         if not self.allowed():
             why = "not your Tailscale account"
-        elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
+        elif not self.server.mouse or not self.server.origin or not (self.path in ("/mouse", "/music") or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
                 (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip") or
                 (self.server.friends and self.path == "/friends") or (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer")):
@@ -417,6 +421,8 @@ class Phone(Handler):
             if not 0 < size <= (6 * LONGEST + 64 if self.path == "/clip" else 512):
                 raise ValueError
             e = json.loads(self.rfile.read(size))
+            if self.path == "/music":
+                return self.reply(json.dumps(self.server.music.request(e)).encode())
             if self.path == "/clip":     # one request, one direction. The text is never logged
                 try:
                     if e == {"get": True}:
@@ -576,6 +582,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
+    srv.music = Music()
     srv.launcher = Launcher()
     srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
