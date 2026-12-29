@@ -13,7 +13,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 import phone  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-ORIGIN = "https://my.pc"
+ORIGIN = "https://test.invalid"
 
 
 class Sound:
@@ -45,7 +45,7 @@ class Mix:
 
 
 mix = Mix()
-srv = phone.phone_server(phone.server(port=0).desk, "me@example.com", port=0, mouse=object(), origin=ORIGIN)
+srv = phone.phone_server(phone.server(port=0).desk, "owner", port=0, mouse=object(), origin=ORIGIN)
 srv.sound, srv.mixer = Sound(), mix
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -57,7 +57,7 @@ class Proxy(BaseHTTPRequestHandler):
     def go(self):
         c = http.client.HTTPConnection("127.0.0.1", srv.server_port)
         h = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "origin")}
-        h |= {"Host": "pc", "Tailscale-User-Login": "me@example.com"} | ({"Origin": ORIGIN} if self.command == "POST" else {})
+        h |= {"Host": "pc", "Tailscale-User-Login": "owner"} | ({"Origin": ORIGIN} if self.command == "POST" else {})
         n = int(self.headers.get("Content-Length", 0))
         c.request(self.command, self.path, self.rfile.read(n) if n else None, h)
         r = c.getresponse()
@@ -125,7 +125,9 @@ with sync_playwright() as p:
     g.evaluate("ready()")
     row()
     fresh()
+    before = g.evaluate("appTree.scrollLeft")
     a = hand("soundb", [62])
+    assert g.evaluate("appTree.scrollLeft") == before
     assert mix.pc["volume"] == .85 and a["bar"] == ["85%"] and len(mix.said) < 12 and pressed() == "false" and g.evaluate("!appTree.hidden")
     fresh()
     hand("soundb", [-92])
@@ -203,10 +205,20 @@ with sync_playwright() as p:
     fresh()
     finger("#heard", [-72])
     assert mix.pc["volume"] < .4 and g.evaluate("heardClicks") == 1
+    # A locked view or backgrounded phone must not commit a raised preview.
+    for interrupt in ("lock(true)", "window.dispatchEvent(new Event('pagehide'))"):
+        row()
+        fresh()
+        g.evaluate("window.sliding=slideHand('soundb',[62,80,62,80]);0")
+        g.wait_for_function("!level.hidden && level.innerText.includes('%') && parseInt(level.innerText)>60")
+        g.evaluate(interrupt)
+        g.evaluate("window.sliding")
+        g.wait_for_timeout(3500)
+        assert mix.pc["volume"] == .6 and g.evaluate("level.hidden")
     # hiding everything in the middle of a slide gives the old volume back
     row()
     fresh()
-    g.evaluate("slideHand('soundb',[62,80,62,80])&&0")
+    g.evaluate("window.sliding=slideHand('soundb',[62,80,62,80]);0")
     g.wait_for_timeout(1600)
     assert mix.said and mix.pc["volume"] != .6
     g.evaluate("setShade(true)")

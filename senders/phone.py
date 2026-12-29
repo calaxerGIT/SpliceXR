@@ -36,6 +36,7 @@ from splicesend import cli  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
 from splicesend.friends import Friends  # noqa: E402
 from splicesend.launch import Launcher
+from splicesend.volume_slide import VolumeSlide
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
 from splicesend.popout import Feed as SideFeed  # noqa: E402
@@ -450,6 +451,11 @@ class Phone(Handler):
                     raise ValueError
                 return self.play()
             if self.path == "/mixer":
+                if isinstance(e, dict) and "slide" in e:
+                    try:
+                        return self.reply(json.dumps(self.server.volume_slide.request(self.server.mixer, e)).encode())
+                    except Exception:
+                        return self.reply(b'{"why":"Volume slide cancelled."}', 409)
                 try:
                     if e == {"get": True}:
                         return self.reply(json.dumps(self.server.mixer.listing()).encode())
@@ -583,6 +589,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.music = Music()
+    srv.volume_slide = VolumeSlide()
     srv.launcher = Launcher()
     srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared

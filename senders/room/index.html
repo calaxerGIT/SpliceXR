@@ -593,7 +593,7 @@ function endLift(q){ // q: where it was let go, or nothing to give up
  if(g){g.e.classList.add('wait');g.t=setTimeout(()=>{if(ghost===g)ghostGone()},l.ware.item||l.ware.slot!=null?9000:32000)}
  dropper(l.ware,at)}
 {let from=null // sideways slides the row, and out of it takes the shortcut along
- tree.addEventListener('pointerdown',e=>{const b=e.target.closest('button');from={b:wares.has(b)?b:null,x:e.clientX,y:e.clientY,id:e.pointerId,left:tree.scrollLeft}})
+ tree.addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(loud(b))return;from={b:wares.has(b)?b:null,x:e.clientX,y:e.clientY,id:e.pointerId,left:tree.scrollLeft}})
  addEventListener('pointermove',e=>{if(!from||e.pointerId!==from.id)return
   const q={x:e.clientX,y:e.clientY};if(lifted){moveLift(q);return}
   if(slide?.who.id===from.id)return
@@ -645,7 +645,7 @@ setInterval(async()=>{
 },1500)
 // One tap hides every screen, stops loading them and lets go of the mouse. The live view for friends goes dark too.
 function setShade(on){
- if(on)window.hideWrist?.()
+ if(on){window.hideWrist?.();endSlide(false)}
  if(on===shade)return;shade=on;if(on)listen(false);$('shade').hidden=!on;try{on?sessionStorage.setItem('splice-shade','1'):sessionStorage.removeItem('splice-shade')}catch{}
  if(on&&gaze)stopEye('Eye highlighting stopped. Turn it on again to recalibrate.')
  if(on){
@@ -820,7 +820,7 @@ if(window.spliceSound){
    for(const x of all){const w=row(x.id,x.name);if(!w.e.isConnected)box.append(w.e);if(!w.busy&&now-w.at>1500)show(w,x)}
   }catch(x){if(!rows.size)box.textContent=x.message==='Failed to fetch'?'':x.message}}
  new IntersectionObserver(e=>{seenNow=e.at(-1).isIntersecting;look()}).observe($('mixer'));setInterval(look,2500)
- pcVolume={get:async()=>{const w=rows.get('pc');return w?.busy?{volume:w.next??w.i.value/100}:(await ask({get:true})).pc},set:v=>{const w=row('pc','Whole PC');w.oops=hint;w.set(v)}}
+ pcVolume=ask
  $('listen').onclick=$('soundb').onclick=()=>listen(!listening)
 }
 // Volume slide: hold a speaker button and move sideways. It starts from the PC's real volume, and the start
@@ -832,26 +832,48 @@ let slide=null,slidAt=-1e9
 function startSlide(who,q){ // who: a hand or a finger. q: where it took hold
  const x=fromMiddle(q)[0],w=room.clientWidth/2-16,s=slide={who,q,dx:0,left:Math.max(60,x+w),right:Math.max(60,w-x),from:null,sent:null}
  levelBar(s)
- pcVolume.get().then(a=>{s.from=held(Number(a.volume)||0);s.muted=!!a.muted;if(!s.dropped)slideSet(s)}).catch(x=>{if(slide===s)slide=null;s.dropped=true;$('level').hidden=true;hint(x.message)})}
+ pcVolume({slide:'begin'}).then(a=>{
+  if(!a.token||!Number.isFinite(a.volume))throw Error('Check the PC mixer')
+  s.token=a.token;s.from=a.volume;s.muted=a.muted;slideSet(s)
+ }).catch(()=>slideFailed(s))}
+function slideFailed(s){
+ if(slide===s){endSlide(false);hint('Volume slide cancelled. Check the PC mixer.')}
+ else if(s.token)pcVolume({slide:'cancel',token:s.token}).catch(()=>{})}
+async function flushSlide(s){
+ if(!s.token||s.busy||s.done)return
+ clearTimeout(s.timer)
+ const op=s.cancel?'cancel':s.finish?'finish':'move'
+ if(op==='move'&&s.at&&performance.now()-s.at<120){
+  s.timer=setTimeout(()=>flushSlide(s),120);return}
+ const volume=s.sent??s.from
+ s.busy=true;s.at=performance.now()
+ try{
+  await pcVolume({slide:op,token:s.token,volume})
+  if(op==='finish')await pcVolume({slide:'confirm',token:s.token})
+  s.busy=false
+  if(op!=='move'){s.done=true;return}
+  if(s.finish||s.cancel||volume!==s.sent)flushSlide(s)
+  else s.timer=setTimeout(()=>flushSlide(s),1000)
+ }catch{if(op!=='cancel'){s.busy=false;s.cancel=true;slideFailed(s)}}}
 function slideTo(q){const s=slide;s.dx=local(q.x-s.q.x,q.y-s.q.y)[0];if(s.from!=null)slideSet(s)}
 function slideSet(s){ // 200 px is the whole range, or less where the edge of the view is nearer
  const d=Math.sign(s.dx)*Math.max(0,Math.abs(s.dx)-DEAD),room=d<0?s.left/s.from:s.right/(1-s.from)
  const v=d?Math.round(held(s.from+d/Math.min(200,room-DEAD))*100)/100:s.from
- if(v!==(s.sent??s.from)){s.sent=v;pcVolume.set(v)}
+ if(v!==s.sent||s.cancel||s.finish){s.sent=v;flushSlide(s)}
  if(slide===s)levelBar(s)}
 function levelBar(s){const v=s.sent??s.from,l=$('level');l.hidden=false;l.querySelector('b').style.width=(v||0)*100+'%';l.lastChild.textContent=v==null?'…':Math.round(v*100)+'%'+(s.muted?', PC muted':'')}
 function endSlide(keep){ // keep: let go on purpose, so the volume stays
  const s=slide;if(!s)return false
  slide=null;slidAt=performance.now();$('level').hidden=true
- if(!keep){s.dropped=true;s.dx=0;if(s.from!=null)slideSet(s)}
+ s.cancel=!keep;s.finish=keep;flushSlide(s)
  return keep&&Math.abs(s.dx)>DEAD}
 {let grip=null // the same with a finger. It listens first, so that the shortcuts row does not slide along
- addEventListener('pointerdown',e=>{const b=e.target.closest?.('button');if(!slide)grip=e.isPrimary&&loud(b)?{id:e.pointerId,x:e.clientX,y:e.clientY}:null},true)
+ addEventListener('pointerdown',e=>{const b=e.target.closest?.('button');if(!slide)grip=e.isPrimary&&loud(b)?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;if(grip?.id===e.pointerId)b.setPointerCapture(e.pointerId)},true)
  addEventListener('pointermove',e=>{if(e.pointerId!==grip?.id)return
   if(slide?.who!==grip){const[dx,dy]=local(e.clientX-grip.x,e.clientY-grip.y);if(slide||grip.used||Math.abs(dx)<=10||Math.abs(dx)<Math.abs(dy))return;grip.used=true;startSlide(grip,grip)}
   slideTo({x:e.clientX,y:e.clientY})},true)
  for(const n of['pointerup','pointercancel'])addEventListener(n,e=>{if(e.pointerId!==grip?.id)return;const g=grip;grip=null;if(slide?.who===g)endSlide(n==='pointerup');else if(g.used)slidAt=performance.now()},true)
- addEventListener('click',e=>{if(e.isTrusted&&performance.now()-slidAt<120){e.stopPropagation();e.preventDefault()}},true)}
+ addEventListener('click',e=>{if(e.isTrusted&&LOUD.includes(e.target.closest?.('button')?.id)&&performance.now()-slidAt<120){e.stopPropagation();e.preventDefault()}},true)}
 // Speed: what arrives here, and what the PC manages.
 let gauge=0
 function setStats(on){
@@ -1188,7 +1210,7 @@ let locked=false,firm=false,resume=false,touch=null,sending=false
 const line=[],fingers=new Map()
 let again={t:-1e9},told=-1e9
 function lock(v,button){ // the button also shuts out every hand gesture. The middle finger only swaps hands for touch.
- if(v)window.hideWrist?.()
+ if(v){endSlide(false);window.hideWrist?.()}
  if(v&&!window.spliceControl){hint('View only. On the PC, close Splice XR, start it again and type control.');return}
  if(v&&!S[cur].live){hint('No picture from this screen');return}
  if(!v&&touch?.kind==='drag')tell('up',touch.at,null,touch.slot)
@@ -1234,6 +1256,7 @@ async function pump(){
  sending=false}
 // A call or another app can stop the camera's pictures without a word, and a hidden page may never hear that a finger left.
 function letGo(gone){ // gone: the page is hidden or closing, so let go of touches as well
+ if(gone)endSlide(false)
  if(seen.length){const now=performance.now();seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false;show()}
  if(gone&&touch){if(touch.kind==='drag')tell('up',touch.at,null,touch.slot);clearTimeout(touch.timer);touch=null;fingers.clear();$('spot').hidden=true}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)letGo(true)});addEventListener('pagehide',()=>letGo(true))
@@ -1811,7 +1834,7 @@ function press(h,now){
 function strayed(h){const p=h.physical||h,o=h.from||{x:h.x0,y:h.y0};return Math.hypot(p.x-o.x,p.y-o.y)}
 function volumeHand(h,b,now){ // a held pinch on a speaker button slides the volume
  if(h.slid){if(slide?.who===h)slideTo(h);return true}
- if(slide||h.spent||!loud(b))return false
+ if(!b||!loud(b)||slide||h.spent)return false
  const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=Math.abs(dx);if(d<Math.abs(dy)||!(d>45||d>18&&now-h.t0>HAND.drag))return false
  h.slid=true;startSlide(h,{x:h.x0,y:h.y0});slideTo(h);return true}
 function carry(h,now){
@@ -1853,7 +1876,7 @@ function release(h,now){
  if(!h.pin)return
  h.pin=false;busy=false;$('spot').className='';for(const o of S)o.e.classList.remove('drop')
  const m=h.mouse;dropMouse(h)
- if(h.slid){h.slid=false;h.dock=null;if(slide?.who===h)chirp(endSlide(!h.spent)?'click':'cancel');return}
+ if(h.slid){h.slid=false;h.dock=null;if(slide?.who===h)chirp(endSlide(!h.spent&&!shade&&!document.hidden)?'click':'cancel');return}
  if(h.dock){const d=h.dock;h.dock=null;if(d.lift){endLift(h.spent?null:h);return}
   if(h.spent||d.moved||!session)return
   h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();if(hit)chirp('click');return}
