@@ -46,6 +46,7 @@ button,input{font:inherit;color:inherit}
 .ghost canvas{box-shadow:0 0 0 4px #ffffffb0,0 20px 60px #000a!important;opacity:.92}.ghost.wait canvas{animation:wait 1.2s ease-in-out infinite}@keyframes wait{50%{opacity:.5}}
 #dock.lifting #appTree{opacity:.35}
 #shade{position:absolute;inset:0;z-index:30;background:#070c14;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--soft)}#shade[hidden],#stats[hidden]{display:none}#shade p{margin:0}#shade button{min-height:48px;padding:0 22px;border:1px solid #ffffff38;border-radius:99px;background:#ffffff14;color:#fff}
+#veil{position:absolute;inset:0;z-index:29;display:grid;place-content:center;justify-items:start;gap:10px;color:#fff;font-weight:600;pointer-events:none}#veil[hidden]{display:none}#veil i{height:4px;border-radius:4px;background:#ffcf5c}
 #stats{position:absolute;z-index:11;left:50%;top:8px;transform:translateX(-50%);padding:5px 12px;border-radius:12px;background:#070c14c8;color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none}#stage:not(.wide):not(.bare) #stats{top:52px}
 #cards.plans .pick{display:flex;align-items:center;gap:7px;width:auto;padding:0 11px 0 7px;font-size:13px}#cards.plans b{background:#ffffff24!important;color:#fff!important}#cards.plans span{display:inline!important}#cards.plans>div{display:flex;align-items:center}#cards.plans .pick:not(.kept)::after{display:none}#cards.plans .on2 b{background:#fff!important;color:#0c1420!important}
 #dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
@@ -1952,6 +1953,51 @@ function eyeFrame(now,v,handFrame){
   outlineEye(g,g.predict(row).map((v,i)=>v*(i?innerHeight:innerWidth)),now)
  }catch{stopEye('Eye highlighting unavailable. Hands still work.')}
 }
+// Cover to hide: a hand over the front camera hides every screen. A tiny copy of the camera picture is reduced to
+// 48 numbers about fifteen times a second, held for under three seconds and never saved or sent. Only green is read:
+// skin lets red light through, so a covered lens can glow red, but its green stays dark.
+if(!WATCH)gesture('cover','Cover to hide','Hold a hand over the front camera for a second to hide every screen. Tap to bring them back.',false)
+const COVER={every:60,burst:600,keep:2700,steady:2000,before:700,hold:1200,show:200,stall:500}
+let lensNow=null,tiny=null,veil=null
+function lookAt(v,t){
+ tiny||=Object.assign(document.createElement('canvas'),{width:32,height:24}).getContext('2d',{willReadFrequently:true})
+ tiny.drawImage(v,0,0,32,24)
+ const d=tiny.getImageData(0,0,32,24).data,c=new Float32Array(48)
+ for(let y=0;y<24;y++)for(let x=0;x<32;x++)c[(y>>2)*8+(x>>2)]+=d[(y*32+x)*4+1]/16
+ let sum=0,detail=0,low=255,high=0
+ for(let i=0;i<48;i++){sum+=c[i];low=Math.min(low,c[i]);high=Math.max(high,c[i]);if(i%8<7)detail+=Math.abs(c[i]-c[i+1]);if(i<40)detail+=Math.abs(c[i]-c[i+8])}
+ const mean=sum/48;detail/=82
+ return {t,c,mean,detail,flat:mean<170&&detail<3+.05*mean&&high-low<12+.7*mean}} // flat: dark or blurred, nothing to see
+const shift=(a,b,i)=>Math.abs(Math.log((a.c[i]+8)/(b.c[i]+8))),share=(list,f)=>list.length?list.filter(f).length/list.length:0,CELLS=[...Array(48).keys()]
+// Was the picture steady and clear until just now, and did an edge then cross it? A light going out, dimming or
+// exposure change every part at once, and a phone laid down slowly was half covered long before.
+function justCovered(list,p){
+ const first=list[0],b=list.findLast(q=>q.t<=p.t-COVER.before)
+ if(!b||first.t>p.t-COVER.steady||b.flat||b.detail<Math.max(5,1.6*p.detail)||p.mean>.8*b.mean)return false
+ if(share(CELLS,i=>shift(first,b,i)<.2)<.55)return false
+ const gone=CELLS.filter(i=>shift(b,p,i)>.5);if(gone.length<15)return false
+ // The half covered pictures: part of it still as before, part of it already as it ends up. Lamps going out one by one do not look so.
+ // Just one of them, split straight along the rows, can be a light going out while the camera reads them.
+ const half=list.filter(q=>q.t>b.t&&share(gone,i=>shift(b,q,i)<.2)>=.12&&share(gone,i=>shift(b,q,i)>.35&&shift(p,q,i)<.45)>=.15)
+ return half.length>1||half.length===1&&![i=>i>>3,i=>i%8].some(line=>{
+  const rows={};for(const i of gone){const r=rows[line(i)]||=[0,0];r[+(shift(b,half[0],i)>.35)]++}
+  return Object.values(rows).reduce((n,r)=>n+Math.min(...r),0)<=gone.length*.08})}
+function veiled(n){ // shows it building up: the screens darken and a bar fills
+ if(!n){if(veil)veil.hidden=true;return}
+ if(!veil){veil=document.createElement('div');veil.id='veil';veil.setAttribute('role','status');veil.append('Keep covering to hide everything',document.createElement('i'));$('shade').before(veil)}
+ veil.hidden=false;veil.style.background='rgba(7,12,20,'+(.35+.5*n).toFixed(2)+')';veil.lastChild.style.width=Math.round(180*n)+'px'}
+function coverFrame(now,v){
+ const track=stream?.getVideoTracks()[0]
+ if(!can('cover')||shade||WATCH||firm||document.hidden||!wanted||!finder||!track||track.muted||facing!=='user'||v.readyState<2||!v.videoWidth){if(lensNow){lensNow=null;veiled(0)}return}
+ if(!lensNow||lensNow.stream!==stream||lensNow.wide!==v.videoWidth||now-lensNow.t>COVER.stall){lensNow={stream,wide:v.videoWidth,t:now,frame:-1,burst:0,from:0,list:[]};veiled(0)}
+ const k=lensNow;if(v.currentTime===k.frame||now-k.t<COVER.every&&now>k.burst&&k.list.length)return
+ let p;try{p=lookAt(v,now)}catch{lensNow=null;veiled(0);return}
+ const last=k.list.at(-1);k.t=now;k.frame=v.currentTime
+ if(last&&share(CELLS,i=>shift(last,p,i)>.35)>=.12)k.burst=now+COVER.burst // something big moved: look at every picture for a moment
+ if(!p.flat)k.from=0;else if(last&&!last.flat&&justCovered(k.list,p))k.from=now
+ k.list.push(p);while(now-k.list[0].t>COVER.keep)k.list.shift()
+ const held=k.from?now-k.from:0
+ if(held>=COVER.hold){lensNow=null;veiled(0);setShade(true)}else veiled(held>=COVER.show?held/COVER.hold:0)}
 function watch(now){
  const v=$('cam')
  let handFrame=false
@@ -1961,6 +2007,7 @@ function watch(now){
    r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
  }
  if(gaze)eyeFrame(now,v,handFrame)
+ if(lensNow||can('cover'))coverFrame(now,v)
 }
 $('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;s.k=1;s.wide=null;place(s)});spots={};spotsTall={};keepSpots();try{localStorage.removeItem('splice-spots-tall')}catch{};closeOne();seeAll()}
 {const a=keep('splice-ask');keep('splice-ask',null)
