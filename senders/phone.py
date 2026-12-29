@@ -14,9 +14,11 @@ import base64
 import hashlib
 import json
 import os
+import queue
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -37,6 +39,7 @@ from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
 from splicesend.popout import Feed as SideFeed  # noqa: E402
 from splicesend.priority import Budget, Priority  # noqa: E402
+from splicesend.sound import Listener, Mixer, SoundError  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
 
 PHONE_PORT = 8767
@@ -236,7 +239,7 @@ class Phone(Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -339,6 +342,39 @@ class Phone(Handler):
             return self.reply(status=304, ETag=tag, Mode="VIEW")
         return self.reply(now[1], 200, "image/jpeg", Mode="VIEW", ETag=tag, Frame=now[0])
 
+    def play(self):
+        """The PC's sound for as long as the page keeps this one request open. Each block is its length and its
+        rate (4 bytes each), then 16-bit stereo. An empty block says that the PC is silent."""
+        try:
+            q = self.server.sound.open()
+        except SoundError as x:
+            return self.reply(json.dumps({"why": str(x)}).encode(), 409)
+        log = self.server.log
+        log and log.note("sound", "a page is listening", 0.001)
+        try:
+            self.connection.settimeout(8)
+            self.send_response(200)
+            for k, v in (("Content-Type", "application/octet-stream"), ("Cache-Control", "no-store"),
+                         ("X-Content-Type-Options", "nosniff")):
+                self.send_header(k, v)
+            self.end_headers()
+            while True:
+                try:
+                    item = q.get(timeout=.5)
+                except queue.Empty:
+                    item = 0, b""
+                if item is None:
+                    break
+                rate, block = item
+                self.wfile.write(struct.pack("<II", len(block), rate) + block)
+                self.wfile.flush()
+        except OSError:
+            pass
+        finally:
+            self.close_connection = True
+            self.server.sound.close(q)
+            log and log.note("sound", "it stopped", 0.001)
+
     def do_POST(self):
         if self.path == "/mirror" and self.allowed() and self.server.mirror and \
                 (self.headers.get("Origin") or "").lower() == self.server.origin.lower() and secrets.compare_digest(
@@ -363,7 +399,8 @@ class Phone(Handler):
             why = "not your Tailscale account"
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
-                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip")):
+                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip") or
+                (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer")):
             why = "mouse control was not chosen on this PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -391,6 +428,23 @@ class Phone(Handler):
                 except ClipError as x:
                     return self.reply(json.dumps({"why": str(x)}).encode(), 409)
                 log and log.note("clipboard", "replaced from the phone", 0.001)
+                return self.reply(b"{}")
+            if self.path == "/sound":
+                if e != {"play": True}:
+                    raise ValueError
+                return self.play()
+            if self.path == "/mixer":
+                try:
+                    if e == {"get": True}:
+                        return self.reply(json.dumps(self.server.mixer.listing()).encode())
+                    if type(e) is not dict or not {"id"} < set(e) <= {"id", "volume", "muted"} or type(e["id"]) is not str or \
+                            type(e.get("muted", True)) is not bool or type(e.get("volume", 0)) not in (int, float) or \
+                            not 0 <= e.get("volume", 0) <= 1:
+                        raise ValueError
+                    if not self.server.mixer.change(e["id"], e.get("volume"), e.get("muted")):
+                        return self.reply(b'{"why":"That program has no sound any more."}', 409)
+                except SoundError as x:
+                    return self.reply(json.dumps({"why": str(x)}).encode(), 409)
                 return self.reply(b"{}")
             if self.path == "/launch":
                 if type(e) is not dict or set(e) != {"device", "id"} or e["device"] != "pc":
@@ -513,7 +567,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.apps = srv.popouts = srv.icons = srv.clip = None
+    srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -565,6 +619,11 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
             srv.log.note("start", "administrator" if mouse.admin else "normal", 0.001)
         except OSError as e:
             print(f"No click log: {e}")
+        try:
+            srv.sound = Listener(lambda text: srv.log and srv.log.note("sound", text, 0.001))
+            srv.mixer = Mixer()
+        except OSError as e:
+            print(f"No sound: {e}")
     srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)
     srv.speed.start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
