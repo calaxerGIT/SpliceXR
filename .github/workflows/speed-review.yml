@@ -22,9 +22,7 @@ jobs:
           python -m pip install -q --only-binary=:all: --no-deps windows-capture==2.0.1 numpy==2.2.6 opencv-python==4.12.0.88
           cd senders & python -m unittest discover -s tests & cd ..
           python tests\test_window_speed.py
-          python tests\bench_overlap.py
-          python tests\bench_overlap.py --letterbox --ms 30
-          python tests\bench_delivery.py
-          rem python tests\capture_bench.py 960x540
-          python tests\capture_bench.py 1600x900
+          python tests\test_capture_bench.py
+          python tests\check_wgc_age.py 1600x900
+          python tests\check_wgc_age.py 960x540
           exit /b 0
