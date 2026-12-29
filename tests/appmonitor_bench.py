@@ -76,6 +76,7 @@ def main():
 
     wide, high = map(int, (sys.argv[1:] or ["1600x900"])[0].split("x"))
     shell = Shell()
+    ctypes.WinDLL("winmm").timeBeginPeriod(1)      # as phone.py does
     print("resolution change:", resolution(wide, high), flush=True)
     time.sleep(2)
     screen = next(s for s in shell.screens() if s.primary)
@@ -93,7 +94,7 @@ def main():
     def measure(name, trial, key, canvas, times, cancel):
         f = shell.frame(key[0])
         area = max(0, f[0]), max(0, f[1]), min(size[0], f[2]) - max(0, f[0]), min(size[1], f[3]) - max(0, f[1])
-        samples, cost, late, same, errors, last = [], [], [], 0, 0, None
+        samples, cost, work, late, same, errors, last = [], [], [], [], 0, 0, None
         start = clock() + 1
         end = start + 5
         try:
@@ -121,6 +122,8 @@ def main():
                 number = marker(shot[2], shot[0], shot[1])
                 if start <= at < end:
                     cost.append(at - began)
+                    if hasattr(way, "work"):
+                        work.append(way.work)
                     if way.taken and number is not None and times[number]:
                         late.append(at - (time.monotonic() - way.taken) - times[number])
                 samples.append((number, at))
@@ -129,8 +132,20 @@ def main():
             way.close()
         stats = report(times[:], samples, start, end)
         print(json.dumps(dict(trial=trial, method=name, size=f"{area[2]}x{area[3]}", grab_ms_p50=percentile(cost, .5),
-                              grab_ms_p95=percentile(cost, .95), told_time_minus_drawn_ms_p50=percentile(late, .5), unchanged=same,
+                              grab_ms_p95=percentile(cost, .95), work_ms_p50=percentile(work, .5),
+                              work_ms_p95=percentile(work, .95), told_time_minus_drawn_ms_p50=percentile(late, .5), unchanged=same,
                               errors=errors, **stats)), flush=True)
+    still = 0, 0, *size
+    for name in ("copy", "mss"):                   # on a still screen, so without waiting for Windows to draw
+        way, costs = ways[name](screen.device), []
+        for _ in range(60):
+            began = clock()
+            way.grab(size, still)
+            costs.append(clock() - began)
+            time.sleep(.01)
+        way.close()
+        print(json.dumps(dict(method=name, still=True, size=f"{size[0]}x{size[1]}", grab_ms_p50=percentile(costs, .5),
+                              grab_ms_p95=percentile(costs, .95))), flush=True)
     bench.run_trials(mp.get_context("spawn"), size[0] - 16, size[1] - 90, measure)
 
 

@@ -70,6 +70,7 @@ class Duplicator:
         if not sys.platform.startswith("win"):
             raise CaptureError("Windows only")
         self._held, self._dup, self._last, self.taken = [], None, None, None
+        self.work = 0.0      # seconds the last new picture took, without the wait for it
         self._clock = ctypes.WinDLL("kernel32")
         ticks = ctypes.c_longlong()
         self._clock.QueryPerformanceFrequency(ctypes.byref(ticks))
@@ -154,6 +155,7 @@ class Duplicator:
                 if time.monotonic() > until:
                     raise CaptureError("no picture yet")
                 continue
+            began = time.monotonic()
             _need(code, "the monitor changed" if code == _LOST else "picture")
             picture = self._new()
             try:
@@ -182,7 +184,7 @@ class Duplicator:
                     raise CaptureError("no picture yet")
                 continue
             self.taken = self._when(info.present if self._last else 0)   # the first one shows how it is now
-            self._last = (size, area), (width, height, data)
+            self._last, self.work = ((size, area), (width, height, data)), time.monotonic() - began
             return self._last[1]
 
     def _when(self, present):

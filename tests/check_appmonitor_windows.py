@@ -98,6 +98,7 @@ def run(full, crash):
             assert s.reach(x, y, True)
             if crash:                      # forget everything, as a new start would
                 m._stop.set()
+                s._let_go_of_pictures()    # one program may duplicate a monitor only once
                 recover(journal, shell)
             else:
                 began = time.monotonic()
