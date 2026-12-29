@@ -63,6 +63,10 @@ class PhoneLink(unittest.TestCase):
                 pass
         self.assertEqual(self.srv.sent, {})
         self.assertEqual(self.ask("/frame/5", **{**mine, "X_Splice_Viewer": "other123"})[0], 200)
+        # The client can finish reading before flow() records the successful write.
+        deadline = time.monotonic() + 1
+        while 5 not in self.srv.sent and time.monotonic() < deadline:
+            time.sleep(.005)
         self.assertEqual(self.srv.sent, {5: 1})
 
     def test_launch_is_fixed_and_pc_only(self):
