@@ -13,7 +13,7 @@ const source=section('const HAND=', 'function readHands')+
  section('function tell(kind','async function pump()')
 function setup(){
  return Function(`
- let enabled=true,seen=[],two=null,busy=false,handRuns=0,shade=false,firm=false,active=true,session=null,
+ let enabled=true,seen=[],two=null,busy=false,handRuns=0,shade=false,firm=false,active=true,session=null,video=null,
  solo=true,handed=2,yaw=0,pitch=0,sx=0,sy=0,cur=0,sending=true,lostAt=-1e9
  const line=[],S=[{e:{classList:{remove(){}}}}],document={elementsFromPoint:()=>[]}
  const $=()=>({videoWidth:1000,videoHeight:1000}),handMouse=()=>enabled,inside=()=>true,

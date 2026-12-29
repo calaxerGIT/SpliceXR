@@ -53,6 +53,7 @@ button,input{font:inherit;color:inherit}
 @media(prefers-reduced-motion:reduce){#cards button{animation:none}}
 #eyeDot{position:fixed;pointer-events:none;z-index:100;width:22px;height:22px;border:4px solid white;box-shadow:0 0 0 4px #07111f;border-radius:50%;background:#ffb457;transform:translate(-50%,-50%)}
 .panel.eyeOutline canvas{outline:6px solid #ffb457;outline-offset:10px}
+#cards:not(.list) .here{display:flex;align-items:center;gap:7px;width:auto;padding:0 11px 0 7px;font-size:13px}#cards:not(.list) .here span{display:inline}#cards .here b{background:#66e3cb}#cards .here::after{display:none!important}
 </style></head><body>
 <style>
 header{padding:14px 16px 10px;max-width:1240px;margin:auto}
@@ -176,7 +177,7 @@ const ICON={layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect
  into:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 7.5v6M9.5 11l2.5 2.5 2.5-2.5M9 20.5h6"/>',less:'<path d="M6 12h12"/>',more:'<path d="M6 12h12M12 6v12"/>',fresh:'<path d="M12 4v10M8 10.5l4 4 4-4M5 19.5h14"/>',
  one:'<path transform="translate(-1.5 2.6) scale(.9)" d="M7.2 13V7a1.4 1.4 0 0 1 2.8 0v4M10 11V5a1.4 1.4 0 0 1 2.8 0v6M12.8 11V5.8a1.4 1.4 0 0 1 2.8 0V12M15.6 12V8.6a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8c-2.6 0-4.2-1-5.4-2.9l-3-4.6a1.4 1.4 0 0 1 2.3-1.6l1.5 1.9"/><text x="20.3" y="9.2" text-anchor="middle" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">1</text>',two:'<path transform="translate(-1.5 2.6) scale(.9)" d="M7.2 13V7a1.4 1.4 0 0 1 2.8 0v4M10 11V5a1.4 1.4 0 0 1 2.8 0v6M12.8 11V5.8a1.4 1.4 0 0 1 2.8 0V12M15.6 12V8.6a1.4 1.4 0 0 1 2.8 0V15a5.8 5.8 0 0 1-5.8 5.8c-2.6 0-4.2-1-5.4-2.9l-3-4.6a1.4 1.4 0 0 1 2.3-1.6l1.5 1.9"/><text x="20.3" y="9.2" text-anchor="middle" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif" fill="currentColor" stroke="none">2</text>',
  all:'<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
- linux:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'}
+ linux:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',video:'<rect x="6.5" y="2.5" width="11" height="19" rx="2.4"/><path d="M10.3 9.2l4.4 2.8-4.4 2.8z" fill="currentColor"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'}
 const svg=(n,z=18)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`
 function face(b,icon,name){if(b.dataset.icon===icon)return;b.dataset.icon=icon;b.innerHTML=svg(icon);if(name){b.setAttribute('aria-label',name);b.title=name}}
 for(const[i,n,name]of[['layouts','layouts','Layouts'],['hideall','hide','Hide everything'],['clipb','clip','Clipboard'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
@@ -428,7 +429,7 @@ function present(s,pic){ // show it now, or at the display refresh nearest to it
  if(!most)reveal(s,Infinity);else{if(s.held.length>6)s.held.shift().close();s.raf||=requestAnimationFrame(t=>reveals(s,t))}}
 function reveals(s,t){s.raf=0;reveal(s,steering()?Infinity:t+8);if(s.held.length)s.raf=requestAnimationFrame(t=>reveals(s,t))}
 function reveal(s,t){ // the newest one whose time has come. Older ones are not shown any more
- if(s.gone||s.paused||shade){drop(s);return}
+ if(s.gone||s.paused||s.rest||shade){drop(s);return}
  let pic=null;for(const p of s.held)if(p.due<=t&&(!pic||p.num>pic.num))pic=p
  if(!pic)return
  s.held=s.held.filter(p=>p.num>pic.num||(p!==pic&&p.close(),false))
@@ -443,7 +444,7 @@ async function taken(s,res,vid){ // draws the picture unless a newer one is alre
  const num=Number(res.headers.get('Frame')),t=performance.now(),blob=await res.blob(),took=performance.now()-t
  s.slow=(s.slow||0)*.9+took*.1;s.bytes=(s.bytes||0)+blob.size
  // A faster lane can win during either download or decode.
- const stale=()=>s.paused||shade||s.gone||vid!==s.vid||num&&num<=s.num
+ const stale=()=>s.paused||s.rest||shade||s.gone||vid!==s.vid||num&&num<=s.num
  if(stale())return false
  const pic=await createImageBitmap(blob)
  if(stale()){pic.close();return false}
@@ -452,7 +453,7 @@ async function taken(s,res,vid){ // draws the picture unless a newer one is alre
  const all=performance.now()-t;s.load=(s.load||all)*.9+all*.1;return pic}
 async function lane(s,i,q){ // one more request on its way, for as long as the picture keeps moving
  s.lanes=(s.lanes||0)+1;const c=new AbortController();s.extra.add(c)
- try{while(!s.gone&&!s.paused&&!shade&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
+ try{while(!s.gone&&!s.paused&&!s.rest&&!shade&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
   const vid=s.vid,t=setTimeout(()=>c.abort(),6000),began=performance.now()
   try{const res=await fetch('/frame/'+i,{...flowing(s,q,s.pinVisible),signal:c.signal});trip(s,res,began)
    if(res.status===304)continue
@@ -473,7 +474,7 @@ async function follow(s,i){
   if(still||!front)s.swift=false;else if(!s.swift&&s.slow>55){s.swift=start;s.slow=20}else if(s.swift&&s.slow<9&&start-s.swift>12000)s.swift=false
   const q=front?s.swift||light?'swift':'full':'preview',flows=front&&s.flow!==false
   let wait=0
-  if(s.paused||shade){mode=tag='';await sleep(60000);continue}
+  if(s.paused||s.rest||shade){mode=tag='';await sleep(60000);continue}
   if(document.hidden){await sleep(500);continue}
   if(q!==mode){mode=s.mode=q;tag='';anew(s)}
   if(flows&&!still)while((s.lanes||0)<lanes(s)-1)lane(s,i,q)
@@ -483,13 +484,13 @@ async function follow(s,i){
    const res=await fetch('/frame/'+i,{...(flows?flowing(s,q,fast):{headers:{...about(s),'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error'}),signal:controller.signal})
    if(flows&&res.ok&&res.headers.get('Mode')==='VIEW'&&!res.headers.get('Frame'))s.flow=false // an older sender
    if(flows)trip(s,res,start)
-   if(controller.signal.aborted||s.paused||shade){tag='';continue}
+   if(controller.signal.aborted||s.paused||s.rest||shade){tag='';continue}
    if(res.status===304)wait=0
    else if(res.ok&&res.headers.get('Mode')==='VIEW'){const at=performance.now();tag=res.headers.get('ETag')||'';const pic=await taken(s,res,vid);if(!pic)continue;if(controller.signal.aborted){pic.close();tag='';continue}if(s.fresh)s.moved=changed=at;s.off=false;s.n0||=performance.now();if(s.none){s.none=false;s.syncSwitch();if(fit&&!solo)seeAll()}if(s.gone){pic.close();return}present(s,pic);if(s.then){const f=s.then;s.then=null;f(s)}}
    else if(s.pop&&res.status===404){if(!s.gone)unpop(s);return}
    else{if(res.ok&&!s.side&&i>0&&!s.n0&&!s.none){s.none=true;s.syncSwitch();if(S[cur]===s)select(0);if(fit&&!solo)seeAll(true)}
     s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
-  }catch{tag='';if(vid===s.vid)anew(s);if(s.paused||shade||s.gone)continue;s.off=true;frame(s,null);wait=1500}
+  }catch{tag='';if(vid===s.vid)anew(s);if(s.paused||s.rest||shade||s.gone)continue;s.off=true;frame(s,null);wait=1500}
   finally{clearTimeout(timeout);s.request=null}
   // Measure from request start. Slow links never build a queue of frames.
   const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
@@ -612,7 +613,7 @@ setInterval(()=>{
  }
 },100)
 setInterval(async()=>{
- if(!pinned.size||document.hidden||session||tracking)return
+ if(!pinned.size||document.hidden||session||tracking||video)return
  tracking=true
  try{
   const list=await appRequest('apps',null,new AbortController())
@@ -682,7 +683,7 @@ function setStats(on){
  let last=null,pc=null,busy=false
  const read=async()=>{
   const s=S[cur],t=performance.now(),now={s,t,n:s.count||0,b:s.bytes||0,h:handRuns},slot=s.pop?s.slot:s===discord?5:cur
-  if(REAL&&!busy&&!shade&&!document.hidden){busy=true;fetch('/speed',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3000)}).then(r=>r.ok?r.json():null).then(j=>{const v=j?.[slot];if(!v)return;v.t=performance.now();v.slot=slot
+  if(REAL&&!busy&&!shade&&!video&&!document.hidden){busy=true;fetch('/speed',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3000)}).then(r=>r.ok?r.json():null).then(j=>{const v=j?.[slot];if(!v)return;v.t=performance.now();v.slot=slot
     if(pc?.slot===slot&&v.taken>=pc.taken){const d=(v.t-pc.t)/1000,k=v.taken-pc.taken,m=v.made-pc.made;v.say=`PC takes ${(k/d).toFixed(0)}/s in ${k?((v.grab-pc.grab)/k*1000).toFixed(0):'-'} ms, packs in ${m?((v.encode-pc.encode)/m*1000).toFixed(0):'-'} ms`}
     pc=v}).catch(()=>{}).finally(()=>busy=false)}
   if(last?.s===s){const d=(t-last.t)/1000
@@ -690,6 +691,29 @@ function setStats(on){
   else $('stats').textContent=s.n+'  measuring…'
   last=now}
  read();gauge=setInterval(read,1000)}
+// Videos: a page of its own over the room (youtube.js), with YouTube's player. Meanwhile the PC's pictures rest.
+let video=null,videoFrom=null,videoOpening=false
+const everyScreen=()=>new Set([...S,...pops.values(),...(discord?[discord]:[])])
+async function openVideo(){
+ if(video||videoOpening)return
+ videoOpening=true;let app
+ try{app=await import('./youtube.js')}catch{hint('Videos could not be opened. Reload the page.');return}finally{videoOpening=false}
+ if(video||shade)return
+ dismissApps();videoFrom={full,screen:solo?S[cur]:null};closeOne()
+ video={view:()=>'video opens',press:()=>({})};for(const n of['say','aim','carry','release','drop','close'])video[n]=()=>{} // until its page is there
+ seen.forEach(h=>{h.spent=true;release(h)});two=null;busy=false
+ turn=0;setFull(true);room.inert=true;$('tip').hidden=true
+ for(const s of everyScreen()){s.rest=true;s.request?.abort();s.extra?.forEach(c=>c.abort());drop(s)}
+ const opening=video
+ const api=await app.open({stage,before:$('hands'),player:window.splicePlayer||null,close:closeVideo,
+  icon:async()=>{const b=document.createElement('b');await dress(b,'youtube');return b.querySelector('img')?.src}})
+ if(video!==opening){api.close();return}
+ video=api}
+function closeVideo(){
+ if(!video)return
+ const v=video,from=videoFrom;video=null;v.close();room.inert=false
+ for(const s of everyScreen()){s.rest=false;s.wake?.()}
+ setFull(from.full);const i=S.indexOf(from.screen);if(i>=0&&!hid(S[i]))openOne(i);else if(fit)seeAll(true)}
 function canBrowse(){return !!window.spliceApps}
 function dismissApps(){
  endLift()
@@ -863,6 +887,8 @@ function browseApps(){
    const item=matches.find(w=>pinned.has(w.id)&&!used.has(w.id))||matches.find(w=>!used.has(w.id))||matches[0]
    if(item)used.add(item.id)
    row(label,icon,color,item,key)
+   if(key==='youtube'&&REAL&&window.spliceControl){ // the one above opens YouTube on the PC, this one plays on the phone. It keeps its name, so they are not mixed up
+    const b=tile('video','Videos',openVideo,'Videos, played on this phone');b.classList.add('here');b.title='Videos on this phone'}
   }
   for(const w of items)if(more||(!used.has(w.id)&&pinned.has(w.id)))row(w.title,(w.title.split(/ [-—–] /).pop().trim()[0]||'•').toUpperCase(),'#66e3cb',w)
  }
@@ -943,7 +969,7 @@ function closeOne(keep){
  layout()
 }
 let leaving=false
-function hint(t){$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,Math.max(2200,t.length*45))}
+function hint(t){if(video){video.say(t);return}$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,Math.max(2200,t.length*45))}
 let painted=null,paintStyle=''
 function paint(){ // the opened screen, fitted to the space
  if(!solo)return
@@ -1112,8 +1138,8 @@ $('full').onclick=()=>setFull(!full,true)
 $('turn').onclick=()=>{if(column){column=false;vertical(false)}turn=turn===1?-1:turn===-1?0:1;if(solo)upright=!turn;full=true;layout()} // one way, the other way, upright
 $('typeb').onclick=()=>{turn=0;bare=false;stage.classList.add('typing');layout();$('text').focus()} // the bar is only there while it is in use
 $('text').onblur=()=>stage.classList.remove('typing')
-addEventListener('keydown',e=>{if(e.key==='Escape'&&(full||session)){if(session){dismissApps();return}solo?closeOne():setFull(false)}})
-document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)return;if(leaving){leaving=false;return}if(solo)closeOne();else if(full)setFull(false)})
+addEventListener('keydown',e=>{if(e.key==='Escape'&&(full||session)){if(video){closeVideo();return}if(session){dismissApps();return}solo?closeOne():setFull(false)}})
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement||video)return;if(leaving){leaving=false;return}if(solo)closeOne();else if(full)setFull(false)})
 // When the phone itself is turned, the page is already the right way up, so drop our own turn.
 // Ask which way up the page is (side), not its size: iPhones report the new size late.
 $('tall').onclick=()=>vertical(!column);$('tall').setAttribute('aria-pressed',column)
@@ -1170,7 +1196,7 @@ let last=0
 function tick(t){
  if(t-last>120&&!document.hidden){last=t
   draw(S[cur]);paint();draw(S[(t/480|0)%S.length]) // the selected screen refreshes faster, as in the app
-  if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
+  if(byLook&&!solo&&!video&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
    if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
  watch(t)
  requestAnimationFrame(tick)}
@@ -1243,7 +1269,7 @@ function turned(e){
  const x=-(Math.cos(a)*Math.sin(c)+Math.sin(a)*Math.sin(b)*Math.cos(c)),y=-(Math.sin(a)*Math.sin(c)-Math.cos(a)*Math.sin(b)*Math.cos(c)),z=-Math.cos(b)*Math.cos(c)
  const h=Math.atan2(x,y)/rad,v=Math.asin(Math.max(-1,Math.min(1,z)))/rad
  // In 1h mode the phone's movement turns the view as well. In 2h mode it is ignored.
- if(!base||drag||pinch||busy==='view'||heard<aiming||wanted&&handed===2){base={h:h-yaw,v:v-pitch};return} // dragging or jumping sets a new starting point
+ if(!base||drag||pinch||video||busy==='view'||heard<aiming||wanted&&handed===2){base={h:h-yaw,v:v-pitch};return} // dragging or jumping sets a new starting point
  const near=d=>((d%360)+540)%360-180
  yaw+=near(h-base.h-yaw)*.4;yaw=near(yaw);pitch+=(v-base.v-pitch)*.4;view()
 }
@@ -1439,8 +1465,8 @@ function readHands(list,now){
   const was=left[0]?.m[9],score=m=>{const p=m[9],edge=Math.min(p.x,1-p.x,p.y,1-p.y)
    return Math.hypot(p.x-.5,p.y-.5)+(edge<.08?.5:0)-(was&&Math.hypot(p.x-was.x,p.y-was.y)<.12?.15:0)}
   list=[list.reduce((a,b)=>score(b)<score(a)?b:a)]}
- const shown=solo?S[cur]:null;if(shown!==lastView){if(shown&&lastView!==undefined)settled=now+HAND.settle;lastView=shown
-  for(const h of seen)if(h.pin&&h.mouse){dropMouse(h);h.spent=true}} // it was aimed at the screen before
+ const shown=video?video.view():solo?S[cur]:null;if(shown!==lastView){if(shown&&lastView!==undefined)settled=now+HAND.settle;lastView=shown
+  for(const h of seen)if(h.pin&&(h.mouse||h.video)){dropMouse(h);h.spent=true}} // it was aimed at the screen before
  let up=false,all=false;seen=[]
  for(const m of list){
   const q=m.map(p=>({x:p.x*asp,y:p.y,z:p.z*asp})),palm=Math.max(far(q[0],q[9])*.6,far(q[5],q[17]),.01),gap=far(q[4],q[8])/palm
@@ -1494,6 +1520,11 @@ function readHands(list,now){
   const p=seen.find(h=>h.pin&&h.dock&&h.at===now);if(p)carry(p,now)
   aimDock(p||seen.find(h=>!h.wait));show();return}
  const clap=clapped(now)
+ if(video){two=null;busy=false // the video page takes them too
+  if(meeting(now))for(const h of seen)if(h.pin)h.spent=true
+  if(clap||all){seen.forEach(h=>h.spent=true);closeVideo();show();return}
+  const p=seen.find(h=>h.pin&&h.at===now);if(p?.video&&!p.spent)video.carry(p,now)
+  video.aim(p||seen.find(h=>!h.wait));show();return}
  if(all&&!clap&&solo&&handed===2){ // in 2h, the pinky only undoes the zoom and the screen stays open
   seen.forEach(h=>{dropMouse(h);h.spent=true});two=null;busy=false;sz=1;sx=sy=0;paint();hint(S[cur].n+' fitted');show();return}
  if(clap||all){
@@ -1558,6 +1589,8 @@ function press(h,now){
  h.from=h.physical&&{...h.physical}
  if(session){const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{at,hit:dockHit(at),from:tree.scrollLeft}});return}
  h.dock=null
+ if(video){const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,corner:null,x1:null,screen:-1,t0:now,x0:h.x,y0:h.y});h.video=video.press(at);return}
+ h.video=null
  const pc=handMouse(),from=openAim(h,now)
  const e=aimed(h,pc?from:h)
  h.mouse=null
@@ -1607,6 +1640,9 @@ function release(h,now){
  if(!h.pin)return
  h.pin=false;busy=false;$('spot').className='';for(const o of S)o.e.classList.remove('drop')
  const m=h.mouse;dropMouse(h)
+ if(h.video){const v=h.video;h.video=null;if(!video)return
+  if(h.spent||!(now-h.t0>=HAND.glimpse))video.drop(v);else{h.flash=now+HAND.flash;video.release(h,v,now)}
+  return}
  if(h.dock){const d=h.dock;h.dock=null;if(d.lift){endLift(h.spent?null:h);return}
   if(h.spent||d.moved||!session)return
   h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();return}
@@ -1678,7 +1714,7 @@ eyeButton.onclick=()=>{
  eyeStatus('Turn sideways and use the front camera in the room.')
 }
 function eyeReady(){
- return !shade&&!WATCH&&side.matches&&!turn&&!document.hidden&&stream&&facing==='user'&&!solo&&!locked&&!session&&!firm
+ return !shade&&!video&&!WATCH&&side.matches&&!turn&&!document.hidden&&stream&&facing==='user'&&!solo&&!locked&&!session&&!firm
 }
 async function loadEye(g){
  g.loading=true;g.abort=new AbortController()
@@ -1826,13 +1862,13 @@ const near2=n=>Math.round(n*100)/100
 async function mirror(){
  for(let wait=0;;){
   await new Promise(f=>setTimeout(f,wait));if(document.hidden){wait=1000;continue}
-  const s0=S[cur],net=[S.reduce((n,s)=>n+(s.count||0),0),Math.round(s0.trip||0),Math.round(s0.load||0),s0.mode==='swift'?1:0],v=shade?{w:room.clientWidth,h:room.clientHeight,hide:1}:{net,w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
+  const s0=S[cur],net=[S.reduce((n,s)=>n+(s.count||0),0),Math.round(s0.trip||0),Math.round(s0.load||0),s0.mode==='swift'?1:0],v=shade||video?{w:room.clientWidth,h:room.clientHeight,hide:1}:{net,w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
    s:S.map(s=>[s.n,near2(s.y),near2(s.p),s.pop?s.slot:0,near2(s.k||1),hid(s)?1:0]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on,ring:near2(h.ring||0)})),
    spot:$('spot').hidden?null:[$('spot').style.transform.match(/-?[\d.]+/g).map(n=>Math.round(n)),$('spot').className]}
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
    const a=r.ok?await r.json():{};wait=a.watching?60:2000
    if(a.build&&window.spliceBuild&&a.build!==window.spliceBuild&&$('fresh').hidden){
-    if(stream||moving||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
+    if(stream||moving||video||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
     else location.reload()}}catch{wait=3000}}}
 // The live view window reloads itself when this page has been updated on the PC.
 async function stayNew(){const get=()=>fetch('/',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.text():'').catch(()=>''),was=await get()
