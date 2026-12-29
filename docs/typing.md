@@ -7,9 +7,9 @@ These are standalone parts. The phone page and server do not load them yet.
 Serve `room/type.js` as a same-origin script on the owner's phone page. Mount it only when the PC has granted typing permission and the user has selected a specific window. Show which window will receive input. Keep the target fixed for this panel's lifetime.
 
 ```js
-const panel = window.spliceTyping(container, async action => {
+const panel = window.spliceTyping(container, async (action, signal) => {
   const response = await fetch('/type', {
-    method: 'POST',
+    method: 'POST', signal, redirect: 'error', cache: 'no-store',
     headers: {'Content-Type': 'application/json', 'X-Splice-Control': controlToken},
     body: JSON.stringify({target: selectedWindowToken, ...action})
   });
@@ -17,9 +17,9 @@ const panel = window.spliceTyping(container, async action => {
 });
 ```
 
-Here `selectedWindowToken` is a constant captured when opening the panel. The example assumes a future POST route. The panel itself makes no requests. The callback receives either `{text}` or `{key}`. Only literal `true` confirms success. A failure leaves the draft available. A successful text send clears the unchanged draft. Key actions leave it alone.
+Here `selectedWindowToken` is a constant captured when opening the panel. The example assumes a future POST route. The panel itself makes no requests. The callback receives either `{text}` or `{key}`. Only literal `true` confirms success. Timeout after five seconds or destruction aborts the request. The PC may already have typed part of it. Never retry automatically. A failure leaves the draft available. A successful text send clears the unchanged draft. Key actions leave it alone.
 
-Call `panel.close()` when hiding the panel, including Hide everything. Call `panel.open()` to return to the same draft. Use `panel.destroy()` on target changes, loss of permission or removal. This drops the draft and listeners. Keep room gestures and global key handlers away from panel events. Exclude the panel and its text from the friends mirror.
+Call `panel.close()` when hiding the panel, including Hide everything. Call `panel.open()` to return to the same draft. Use `panel.destroy()` on target changes, loss of permission or removal. This drops the draft and listeners. Page listeners in the capture phase must ignore events from the panel (check event.composedPath()). Keep room gestures and global key handlers away from panel events. Exclude the panel and its text from the friends mirror.
 
 Tap the text box for the iPhone keyboard and its dictation. Return edits the draft. Send types it. The separate Enter button acts immediately on the PC. Mic uses browser speech recognition, which may send audio to the browser maker. The notice appears before use. Recognition needs browser support and permission. Review or edit the words before tapping Send. Editing, closing or hiding the page stops recognition. The panel never saves drafts to local storage. Browser and keyboard services have their own privacy settings.
 

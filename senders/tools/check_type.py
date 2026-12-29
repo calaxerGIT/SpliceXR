@@ -27,7 +27,8 @@ def check(page):
     }""")
     page.add_script_tag(path=SCRIPT)
     page.evaluate("""() => {
-      window.panel = spliceTyping(document.querySelector('main'), async action => {
+      window.panel = spliceTyping(document.querySelector('main'), async (action, signal) => {
+        window.signal = signal;
         sent.push(action);
         if (accept === 'reject') throw Error('failed');
         if (accept === 'wait') return new Promise(resolve => window.finish = resolve);
@@ -60,6 +61,7 @@ def check(page):
     for outcome in ("reject", False):
         page.evaluate("value => window.accept = value", outcome)
         tap("Send")
+        assert "already" in status.inner_text()
         assert "failed" in status.inner_text() and box.input_value() == "Edited 😀"
     page.evaluate("window.accept = true")
     tap("Send")
@@ -102,7 +104,23 @@ def check(page):
     box.fill("second")
     page.evaluate("finish(true)")
     assert box.input_value() == "second"
+    page.evaluate("""() => {
+      window.leaks = 0;
+      for (const type of ['keydown','input','paste','touchstart','pointerdown','click']) {
+        document.addEventListener(type, () => leaks++);
+        const box = document.querySelector('main div').shadowRoot.querySelector('textarea');
+        if (!box.dispatchEvent(new Event(type, {bubbles:true, composed:true, cancelable:true}))) leaks++;
+      }
+    }""")
+    assert not page.evaluate("leaks")
+    tap("Send")
+    page.wait_for_function("signal.aborted", timeout=6000)
+    assert "already" in status.inner_text() and page.locator("#send").is_enabled()
+    page.evaluate("finish(true)")
+    assert box.input_value() == "second" and page.evaluate("sent.length") == 13
+    tap("Send")
     page.evaluate("panel.destroy()")
+    assert page.evaluate("signal.aborted")
     assert not page.evaluate("store.length") and not requests and not errors
     print("Typing panel checks passed")
 
