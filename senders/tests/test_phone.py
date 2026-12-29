@@ -114,6 +114,28 @@ class PhoneLink(unittest.TestCase):
         self.assertEqual([program(n, tree) for n in (3, 4, 5, 6, 7, 8, 9, 50)],
                          ["Stremio", "Stremio", "Brave", "Ableton Live", "Msedgewebview2", "Winamp", "Msedgewebview2", None])
 
+    def test_the_mixer_counts_the_windows_of_each_program(self):
+        """Two windows of one program are one row, a helper process counts for its program, and no path leaves the PC."""
+        import threading
+        from unittest.mock import MagicMock, Mock, patch
+        from splicesend import sound
+        tree = {1: ("explorer", 0), 5: ("chrome", 1), 6: ("chrome", 5), 7: ("spotify", 1), 8: ("stremio-shell-ng", 1), 9: ("msedgewebview2", 8)}
+        com = MagicMock()
+        com.__enter__.return_value = com
+        com.number.return_value = 0
+
+        def listing(owners):
+            m = sound.Mixer.__new__(sound.Mixer)
+            m._lock, m._codes, m._owners = threading.Lock(), {}, owners
+            m._sessions = lambda com, processes: (None, {sound.program(n, processes): [1] for n in (6, 7, 9)}, {"Chrome"})
+            with patch.object(sound, "_processes", return_value=tree), patch.object(sound, "_Com", return_value=com):
+                return m.listing()["apps"]
+        apps = listing(lambda: [5, 5, 8, 1])
+        self.assertEqual([(a["name"], a["windows"]) for a in apps], [("Chrome", 2), ("Spotify", 0), ("Stremio", 1)])
+        self.assertEqual({k for a in apps for k in a}, {"id", "name", "volume", "muted", "playing", "windows"})
+        gone = Mock(side_effect=OSError)
+        self.assertTrue(all("windows" not in a for a in listing(gone) + listing(None)))
+
     def test_sound_and_mixer_need_control_and_stop_with_the_page(self):
         import queue
         from unittest.mock import Mock
