@@ -52,6 +52,7 @@ PLAYER_PORT = 8769     # the page around YouTube's player, on this PC
 PLAYER_LINK = 8447     # its port on the Tailscale address, so that for a browser it is another site than the phone page
 APP = {"/youtube.js": "text/javascript; charset=utf-8", "/youtube.css": "text/css; charset=utf-8"}
 PAGE = [ROOM / n for n in ("index.html", "youtube.js", "youtube.css")]
+SOUNDS = ("waiting for a tap", "switched off", "stopped by the phone", "connecting", "playing", "on, nothing to play")
 SIDE = 5                                  # the slot after the relay's own five
 POPS = {f"/frame/{i}": i for i in range(6, 11)}   # windows pulled out of the desktop
 PROGRAM = ("Discord.exe", "Discord")      # gets a tall screen of its own while its window is open
@@ -397,6 +398,10 @@ class Phone(Handler):
                 if type(state) is not dict:
                     raise ValueError
                 self.server.speed.heard(state.get("net"))
+                said = state.get("sound")
+                if said in SOUNDS and said != self.server.said:      # only fixed words, and only when it changes
+                    self.server.said = said
+                    self.server.log and self.server.log.note("phone sound", said, .001)
             except (ValueError, TypeError):
                 return self.reply(status=400)
             return self.reply(json.dumps({"watching": self.server.mirror.put(body), "build": build_of(PAGE)}).encode())
@@ -621,6 +626,7 @@ def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None,
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
     srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.youtube = None
+    srv.said = None
     srv.player_address = lambda: None      # where the video player is, while it can be reached
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}

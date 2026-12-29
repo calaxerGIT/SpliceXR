@@ -64,7 +64,7 @@ class Mix:
 
 
 tone, mix = Tone(), Mix()
-srv = phone.phone_server(phone.server(port=0).desk, "me@example.com", port=0, mouse=object(), origin=ORIGIN)
+srv = phone.phone_server(phone.server(port=0).desk, "me@example.com", port=0, mouse=object(), origin=ORIGIN, mirror=phone.Mirror())
 srv.sound, srv.mixer = tone, mix
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 hiccup = [0]
@@ -108,7 +108,8 @@ LISTEN = """async s=>{const ears=window.EARS,gainer=window.GAIN,a=ears.createAna
  gainer.disconnect(a);return{quiet:quiet/n,peak,hz:Math.round(ups/len*ears.sampleRate),state:window.STATE}}"""
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=os.environ.get("CHROMIUM"), args=["--no-sandbox"])
+    b = p.webkit.launch() if os.environ.get("ENGINE") == "webkit" else p.chromium.launch(
+        executable_path=os.environ.get("CHROMIUM"), args=["--no-sandbox"])
     g = b.new_page(viewport={"width": 852, "height": 393}, has_touch=True)
     errors = []
     g.on("pageerror", lambda e: errors.append(str(e)))
@@ -117,11 +118,16 @@ with sync_playwright() as p:
     g.goto(f"http://127.0.0.1:{proxy.server_port}/")
     g.wait_for_timeout(800)
     assert g.evaluate("[mixer.hidden,document.querySelector('#soundb').getAttribute('aria-pressed')]") == [False, "false"] and not tone.opened
-    g.locator("#listen").tap()
+    g.on("console", lambda m: print("  page:", m.text))
+    g.wait_for_timeout(1200)
+    print("before a tap:", srv.said, len(tone.out))
+    assert srv.said == "waiting for a tap" and not tone.out
+    g.locator("#now").tap(force=True)                 # a first tap anywhere
     g.wait_for_timeout(2500)
     a = g.evaluate(LISTEN, 4)
     print("playing:", a, g.inner_text("#soundNote"))
     assert abs(a["hz"]-440) < 6 and a["quiet"] < .02 and .3 < a["peak"] < .42
+    assert srv.said == "playing"
     hiccup[0] = .8
     g.wait_for_timeout(3000)
     a = g.evaluate(LISTEN, 3)
@@ -174,7 +180,17 @@ with sync_playwright() as p:
     seen = mix.asked
     g.wait_for_timeout(3000)
     assert mix.asked == seen
-    g.evaluate("setShade(false)")
+    assert g.evaluate("localStorage.getItem('splice-sound')") is None
+    g.locator("#unshade").tap()
+    g.wait_for_timeout(1500)
+    print("shown again: listeners", len(tone.out))
+    assert len(tone.out) == 1
+    g.locator("#heard").tap()
+    g.wait_for_timeout(1500)
+    assert not tone.out and g.evaluate("localStorage.getItem('splice-sound')") == "off"
+    g.locator("#now").tap(force=True)
+    g.wait_for_timeout(1000)
+    assert not tone.out                              # switched off stays off
     g.evaluate("scrollTo(0,0)")
     g.evaluate("document.querySelector('#soundb').click()")       # allowed now: the phone has already let sound start
     g.wait_for_timeout(1500)
@@ -182,6 +198,7 @@ with sync_playwright() as p:
     assert len(tone.out) == 1
     g.close()
     time.sleep(1.5)
+    print("last words:", srv.said)
     print("page closed: listeners", len(tone.out), "| errors", errors)
     assert not tone.out and not errors
     b.close()

@@ -125,7 +125,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit"></button><button id="fresh" hidden></button><div id="now" aria-live="polite">PC 2</div>
 <div id="zoom"><button id="zout" aria-label="Zoom out"></button><button id="zin" aria-label="Zoom in"></button></div><button id="live" hidden aria-label="Stop camera"></button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
 <div id="modes" role="group" aria-label="Hand mode"><button id="tall" hidden aria-label="Fit the screens to an upright phone" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9h12M6 15h12"/></svg></button><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false"></button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false"></button></div>
-<div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
+<div id="tools"><button id="popin" hidden></button><button id="heard" hidden aria-pressed="false"></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
 <div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
 <canvas id="hands"></canvas><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
 <button id="moreApps"></button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
@@ -185,7 +185,7 @@ const ICON={sound:'<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.3 9a4.2 4.2 0 0
  linux:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',video:'<rect x="6.5" y="2.5" width="11" height="19" rx="2.4"/><path d="M10.3 9.2l4.4 2.8-4.4 2.8z" fill="currentColor"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'}
 const svg=(n,z=18)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`
 function face(b,icon,name){if(b.dataset.icon===icon)return;b.dataset.icon=icon;b.innerHTML=svg(icon);if(name){b.setAttribute('aria-label',name);b.title=name}}
-for(const[i,n,name]of[['layouts','layouts','Layouts'],['hideall','hide','Hide everything'],['clipb','clip','Clipboard'],['soundb','mute','PC sound'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
+for(const[i,n,name]of[['layouts','layouts','Layouts'],['hideall','hide','Hide everything'],['clipb','clip','Clipboard'],['soundb','mute','PC sound'],['heard','mute','PC sound'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
 for(const b of document.querySelectorAll('.device'))b.firstElementChild.innerHTML=svg(b.dataset.slot==='3'?'linux':b.dataset.slot==='4'?'phone':'pc',17)
 const S=[
  {n:'PC 1',c:'#66e3cb',y:-27,p:9.7},{n:'PC 2',c:'#92acff',y:6.5,p:9.7},{n:'PC 3',c:'#ffbb77',y:-27,p:-9.7},
@@ -628,7 +628,7 @@ setInterval(async()=>{
 },1500)
 // One tap hides every screen, stops loading them and lets go of the mouse. The live view for friends goes dark too.
 function setShade(on){
- if(on===shade)return;shade=on;if(on)listen(false);$('shade').hidden=!on;try{on?sessionStorage.setItem('splice-shade','1'):sessionStorage.removeItem('splice-shade')}catch{}
+ if(on===shade)return;shade=on;if(on)listen(false);else if(soundWanted())listen(true,true);$('shade').hidden=!on;try{on?sessionStorage.setItem('splice-shade','1'):sessionStorage.removeItem('splice-shade')}catch{}
  if(on&&gaze)stopEye('Eye highlighting stopped. Turn it on again to recalibrate.')
  if(on){
   if(!WATCH){dismissApps();if(locked)lock(false);seen.forEach(dropMouse);seen=[];two=null;drawn=[];trace();closeOne()}
@@ -704,21 +704,26 @@ const PLAYER=`registerProcessor('pc-sound',class extends AudioWorkletProcessor{
 let listening=false,ears=null,gainer=null,player=null,hearing=null,soundState=null,phoneLoud=1
 try{phoneLoud=Math.min(1.5,Math.max(0,Number(localStorage.getItem('splice-loud')??1)))}catch{}
 function soundSay(t){$('soundNote').textContent=t}
-function soundFace(){const b=$('soundb');b.setAttribute('aria-pressed',listening);face(b,listening?'sound':'mute',listening?'PC sound is on':'PC sound is off');$('listen').setAttribute('aria-pressed',listening);$('listen').textContent=listening?'Stop PC sound':'Play PC sound here'}
-async function listen(on){
+function soundFace(){for(const b of[$('soundb'),$('heard')]){b.setAttribute('aria-pressed',listening);face(b,listening?'sound':'mute',listening?'PC sound is on':'PC sound is off')}$('listen').setAttribute('aria-pressed',listening);$('listen').textContent=listening?'Stop PC sound':'Play PC sound here'}
+// On from the first tap anywhere, because phones allow no sound before one. Switching it off is remembered.
+const soundWanted=()=>{try{return!WATCH&&!!window.spliceSound&&localStorage.getItem('splice-sound')!=='off'}catch{return false}}
+function toggleSound(){try{localStorage.setItem('splice-sound',listening?'off':'on')}catch{}listen(!listening)}
+const soundReport=()=>!window.spliceSound?null:!listening?(soundWanted()?'waiting for a tap':'switched off'):ears?.state!=='running'?'stopped by the phone':!soundState?'connecting':soundState[0]?'playing':'on, nothing to play'
+async function listen(on,quietly){
  if(!on){listening=false;hearing?.abort();hearing=null;soundState=null;ears?.suspend().catch(()=>{});soundFace();soundSay('Plays everything this PC plays, such as your browser and Stremio.');return}
  if(listening||!window.spliceSound)return
  // Phones allow sound only from a real tap, so this part runs inside it.
  try{
   if(navigator.audioSession)navigator.audioSession.type='playback' // heard with the ring switch on silent, too
-  ears||=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})
+  if(!ears){ears=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})
+   ears.onstatechange=()=>{if(listening&&ears.state!=='running'&&!document.hidden)ears.resume().catch(()=>{})}} // a call or the camera can stop it
   const ready=ears.resume();listening=true;soundFace();soundSay('Connecting…')
   if(!player){const url=URL.createObjectURL(new Blob([PLAYER],{type:'text/javascript'}));await ears.audioWorklet.addModule(url);URL.revokeObjectURL(url)
    player=new AudioWorkletNode(ears,'pc-sound',{numberOfInputs:0,outputChannelCount:[2]});gainer=ears.createGain();gainer.gain.value=phoneLoud;player.connect(gainer).connect(ears.destination)
    player.port.onmessage=e=>soundState=e.data}
   await Promise.race([ready,new Promise((_,no)=>setTimeout(no,1500))])
   if(ears.state!=='running')throw 0
- }catch{if(listening)listen(false);soundSay('Tap this one with your finger. Phones start sound only from a real tap.');hint('Tap the sound button with your finger');return}
+ }catch{if(listening)listen(false);soundSay('Tap anywhere with your finger. Phones start sound only from a real tap.');if(!quietly)hint('Tap the sound button with your finger');return}
  follow1()}
 async function follow1(){ // keeps the request open, and opens it again after a dropped connection or an update
  const me=hearing=new AbortController();let wait=300
@@ -765,7 +770,10 @@ if(window.spliceSound){
    for(const x of all){const w=row(x.id,x.name);if(!w.e.isConnected)box.append(w.e);if(!w.busy&&now-w.at>1500)show(w,x)}
   }catch(x){if(!rows.size)box.textContent=x.message==='Failed to fetch'?'':x.message}}
  new IntersectionObserver(e=>{seenNow=e.at(-1).isIntersecting;look()}).observe($('mixer'));setInterval(look,2500)
- $('listen').onclick=$('soundb').onclick=()=>listen(!listening)
+ $('listen').onclick=$('soundb').onclick=$('heard').onclick=toggleSound;$('heard').hidden=false
+ const wake=e=>{if(!e.isTrusted||shade||e.target?.closest?.('#listen,#soundb,#heard'))return
+  if(listening){if(ears?.state!=='running')ears?.resume().catch(()=>{})}else if(soundWanted())listen(true,true)}
+ for(const n of['touchend','click','keydown'])addEventListener(n,wake,{capture:true,passive:true})
 }
 // Speed: what arrives here, and what the PC manages.
 let gauge=0
@@ -1954,7 +1962,7 @@ const near2=n=>Math.round(n*100)/100
 async function mirror(){
  for(let wait=0;;){
   await new Promise(f=>setTimeout(f,wait));if(document.hidden){wait=1000;continue}
-  const s0=S[cur],net=[S.reduce((n,s)=>n+(s.count||0),0),Math.round(s0.trip||0),Math.round(s0.load||0),s0.mode==='swift'?1:0],v=shade||video?{w:room.clientWidth,h:room.clientHeight,hide:1}:{net,w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
+  const s0=S[cur],net=[S.reduce((n,s)=>n+(s.count||0),0),Math.round(s0.trip||0),Math.round(s0.load||0),s0.mode==='swift'?1:0],v=shade||video?{w:room.clientWidth,h:room.clientHeight,hide:1,sound:soundReport()}:{net,sound:soundReport(),w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
    s:S.map(s=>[s.n,near2(s.y),near2(s.p),s.pop?s.slot:0,near2(s.k||1),hid(s)?1:0]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on,ring:near2(h.ring||0)})),
    spot:$('spot').hidden?null:[$('spot').style.transform.match(/-?[\d.]+/g).map(n=>Math.round(n)),$('spot').className]}
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
