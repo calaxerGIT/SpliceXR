@@ -48,6 +48,37 @@ def _load():
     return u, g, k, d
 
 
+_ZERO_BLOCK = bytes(65536)
+
+
+def _blank(data):
+    # A letterbox bar can begin with thousands of zeroes. Compare in C without
+    # allocating another full frame. Overlap the final block for a partial tail.
+    size = len(_ZERO_BLOCK)
+    if len(data) < size:
+        return data == bytes(len(data))
+    return data.startswith(_ZERO_BLOCK) and data.endswith(_ZERO_BLOCK) and all(
+        data.startswith(_ZERO_BLOCK, offset) for offset in range(size, len(data)-size, size))
+
+
+def _pixels(bits, width, height, x, y, w, h):
+    """Copy just the visible BGRA rows while the DIB is still alive."""
+    if min(x, y) < 0 or min(w, h) <= 0 or x+w > width or y+h > height:
+        raise CaptureError("Window bounds changed")
+    ptr = ctypes.cast(bits, ctypes.c_void_p).value
+    if not ptr:
+        raise CaptureError("Missing window pixels")
+    start = ptr + (y*width+x)*4
+    if w == width:
+        data = ctypes.string_at(start, w*h*4)
+    else:
+        rows = memoryview((ctypes.c_ubyte * (width*h*4)).from_address(ptr+y*width*4)).cast("B")
+        data = b"".join(rows[i:i+w*4] for i in range(x*4, width*h*4, width*4))
+    if _blank(data):
+        raise CaptureError("Empty window picture")
+    return data
+
+
 class ProgramWindow:
     """Finds the main window of one program, whenever it is open."""
 
@@ -188,17 +219,14 @@ class ProgramWindow:
             self._g.SelectObject(dc, old)
             if not drawn:
                 raise CaptureError(f"cannot capture {self.label}")
-            data = ctypes.string_at(bits, width * height * 4)
-            if data == bytes(len(data)):
-                raise CaptureError(f"Windows gave an empty picture of {self.label}")
+            x, y = frame.left - outer.left, frame.top - outer.top
+            w, h = frame.right - frame.left, frame.bottom - frame.top
+            data = _pixels(bits, width, height, x, y, w, h)
         finally:
             if bitmap:
                 self._g.DeleteObject(bitmap)
             self._g.DeleteDC(dc)
             self._u.ReleaseDC(None, screen)
-        x, y, w, h = frame.left - outer.left, frame.top - outer.top, frame.right - frame.left, frame.bottom - frame.top
-        if (x, y, w, h) != (0, 0, width, height):
-            data = b"".join(data[(r * width + x) * 4:(r * width + x + w) * 4] for r in range(y, y + h))
         return w, h, data
 
 

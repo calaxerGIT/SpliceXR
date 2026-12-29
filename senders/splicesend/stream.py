@@ -9,7 +9,7 @@ from .encode import QUALITIES, encode
 from .monitors import CaptureError
 from .relay import RelayError
 
-HEARTBEAT = 0.5      # the relay expires a live feed after 1.5 s
+HEARTBEAT = 0.4      # the relay expires a live feed after 1.5 s
 MAX_AGE = 0.75       # the relay stamps arrival time, so never deliver an old frame as new
 IDLE_AFTER = 2.0     # seconds without a change before slowing down
 SETTLED = .25        # seconds without a change before a moving picture is sent again, sharp
@@ -21,6 +21,7 @@ UNSEEN = .45         # seconds between pictures of a screen nobody asks for: jus
 @dataclass
 class Stats:
     captured: int = 0
+    wgc: int = 0             # delivered WGC frames, excluding PrintWindow retries
     encoded: int = 0
     sent: int = 0
     bytes: int = 0
@@ -30,6 +31,7 @@ class Stats:
     quality: int = QUALITIES[0]
     grab_time: float = 0.0       # seconds spent, in total
     encode_time: float = 0.0
+    overlap_time: float = 0.0    # JPEG wall time inside a grab on this slot
     aged: int = 0                # dropped because they were too old to show
 
 
@@ -105,6 +107,11 @@ class Stream:
         self.control = QualityControl(self.interval)
         self._halt = threading.Event()
         self._threads = []
+        self._meter = threading.Lock()
+        self._grabbed, self._active_since = 0., None
+        asked = getattr(priority, "asked", None)
+        self._wake = asked.wakeup(slot) if hasattr(asked, "wakeup") else threading.Event()
+        self._confirmed = None
 
     def start(self):
         for work in (self._capture, self._encode, self._publish):
@@ -113,14 +120,16 @@ class Stream:
             t.start()
 
     def stop(self, timeout=3):
-        """Stop sending. True when both threads have ended."""
+        """Stop sending. True when all threads have ended."""
         self._halt.set()
+        self._wake.set()
         self._drop()
         for t in self._threads:
             t.join(timeout)
         return not any(t.is_alive() for t in self._threads)
 
     def _drop(self):
+        self._confirmed = None
         self._valid += 1
         self.shots.clear()
         self.box.clear()
@@ -139,10 +148,29 @@ class Stream:
             raise CaptureError("display layout changed")
         return shot
 
+    def _clock(self):
+        """Wall time and cumulative capture time including the current in-flight grab."""
+        with self._meter:
+            now = time.monotonic()
+            active = now-self._active_since if self._active_since is not None else 0
+            return now, self._grabbed + active
+
+    def _timed_frame(self, backend):
+        with self._meter:
+            self._active_since = time.monotonic()
+        try:
+            return self._frame(backend)
+        finally:
+            with self._meter:
+                self._grabbed += time.monotonic()-self._active_since
+                self._active_since = None
+
     def _pace(self):
         """Seconds per frame while the picture is changing."""
         chosen = self.priority.slot if self.priority else None
         asked = getattr(self.priority, "asked", None)
+        if hasattr(asked, "selected") and asked.selected(self.slot):
+            return self.interval
         if asked is None or chosen == self.slot:     # without news about viewers, assume that somebody looks
             return self.interval if chosen in (None, self.slot) else self.background_interval
         when, gap = asked.get(self.slot, (-1e9, 1e9))
@@ -155,14 +183,17 @@ class Stream:
         moves = deque(maxlen=MOVES)
         soft = False         # the last picture was sent as video
         while not self._halt.is_set():
+            self._wake.clear()
             began = time.monotonic()
             pinned = getattr(self.priority, "boost", {}).get(self.slot, 0) > began
             pause = self.interval if pinned else self._pace()
             try:
                 if backend is None:
                     backend = self.backend_factory()
-                shot = self._frame(backend)
+                shot = self._timed_frame(backend)
                 self.stats.captured += 1
+                if getattr(backend, "method", None) == "WGC":
+                    self.stats.wgc += 1
                 self.stats.grab_time += time.monotonic()-began
                 new = last is None or shot != last
                 if new:
@@ -173,9 +204,15 @@ class Stream:
                 if settled:
                     soft = False
                 if new or settled or began-offered >= HEARTBEAT:
-                    self.stats.replaced += self.shots.put((began, shot, soft, self._valid))
+                    # Reuse the tuple the capture thread already compared. This
+                    # lets the JPEG worker skip a second full raw-frame comparison.
+                    self.stats.replaced += self.shots.put((began, last, soft, self._valid))
                     offered = began
-                if not pinned and began - changed > IDLE_AFTER:
+                # Only a successful check of the same pixels can extend freshness.
+                self._confirmed = (changed, began)
+                # A quiet WGC read already waits for a change. A second idle
+                # sleep would delay the first moving picture by another 250 ms.
+                if not pinned and not getattr(backend, "event_driven", False) and began - changed > IDLE_AFTER:
                     pause = max(pause, self.idle_interval)
             except CaptureError as e:
                 # Publish nothing. The relay drops the feed 1.5 s after the last frame.
@@ -189,7 +226,9 @@ class Stream:
                 self.stats.errors += 1
                 self.stats.state = f"capture error: {type(e).__name__}: {e}"
                 pause = 1
-            self._halt.wait(max(.001, pause-(time.monotonic()-began)))
+            remaining = pause-(time.monotonic()-began)
+            if remaining > 0 and not self._halt.is_set():
+                self._wake.wait(remaining)
         if backend is not None:
             backend.close()
 
@@ -208,12 +247,14 @@ class Stream:
                 continue
             want = soft, self.control.quality
             try:
-                if jpeg is None or made[1] != want or made[0] is not shot and made[0] != shot:
-                    began = time.monotonic()
+                if jpeg is None or made[1] != want or made[0] is not shot:
+                    began, busy = self._clock()
                     jpeg = encode(*shot, quality=want[1], max_edge=self.max_edge, moving=soft)
                     made = shot, want
                     self.stats.encoded += 1
-                    self.stats.encode_time += time.monotonic()-began
+                    ended, captured = self._clock()
+                    self.stats.encode_time += ended-began
+                    self.stats.overlap_time += captured-busy
                     self.stats.quality = want[1]
             except Exception as e:
                 made = jpeg = None
@@ -225,11 +266,24 @@ class Stream:
 
     def _publish(self):
         delay = 0
+        cached, due = None, 0
         while not self._halt.is_set():
-            item = self.box.take(.25)
-            if item is None or self._halt.is_set():
-                continue
+            wait = min(.25, max(0, due-time.monotonic())) if cached else .25
+            item = self.box.take(wait)
+            if self._halt.is_set():
+                return
             began = time.monotonic()
+            if item is None:
+                if not cached or began < due:
+                    continue
+                confirmed = self._confirmed
+                if not confirmed or confirmed[0] > cached[0] or began-confirmed[1] > MAX_AGE:
+                    cached = None
+                    continue
+                item = (confirmed[1], cached[1], cached[2])
+            elif cached and item[1] is cached[1] and item[2:] == cached[2:] and began < due:
+                continue
+            cached = None
             if item[2:] and item[2] != self._valid:
                 continue
             if began - item[0] > MAX_AGE:
@@ -244,6 +298,8 @@ class Stream:
                 self._halt.wait(delay*random.uniform(.8, 1.2))
                 continue
             delay = 0
+            if item[2:]:
+                cached, due = item, began+HEARTBEAT
             self.control.record(time.monotonic()-began)
             self.stats.sent += 1
             self.stats.bytes += len(item[1])

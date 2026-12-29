@@ -11,6 +11,7 @@ from ctypes import wintypes
 from .monitors import CaptureError
 from .stream import Stream
 from .windows import ProgramWindow
+from .wgc import WindowCapture
 
 SLOTS = (6, 7, 8, 9, 10)   # after the relay's five and Discord's
 LOOKING = 5         # seconds without a request before a window is no longer captured
@@ -26,14 +27,28 @@ class Feed:
     """The newest picture of one window, and when somebody last asked for it."""
 
     def __init__(self):
-        self._lock, self._now, self._count = threading.Lock(), None, 0
+        self._lock, self._now, self._count = threading.Condition(), None, 0
         self.asked = time.monotonic()
+        self._closed = False
 
     def publish(self, slot, jpeg):
         with self._lock:
-            if not self._now or self._now[2] is not jpeg:   # the same one again only shows that it is still there
+            if self._closed:
+                return
+            if not self._now or self._now[2] != jpeg:   # the same one again only shows that it is still there
                 self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
+                self._lock.notify_all()
             self._now = time.monotonic() + 1.5, self._count, jpeg
+
+    def wait_for_frame(self, number, timeout):
+        with self._lock:
+            self._lock.wait_for(lambda: self._closed or self._count != number, timeout)
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._now = None
+            self._lock.notify_all()
 
     def latest(self):
         with self._lock:
@@ -41,7 +56,7 @@ class Feed:
             return self._now[1:] if self._now and self._now[0] > self.asked else None
 
     def watched(self):
-        return time.monotonic() - self.asked < LOOKING
+        return not self._closed and time.monotonic() - self.asked < LOOKING
 
 
 class OneWindow(ProgramWindow):
@@ -68,22 +83,45 @@ class OneWindow(ProgramWindow):
 class Backend:
     """The same interface as ScreenBackend, for one chosen window."""
 
-    def __init__(self, window, feed):
+    def __init__(self, window, feed, selected=lambda: False, factory=WindowCapture):
         self._window, self._feed = window, feed
+        self._selected, self._factory = selected, factory
+        self._capture = None
+        self.method = "PrintWindow"
+
+    @property
+    def event_driven(self):
+        return self._capture is not None and self._capture.method == "WGC"
 
     def monitors(self):
         if not self._feed.watched():
+            self.close()
             raise CaptureError("nobody is looking")
         at = self._window.monitor()
         if at is None:
+            self.close()
             raise CaptureError("the window is minimized or not on a shared screen")
         return [at]
 
     def grab(self, monitor):
-        return self._window.grab()
+        if not self._selected():
+            self.close()
+            self.method = "PrintWindow"
+            return self._window.grab()
+        if self._capture is None:
+            self._capture = self._factory(self._window)
+        try:
+            shot = self._capture.read(timeout=.3, expected_size=(monitor.width, monitor.height))
+            self.method = self._capture.last_method
+            return shot
+        except Exception:
+            self.close()
+            raise
 
     def close(self):
-        pass
+        capture, self._capture = self._capture, None
+        if capture is not None:
+            capture.close()
 
 
 class Popouts:
@@ -114,7 +152,12 @@ class Popouts:
             if card["minimized"]:
                 self._apps.desktop.activate(hwnd, self._apps.nudge)
             feed, window = Feed(), self._window(key, label, slot, self._welcome)
-            stream = Stream(slot, window.id, lambda: Backend(window, feed), feed, fps=self._fps, background_fps=10, priority=self._priority)
+            def selected():
+                asked = getattr(self._priority, "asked", None)
+                return asked.selected(slot) if hasattr(asked, "selected") else getattr(self._priority, "slot", None) == slot
+
+            stream = Stream(slot, window.id, lambda: Backend(window, feed, selected), feed,
+                            fps=self._fps, background_fps=10, priority=self._priority)
             self._out[slot] = dict(key=key, label=label, near=card["slot"], feed=feed, window=window, stream=stream)
             self._mouse.attach(slot, window)
             stream.start()
@@ -124,6 +167,7 @@ class Popouts:
         with self._lock:
             out = self._out.pop(slot, None)
         if out:
+            out["feed"].close()
             self._mouse.detach(slot)
             out["stream"].stop(0)
         return bool(out)

@@ -29,12 +29,13 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "sim"))
 sys.path.insert(0, str(HERE))
 
-from server import Handler, server  # noqa: E402
+from server import Demand, Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
+from splicesend.popout import Feed as SideFeed  # noqa: E402
 from splicesend.priority import Priority  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
 
@@ -125,23 +126,6 @@ def keep_running(choice, extra):
             return code
 
 
-class SideFeed:
-    """Keeps the newest picture of the side screen. The relay has no slot for it."""
-
-    def __init__(self):
-        self._lock, self._now, self._count = threading.Lock(), None, 0
-
-    def publish(self, slot, jpeg):
-        with self._lock:
-            if not self._now or self._now[2] is not jpeg:   # the same one again only shows that it is still there
-                self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
-            self._now = time.monotonic() + 1.5, self._count, jpeg
-
-    def latest(self):
-        with self._lock:
-            return self._now[1:] if self._now and self._now[0] > time.monotonic() else None
-
-
 class Mirror:
     """The phone's latest view: where it looks, what is open, and the drawn hands. No camera picture."""
 
@@ -191,8 +175,9 @@ class Speed:
         self.phone = None
 
     def now(self):
-        return {str(s.slot): dict(taken=s.stats.captured, made=s.stats.encoded, grab=round(s.stats.grab_time, 3),
-                                  encode=round(s.stats.encode_time, 3), bytes=s.stats.bytes, sent=self.sent.get(s.slot, 0))
+        return {str(s.slot): dict(taken=s.stats.captured, wgc=s.stats.wgc, made=s.stats.encoded, grab=round(s.stats.grab_time, 3),
+                                  encode=round(s.stats.encode_time, 3), overlap=round(s.stats.overlap_time, 3),
+                                  bytes=s.stats.bytes, sent=self.sent.get(s.slot, 0))
                 for source in self.sources for s in source()}
 
     def heard(self, net):
@@ -220,9 +205,11 @@ class Speed:
                     d = {k: n[k] - o[k] for k in n}
                     if d["sent"] > 0 and d["taken"] > 0:
                         self._lines += 1
+                        overlap = 100*d['overlap']/d['encode'] if d['encode'] > 0 else 0
                         print(f"{time.strftime('%H:%M:%S')} screen {slot}: taken {d['taken']/self._every:.1f}/s in "
                               f"{d['grab']/d['taken']*1000:.0f} ms, made {d['made']/self._every:.1f}/s in "
-                              f"{d['encode']/max(1, d['made'])*1000:.0f} ms, sent {d['sent']/self._every:.1f}/s", file=file, flush=True)
+                              f"{d['encode']/max(1, d['made'])*1000:.0f} ms, sent {d['sent']/self._every:.1f}/s, "
+                              f"JPEG during grab {overlap:.0f}%, WGC {d['wgc']/self._every:.1f}/s", file=file, flush=True)
                 before.update(now)
                 if self.phone and self.phone[0] != drawn:
                     n, reply, load, small = self.phone
@@ -276,10 +263,12 @@ class Phone(Handler):
             self.server.apps.boost[int(self.path[-1])] = time.monotonic() + .5
         if "X-Splice-Viewer" in self.headers:
             slot = {**dict(zip(FRAMES, range(5))), f"/frame/{SIDE}": SIDE, **POPS}.get(self.path)
-            if slot is None or slot == SIDE and not self.server.side or slot in POPS.values() and not (
-                    self.server.popouts and self.server.popouts.feed(slot)):
+            if slot is None:
                 return self.reply(status=404)
-            if slot >= SIDE or self.newest(slot):
+            if slot >= SIDE:
+                feed = self.server.side if slot == SIDE else self.server.popouts and self.server.popouts.feed(slot)
+                return self.flow(slot, feed) if feed else self.reply(status=404)
+            if self.newest(slot):
                 return self.flow(slot)
         if self.path == f"/frame/{SIDE}" and self.server.side:
             self.wanted(SIDE)
@@ -296,10 +285,8 @@ class Phone(Handler):
         if slot < SIDE:
             s = self.server.desk.snapshot(slot)
             return (s["number"], s["live"][1]) if s["live"] else None
-        feed = self.server.side if slot == SIDE else self.server.popouts and self.server.popouts.feed(slot)
-        return feed.latest() if feed else None
 
-    def flow(self, slot):
+    def flow(self, slot, feed=None):
         """For a page that asks for several pictures at once, so that the way there and back does not
         limit how many arrive. Each picture is handed out once, and a request waits a moment for one."""
         viewer, tier = self.headers["X-Splice-Viewer"], self.headers.get("X-Five-Quality")
@@ -311,7 +298,7 @@ class Phone(Handler):
         began = time.monotonic()
         given, key, until = self.server.given, (viewer, slot), began + WAIT
         while True:
-            now = self.newest(slot)
+            now = feed.latest() if feed else self.newest(slot)
             if now is None:
                 return self.reply(status=503)
             with self.server.given_lock:
@@ -321,9 +308,17 @@ class Phone(Handler):
                     while len(given) > 64:
                         given.pop(next(iter(given)))
                     break
-            if time.monotonic() > until:
+            remaining = until - time.monotonic()
+            if remaining <= 0:
                 return self.reply(status=304, Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000))
-            time.sleep(.004)
+            # Subscribe outside the viewer lock. The version predicate also sees
+            # pictures published between latest() and the start of the wait.
+            if feed:
+                feed.wait_for_frame(now[0], remaining)
+            else:
+                self.server.desk.wait_for_frame(slot, now[0], remaining)
+        if slot > SIDE and self.server.popouts.feed(slot) is not feed:
+            return self.reply(status=404)
         if self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000)):
             self.server.sent[slot] = self.server.sent.get(slot, 0) + 1     # handed to Tailscale, not yet seen on the phone
 
@@ -341,7 +336,7 @@ class Phone(Handler):
         tag = f'"{now[0]}-{mode if mode == "preview" else "full"}"'
         if self.headers.get("If-None-Match") == tag:
             return self.reply(status=304, ETag=tag, Mode="VIEW")
-        return self.reply(now[1], 200, "image/jpeg", Mode="VIEW", ETag=tag)
+        return self.reply(now[1], 200, "image/jpeg", Mode="VIEW", ETag=tag, Frame=now[0])
 
     def do_POST(self):
         if self.path == "/mirror" and self.allowed() and self.server.mirror and \
@@ -629,7 +624,7 @@ def share(argv=None):
         return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on])
     mouse, side, feed, window = None, None, None, None
     watched = Priority(8765).start()
-    watched.asked = {}      # filled in by the servers: which screens somebody looks at
+    watched.asked = Demand()
     if windows and not args.no_discord:
         from splicesend.windows import ProgramWindow, WindowBackend
         window, side = ProgramWindow(*PROGRAM), SideFeed()
