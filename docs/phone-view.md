@@ -157,7 +157,11 @@ Bring a hand near the top right corner of a screen in the room, or touch there, 
 
 ## Vertical
 
-With the phone upright, the button above 1h stacks the screens in one column that fills the phone, and opened screens stay upright instead of turning on their side. Tap it again to go back. The page remembers the choice, and keeps separate places and sizes for each layout. Turning the phone sideways uses the usual layout. Checked in Chrome with simulated touches and hands, not on an iPhone.
+With the phone upright, the screens can stand in one column that fills the phone. In 1h this comes by itself, because one hand holds the phone. The button above 1h switches it on or off, and the page remembers that choice. Each layout keeps its own places and sizes. With the page sideways the usual layout is used.
+
+An opened screen then follows how you hold the phone: upright while you hold it upright, on its side once you turn the phone, even when the iPhone's rotation is locked. This uses the movement sensor, so it needs 1h or **Move my phone**. Lying flat or in between changes nothing, and nothing turns while you pinch. The rotate button overrules it until you close that screen.
+
+Checked in Chrome with simulated hands and movement, not on an iPhone.
 
 ## Controls
 
