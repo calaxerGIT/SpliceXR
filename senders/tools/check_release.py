@@ -6,7 +6,7 @@ import sys
 import time
 from playwright.sync_api import sync_playwright
 from splicesend.monitors import Monitor
-from splicesend.mouse import Mouse
+from splicesend.mouse import HOLD, Mouse
 
 DRIVER = """{
 window.boot=()=>{window.spliceControl='s';handed=2;active=true;facing='user'
@@ -140,11 +140,14 @@ with sync_playwright() as p:
         page.evaluate("k=>holdOn(k,40,33)", kind) if kind == "drag" else page.wait_for_timeout(600)
         page.wait_for_timeout(80)
         assert not fail[0], "nothing was lost"
-        now = time.monotonic()
+        now, heard, quiet = time.monotonic(), len(sent), None
         while time.monotonic() - now < 3.6:
             page.evaluate("k=>hover(k)", kind)
+            if quiet is None and len(sent) > heard:
+                quiet = time.monotonic() - now
             if time.monotonic() - now > 1.9:
                 assert not held(), "still held 1.9 s after the answer was lost"
+        assert quiet and quiet > HOLD + .2, f"spoke again after {quiet:.2f} s, when the PC may still be holding"
 
     def moved(page, kind, held, sent, fail):   # the current screen changes under it
         start = next(s for s in sent if s[0] in ("down", "tabstart"))[1]
