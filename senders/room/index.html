@@ -154,6 +154,7 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 <div><span class="name">Camera picture</span><div class="row"><button id="seeyes" aria-pressed="true">Show</button><button id="seeno" aria-pressed="false">Hide</button></div>
 <p class="hint" id="ph" aria-live="polite">Applies to the back camera. When hidden, the camera still follows your hands and draws them, but its picture is not shown.</p></div>
 <div><span class="name">Hands</span><div class="row"><button id="handoff" aria-pressed="true">Off</button><button id="handon" aria-pressed="false">Use my hands</button><button id="handact" aria-pressed="false" hidden>Control</button></div>
+<div class="row"><button hidden id="wristEnable" aria-pressed="false">Wrist player</button></div>
 <label for="handReach">Front camera reach · <output id="reachValue"></output></label>
 <input id="handReach" type="range" min="0" max="24" step="2" value="16" style="width:100%;min-height:36px">
 <p class="hint">Increase reach to hit edge buttons with less hand movement. Set to 0 for direct pointing.</p>
@@ -630,6 +631,7 @@ setInterval(async()=>{
 },1500)
 // One tap hides every screen, stops loading them and lets go of the mouse. The live view for friends goes dark too.
 function setShade(on){
+ if(on)window.hideWrist?.()
  if(on===shade)return;shade=on;if(on)listen(false);$('shade').hidden=!on;try{on?sessionStorage.setItem('splice-shade','1'):sessionStorage.removeItem('splice-shade')}catch{}
  if(on&&gaze)stopEye('Eye highlighting stopped. Turn it on again to recalibrate.')
  if(on){
@@ -1104,6 +1106,7 @@ let locked=false,firm=false,resume=false,touch=null,sending=false
 const line=[],fingers=new Map()
 let again={t:-1e9},told=-1e9
 function lock(v,button){ // the button also shuts out every hand gesture. The middle finger only swaps hands for touch.
+ if(v)window.hideWrist?.()
  if(v&&!window.spliceControl){hint('View only. On the PC, close Splice XR, start it again and type control.');return}
  if(v&&!S[cur].live){hint('No picture from this screen');return}
  if(!v&&touch?.kind==='drag')tell('up',touch.at)
@@ -1380,7 +1383,7 @@ async function moveOn(turnTo){
 // Hands. The model runs in the page. Each hand becomes one pointer that is either open or pinched.
 let finder=null,seen=[],two=null,lastRun=0,lastFrame=-1
 const ink=$('hands').getContext('2d')
-function handsOff(){wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width;drawn=[]}
+function handsOff(){window.hideWrist?.();wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width;drawn=[]}
 $('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
 const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse, and touching your left thumb to your left pinky switches programs. In the room, pinch and move to drag a screen, or pinch a corner of it to change its size. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. In 2h, pinching with both hands zooms in on the spot between them. Touch your right thumb to your right pinky, or clap in 2h, to see all the screens. In 2h, the right pinky on an open screen only zooms it back out.'
 const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
@@ -1539,7 +1542,9 @@ function pairMotion(start,m){
  if(Math.abs(m.d/start.d-1)>.18)return 'zoom'
  if(Math.hypot(m.x-start.x,m.y-start.y)>18)return 'scroll'
 }
+/* wrist-player */
 function readHands(list,now){
+ if(window.watchFrame?.(list,now))return
  handRuns++;if(shade)return
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
