@@ -24,6 +24,13 @@ def resolution(width, height):
     return ctypes.WinDLL("user32").ChangeDisplaySettingsW(ctypes.byref(m), 0)
 
 
+def timeit(size):
+    data = bytearray(size[0] * size[1] * 4)
+    began = clock()
+    bytes(data)
+    return clock() - began
+
+
 class Whole:
     """windows-capture's own duplication, if it is installed. It takes a number, not a name."""
     taken = None
@@ -45,7 +52,21 @@ class Whole:
 
 def main():
     from splicesend.appmonitor import Shell
+    from splicesend import monitorgrab
     from splicesend.monitorgrab import Blit, Duplicator
+    spent = {}
+
+    def timed(work, name):
+        def run(*args, **more):
+            began = clock()
+            try:
+                return work(*args, **more)
+            finally:
+                spent.setdefault(name(args), []).append(clock() - began)
+        return run
+    names = {8: "wait", 0: "query", 2: "release", 5: "make copy"}
+    monitorgrab._com = timed(monitorgrab._com, lambda a: names.get(a[1], ("map" if len(a) > 3 else "release frame") if a[1] == 14 else "other"))
+    monitorgrab._rows = timed(monitorgrab._rows, lambda a: "read")
     from splicesend.monitors import CaptureError, Monitor, ScreenBackend
     from splicesend.windows import ProgramWindow
 
@@ -95,6 +116,7 @@ def main():
         f = shell.frame(key[0])
         area = max(0, f[0]), max(0, f[1]), min(size[0], f[2]) - max(0, f[0]), min(size[1], f[3]) - max(0, f[1])
         samples, cost, work, late, same, errors, last = [], [], [], [], 0, 0, None
+        spent.clear()
         start = clock() + 1
         end = start + 5
         try:
@@ -130,6 +152,8 @@ def main():
                 time.sleep(max(0, 1/60 - (clock() - began)))
         finally:
             way.close()
+        if spent:
+            print("  each step, ms p50", {k: percentile(v, .5) for k, v in spent.items()}, flush=True)
         stats = report(times[:], samples, start, end)
         print(json.dumps(dict(trial=trial, method=name, size=f"{area[2]}x{area[3]}", grab_ms_p50=percentile(cost, .5),
                               grab_ms_p95=percentile(cost, .95), work_ms_p50=percentile(work, .5),
@@ -146,6 +170,7 @@ def main():
         way.close()
         print(json.dumps(dict(method=name, still=True, size=f"{size[0]}x{size[1]}", grab_ms_p50=percentile(costs, .5),
                               grab_ms_p95=percentile(costs, .95))), flush=True)
+    print("a copy of that many bytes in memory, ms p50", percentile([timeit(size) for _ in range(30)], .5), flush=True)
     bench.run_trials(mp.get_context("spawn"), size[0] - 16, size[1] - 90, measure)
 
 
