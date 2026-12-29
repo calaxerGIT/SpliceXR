@@ -287,6 +287,11 @@ class ThereAndBack(Base):
         s = self.out()
         self.shell.list = [x for x in self.shell.list if x.device != TWO]
         s.end()
+        self.assertEqual((self.shell.w[1]["rect"], self.displays.made), ((0, 50, 800, 600), {}))
+        self.assertTrue(self.journal.exists())              # it may come back
+        self.m.later[1] = 0, self.m.later[1][1]             # but not for ever
+        self.shell.log.clear()
+        self.m.tick()
         self.home(s, (0, 50, 800, 600))
 
     def test_its_old_monitor_has_another_place_now(self):
@@ -298,18 +303,18 @@ class ThereAndBack(Base):
 
     def test_its_old_monitor_wakes_up_later(self):
         there = (-1200, 50, -400, 600)
-        for moved in (False, True):
+        for moved, now in (False, time.time()), (True, time.time() + 9999):
             self.shell.w[1].update(rect=there, normal=there)
             s = self.out()
             two = self.shell.list.pop(1)
-            self.m.tick(time.time() + 3600)                 # slept, and that monitor is slower than the PC
+            self.m.tick(now + 3600)                         # slept, and that monitor is slower than the PC
             self.assertEqual((s.state, self.shell.w[1]["rect"]), ("window", (0, 50, 800, 600)))
             self.assertTrue(self.journal.exists())
             if moved:                                       # by somebody at the PC, who is right
                 self.shell.w[1]["rect"] = (400, 400, 1200, 950)
-            self.m.tick(time.time() + 3610)
+            self.m.tick(now + 3603)
             self.shell.list.insert(1, two)
-            self.m.tick(time.time() + 3620)
+            self.m.tick(now + 3606)
             self.assertEqual(self.shell.w[1]["rect"], (400, 400, 1200, 950) if moved else there)
             self.assertFalse(self.journal.exists())
 
@@ -319,6 +324,7 @@ class ThereAndBack(Base):
         s.fall_back("test")
         self.assertTrue(self.journal.exists())              # the primary one, but nobody can see it
         self.shell.list = real
+        self.shell.log.clear()
         self.m.tick()
         self.home(s)
 

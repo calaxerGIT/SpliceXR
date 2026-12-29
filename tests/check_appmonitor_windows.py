@@ -1,7 +1,9 @@
 """Windows only: move a real window onto "its own monitor" and back, with the real window calls.
-There is no virtual monitor here, so the PC's only monitor plays that part. No driver, no input.
+There is no virtual monitor here, so the PC's only monitor plays that part under another name. No driver, no input.
 """
+import json
 import multiprocessing as mp
+import os
 import subprocess
 import sys
 import tempfile
@@ -38,12 +40,19 @@ def card(pipe, full):
     root.mainloop()
 
 
-def run(full, crash):
-    from splicesend.appmonitor import AppMonitors, Shell, recover
-    from splicesend.monitors import Monitor
-    from splicesend.popout import OneWindow
+def monitors(journal):
+    """AppMonitors with a pretended monitor of its own, in the same place as the real one."""
+    from splicesend.appmonitor import AppMonitors, Screen, Shell
+    from splicesend.monitorgrab import MonitorGrab
     from splicesend.vdisplay import Display
-    shell = Shell()
+
+    class Both(Shell):
+        own = ()
+
+        def screens(self):
+            return [*super().screens(), *self.own]
+    shell = Both()
+    real = next(s for s in shell.screens() if s.primary)
 
     class Displays:
         gone = 0
@@ -52,64 +61,114 @@ def run(full, crash):
             return True, ""
 
         def add(self, w, h, hz=60):
-            s = next(s for s in shell.screens() if s.primary)
-            return Display(1, s.device, s.rect[0], s.rect[1], s.rect[2] - s.rect[0], s.rect[3] - s.rect[1], 60)
+            l, t, r, b = real.rect
+            shell.own = Screen("OWN", real.rect, real.work),
+            return Display(1, "OWN", l, t, r - l, b - t, 60)
 
         def remove(self, key):
-            self.gone += 1
+            self.gone += bool(shell.own)
+            shell.own = ()
 
         def close(self):
-            pass
+            self.remove(1)
+    m = AppMonitors(Displays(), journal, None, shell, lambda device: MonitorGrab(real.device), lambda k, t: print("  ", k, t, flush=True))
+    m.on = True
+    return m
+
+
+def pull(m, hwnd, pid):
+    from splicesend.popout import OneWindow
+    s = m.screen(OneWindow((hwnd, pid), "Card", 6, lambda key: True), 0)
+    assert s.thin(True)
+    began = time.monotonic()
+    why = m.pull(s)
+    print(f"pull {time.monotonic() - began:.2f} s, state {s.state}, {why!r}, frame {m.shell.frame(hwnd)}", flush=True)
+    assert s.state == "monitor", why
+    return s
+
+
+def watch(s):
+    """Three seconds of pictures, and a point that belongs to the app."""
+    pictures, paused, at, end = 0, 0, None, time.monotonic() + 3
+    while time.monotonic() < end:
+        now = s.monitor()
+        if now is None:
+            paused += 1
+            time.sleep(.05)
+            continue
+        at, shot = now, s.grab()
+        assert len(shot[2]) == shot[0] * shot[1] * 4 and shot[:2] == (at.width, at.height)
+        pictures += 1
+    print(f"pictures {pictures}, paused {paused}, way {s._grab and s._grab.method}, seen {s.look()[2]}", flush=True)
+    assert pictures > 10
+    assert s.reach(at.left + at.width // 2, at.top + at.height // 2, True)
+
+
+def away(hwnd, pid, folder, end):
+    """In a program of its own: pull the window out, and then be ended."""
+    import ctypes
+    import signal
+    signal.signal(signal.SIGBREAK, lambda *_: None)
+    m = monitors(Path(folder) / "app-monitors.json")
+    pull(m, hwnd, pid)
+    where = m.shell.frame(hwnd)
+    (Path(folder) / "out.json").write_text(json.dumps(where))
+    if end == "killed":
+        os._exit(9)
+    ctypes.WinDLL("user32").PostMessageW(ctypes.c_void_p(ctypes.WinDLL("kernel32").GetConsoleWindow()), 0x10, 0, 0)
+    time.sleep(20)
+
+
+def run(full, end):
+    from splicesend.appmonitor import Journal, Shell, recover
+    from splicesend.popout import OneWindow
+    shell = Shell()
     ours, theirs = mp.Pipe()
     child = mp.Process(target=card, args=(theirs, full), daemon=True)
     child.start()
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         journal = Path(folder) / "app-monitors.json"
         try:
             assert ours.poll(20)
             hwnd = ours.recv()
             time.sleep(.7)
-            before, looks = shell.placement(hwnd), shell.frame(hwnd)
-            print("before", before, looks, flush=True)
+            before = shell.placement(hwnd)
+            print("before", before, shell.frame(hwnd), flush=True)
             assert before["full"] == full and before["top"]
-            m = AppMonitors(Displays(), journal, None, shell, tell=lambda k, t: print("  ", k, t, flush=True))
-            m.on = True
-            s = m.screen(OneWindow((hwnd, child.pid), "Card", 6, lambda key: True), 0)
-            began = time.monotonic()
-            why = m.pull(s)
-            print(f"pull {time.monotonic() - began:.2f} s, state {s.state}, {why!r}, frame {shell.frame(hwnd)}", flush=True)
-            assert s.state == "monitor", why
-            time.sleep(.5)
-            at, pictures, reasons = None, 0, 0
-            end = time.monotonic() + 3
-            while time.monotonic() < end:
-                at = s.monitor()
-                if at is None:
-                    reasons += 1
-                    time.sleep(.05)
-                    continue
-                assert isinstance(at, Monitor)
-                shot = s.grab()
-                assert len(shot[2]) == shot[0] * shot[1] * 4 and shot[:2] == (at.width, at.height)
-                pictures += 1
-            print(f"pictures {pictures}, paused {reasons}, way {s._grab and s._grab.method}, seen {s.look()[2]}", flush=True)
-            assert pictures > 10
-            x, y = at.left + at.width // 2, at.top + at.height // 2
-            assert s.reach(x, y, True)
-            if crash:                      # forget everything, as a new start would
-                m._stop.set()
-                s._let_go_of_pictures()    # one program may duplicate a monitor only once
-                recover(journal, shell)
-            else:
+            if end == "sent back":
+                m = monitors(journal)
+                s = pull(m, hwnd, child.pid)
+                time.sleep(.5)
+                watch(s)
+                assert Journal(journal).windows
+                s.thin(False)
                 began = time.monotonic()
                 s.end()
                 print(f"back in {time.monotonic() - began:.2f} s", flush=True)
                 assert m.displays.gone == 1
+                m.close()
+            else:
+                p = subprocess.Popen(["conhost.exe", sys.executable, __file__, "away", str(hwnd), str(child.pid), folder, end],
+                                     creationflags=subprocess.CREATE_NEW_CONSOLE)
+                limit = time.monotonic() + 15
+                while p.poll() is None and time.monotonic() < limit:
+                    time.sleep(.1)
+                print("the other program has ended:", p.poll(), flush=True)
+                was = json.loads((Path(folder) / "out.json").read_text())
+                print("the window was at", was, flush=True)
+                if end == "killed":        # and nothing but the file knows about it
+                    assert Journal(journal).windows and shell.placement(hwnd) != before
+                    recover(journal, shell)
+                else:
+                    p.kill()
             time.sleep(.5)
             after = shell.placement(hwnd)
             print("after ", after, shell.frame(hwnd), flush=True)
             assert after == before, "not where it was"
-            assert not Journal_windows(journal)
+            assert not journal.exists()
+            if end != "sent back":         # still thin, as after any forced end. The next time out puts that right
+                assert OneWindow((hwnd, child.pid), "Card", 6, None).thin(False)
+            assert not shell._u.GetWindowLongW(hwnd, -20) & 0x80000
             ours.send("bye")
             child.join(5)
             assert shell.identity(hwnd) is None or shell.identity(hwnd)[0] != child.pid
@@ -118,43 +177,17 @@ def run(full, crash):
                 child.terminate()
 
 
-def Journal_windows(path):
-    from splicesend.appmonitor import Journal
-    return Journal(path).windows
-
-
-def closing():
-    """Does on_close get its time when the console window is closed?"""
-    with tempfile.TemporaryDirectory() as folder:
-        mark = Path(folder) / "done"
-        code = ("import sys,time,ctypes,threading;sys.path.insert(0,sys.argv[1])\n"
-                "import signal;signal.signal(signal.SIGBREAK,lambda *_:None)\n"
-                "from splicesend.appmonitor import on_close\n"
-                "def work():\n time.sleep(1.5);open(sys.argv[2],'w').write('ok')\n"
-                "k=on_close(work)\n"
-                "hwnd=ctypes.windll.kernel32.GetConsoleWindow()\n"
-                "threading.Timer(1,lambda:ctypes.windll.user32.PostMessageW(hwnd,0x10,0,0)).start()\n"
-                "time.sleep(20)")
-        p = subprocess.Popen(["conhost.exe", sys.executable, "-c", code, str(Path(__file__).resolve().parent.parent / "senders"), str(mark)],
-                             creationflags=subprocess.CREATE_NEW_CONSOLE)
-        end = time.monotonic() + 15
-        while not mark.exists() and time.monotonic() < end:
-            time.sleep(.1)
-        print("window closed: the work was finished" if mark.exists() else "window closed: NOT finished", flush=True)
-        p.kill()
-        return mark.exists()
-
-
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["away"]:
+        away(int(sys.argv[2]), int(sys.argv[3]), *sys.argv[4:])
     failed = 0
     for full in (False, True):
-        for crash in (False, True):
-            print(f"--- maximized {full}, crash {crash}", flush=True)
+        for end in ("sent back", "killed", "console closed"):
+            print(f"--- maximized {full}, {end}", flush=True)
             try:
-                run(full, crash)
+                run(full, end)
                 print("PASSED", flush=True)
             except Exception as e:
                 failed += 1
                 print("FAILED", repr(e), flush=True)
-    failed += not closing()
     sys.exit(failed)
