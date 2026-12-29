@@ -35,6 +35,7 @@ from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
+from splicesend.popout import Feed as SideFeed  # noqa: E402
 from splicesend.priority import Priority  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
 
@@ -123,23 +124,6 @@ def keep_running(choice, extra):
             wait_for_update(threading.Event())
         except KeyboardInterrupt:
             return code
-
-
-class SideFeed:
-    """Keeps the newest picture of the side screen. The relay has no slot for it."""
-
-    def __init__(self):
-        self._lock, self._now, self._count = threading.Lock(), None, 0
-
-    def publish(self, slot, jpeg):
-        with self._lock:
-            if not self._now or self._now[2] is not jpeg:   # the same one again only shows that it is still there
-                self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
-            self._now = time.monotonic() + 1.5, self._count, jpeg
-
-    def latest(self):
-        with self._lock:
-            return self._now[1:] if self._now and self._now[0] > time.monotonic() else None
 
 
 class Mirror:
@@ -279,10 +263,12 @@ class Phone(Handler):
             self.server.apps.boost[int(self.path[-1])] = time.monotonic() + .5
         if "X-Splice-Viewer" in self.headers:
             slot = {**dict(zip(FRAMES, range(5))), f"/frame/{SIDE}": SIDE, **POPS}.get(self.path)
-            if slot is None or slot == SIDE and not self.server.side or slot in POPS.values() and not (
-                    self.server.popouts and self.server.popouts.feed(slot)):
+            if slot is None:
                 return self.reply(status=404)
-            if slot >= SIDE or self.newest(slot):
+            if slot >= SIDE:
+                feed = self.server.side if slot == SIDE else self.server.popouts and self.server.popouts.feed(slot)
+                return self.flow(slot, feed) if feed else self.reply(status=404)
+            if self.newest(slot):
                 return self.flow(slot)
         if self.path == f"/frame/{SIDE}" and self.server.side:
             self.wanted(SIDE)
@@ -299,10 +285,8 @@ class Phone(Handler):
         if slot < SIDE:
             s = self.server.desk.snapshot(slot)
             return (s["number"], s["live"][1]) if s["live"] else None
-        feed = self.server.side if slot == SIDE else self.server.popouts and self.server.popouts.feed(slot)
-        return feed.latest() if feed else None
 
-    def flow(self, slot):
+    def flow(self, slot, feed=None):
         """For a page that asks for several pictures at once, so that the way there and back does not
         limit how many arrive. Each picture is handed out once, and a request waits a moment for one."""
         viewer, tier = self.headers["X-Splice-Viewer"], self.headers.get("X-Five-Quality")
@@ -314,7 +298,7 @@ class Phone(Handler):
         began = time.monotonic()
         given, key, until = self.server.given, (viewer, slot), began + WAIT
         while True:
-            now = self.newest(slot)
+            now = feed.latest() if feed else self.newest(slot)
             if now is None:
                 return self.reply(status=503)
             with self.server.given_lock:
@@ -324,9 +308,17 @@ class Phone(Handler):
                     while len(given) > 64:
                         given.pop(next(iter(given)))
                     break
-            if time.monotonic() > until:
+            remaining = until - time.monotonic()
+            if remaining <= 0:
                 return self.reply(status=304, Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000))
-            time.sleep(.004)
+            # Subscribe outside the viewer lock. The version predicate also sees
+            # pictures published between latest() and the start of the wait.
+            if feed:
+                feed.wait_for_frame(now[0], remaining)
+            else:
+                self.server.desk.wait_for_frame(slot, now[0], remaining)
+        if slot > SIDE and self.server.popouts.feed(slot) is not feed:
+            return self.reply(status=404)
         if self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000)):
             self.server.sent[slot] = self.server.sent.get(slot, 0) + 1     # handed to Tailscale, not yet seen on the phone
 

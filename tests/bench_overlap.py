@@ -21,13 +21,17 @@ def legacy(ptr, width, height, x, y, w, h):
     return b''.join(data[(r*width+x)*4:(r*width+x+w)*4] for r in range(y, y+h))
 
 
-def run(ms, seconds, crop):
+def run(ms, seconds, crop, letterbox=False):
     grabs, encodes, received = [], [], []
     # Different changing blocks amid a fixed background. No screenshots.
     rng = random.Random(7)
     pitch = W+16 if crop else W
     source = bytearray(b'\x52\x81\xaa\0' * pitch * H)
     source[:pitch*4*300] = rng.randbytes(pitch*4*300)
+    offset = 32
+    if letterbox:
+        source[:pitch*4*80] = bytes(pitch*4*80)
+        offset += pitch*4*(H-100)
     raw = (ctypes.c_char * len(source)).from_buffer(source)
     pictures = [bytes(source), bytes(source[4:])+bytes(4)]
     jpeg = stream.encode
@@ -42,7 +46,7 @@ def run(ms, seconds, crop):
             t = clock()
             sleep(ms / 1000)
             if crop:
-                source[32:4096] = bytes([len(grabs) % 256])*4064
+                source[offset:offset+4064] = bytes([(len(grabs)*23) % 256])*4064
                 data = crop(raw, pitch, H, 8, 0, W, H)
             else:
                 data = pictures[len(grabs) % 2]
@@ -90,6 +94,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--ms', type=float, default=37)
     parser.add_argument('--seconds', type=float, default=4)
+    parser.add_argument('--letterbox', action='store_true',
+                        help='Black top edge and motion near the bottom of a cropped frame')
     args = parser.parse_args()
     for fn in [None, legacy] + ([windows._pixels] if hasattr(windows, '_pixels') else []):
-        run(args.ms, args.seconds, fn)
+        if not args.letterbox or fn and fn is not legacy:
+            run(args.ms, args.seconds, fn, args.letterbox)

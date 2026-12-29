@@ -26,14 +26,28 @@ class Feed:
     """The newest picture of one window, and when somebody last asked for it."""
 
     def __init__(self):
-        self._lock, self._now, self._count = threading.Lock(), None, 0
+        self._lock, self._now, self._count = threading.Condition(), None, 0
         self.asked = time.monotonic()
+        self._closed = False
 
     def publish(self, slot, jpeg):
         with self._lock:
-            if not self._now or self._now[2] is not jpeg:   # the same one again only shows that it is still there
+            if self._closed:
+                return
+            if not self._now or self._now[2] != jpeg:   # the same one again only shows that it is still there
                 self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
+                self._lock.notify_all()
             self._now = time.monotonic() + 1.5, self._count, jpeg
+
+    def wait_for_frame(self, number, timeout):
+        with self._lock:
+            self._lock.wait_for(lambda: self._closed or self._count != number, timeout)
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._now = None
+            self._lock.notify_all()
 
     def latest(self):
         with self._lock:
@@ -124,6 +138,7 @@ class Popouts:
         with self._lock:
             out = self._out.pop(slot, None)
         if out:
+            out["feed"].close()
             self._mouse.detach(slot)
             out["stream"].stop(0)
         return bool(out)

@@ -41,6 +41,7 @@ class Demand:
 class Desk:
     def __init__(self):
         self.lock = threading.Lock()
+        self.frames = [threading.Condition(self.lock) for _ in names]
         self.focus = None
         self.priority = (None,0)
         self.asked = Demand()
@@ -87,10 +88,15 @@ class Desk:
                 self.focus, self.token = None, ""
             prior = self.screens[i]["live"]
             if not prior or data != prior[1]:
+                self.frames[i].notify_all()
                 self.screens[i]["version"] = secrets.token_hex(12)
                 self.screens[i]["number"] = max(self.screens[i]["number"]+1, int(time.time()*1000))
             self.screens[i]["was_live"] = True
             self.screens[i]["live"] = (int(time.time()*1000), data)
+
+    def wait_for_frame(self, i, number, timeout):
+        with self.frames[i]:
+            self.frames[i].wait_for(lambda: self.screens[i]["number"] != number, timeout)
 
     def snapshot(self, i):
         with self.lock:

@@ -201,7 +201,9 @@ class Stream:
                 if settled:
                     soft = False
                 if new or settled or began-offered >= HEARTBEAT:
-                    self.stats.replaced += self.shots.put((began, shot, soft, self._valid))
+                    # Reuse the tuple the capture thread already compared. This
+                    # lets the JPEG worker skip a second full raw-frame comparison.
+                    self.stats.replaced += self.shots.put((began, last, soft, self._valid))
                     offered = began
                 # Only a successful check of the same pixels can extend freshness.
                 self._confirmed = (changed, began)
@@ -240,7 +242,7 @@ class Stream:
                 continue
             want = soft, self.control.quality
             try:
-                if jpeg is None or made[1] != want or made[0] is not shot and made[0] != shot:
+                if jpeg is None or made[1] != want or made[0] is not shot:
                     began, busy = self._clock()
                     jpeg = encode(*shot, quality=want[1], max_edge=self.max_edge, moving=soft)
                     made = shot, want
