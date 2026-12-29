@@ -237,3 +237,7 @@ The speaker button in the shortcuts row, or **Play PC sound here** in the settin
 **Volumes** are in the settings. *This phone* changes only the phone. The others are the PC's own mixer: the whole PC and each program that has sound. Muting *Whole PC* usually silences only the PC's speakers while the phone goes on playing. That was so on a test Windows with a virtual sound card, and depends on the sound card.
 
 Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound.py` for the page.
+
+## New gestures
+
+Each newer hand gesture has a switch under **New gestures** in the settings. The choice is saved on the phone. The older gestures (pinch, drag, hold, thumb to pinky, two-hand pinch, clap, middle finger) have no switch and win when two would conflict. Everything a gesture does also works by touch.
