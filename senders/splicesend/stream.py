@@ -34,6 +34,15 @@ class Stats:
     aged: int = 0                # dropped because they were too old to show
 
 
+class Picture(bytes):
+    """JPEG bytes that remember when the picture was taken, on this PC's monotonic clock."""
+
+    def __new__(cls, jpeg, taken):
+        self = super().__new__(cls, jpeg)
+        self.taken = taken
+        return self
+
+
 class Mailbox:
     """Holds only the newest frame, so a slow relay can never build a backlog."""
 
@@ -168,6 +177,9 @@ class Stream:
         """Seconds per frame while the picture is changing."""
         chosen = self.priority.slot if self.priority else None
         asked = getattr(self.priority, "asked", None)
+        budget = getattr(asked, "budget", None)
+        if budget:
+            return budget.pace(self.slot, self.interval, self.background_interval, UNSEEN)
         if hasattr(asked, "selected") and asked.selected(self.slot):
             return self.interval
         if asked is None or chosen == self.slot:     # without news about viewers, assume that somebody looks
@@ -178,13 +190,15 @@ class Stream:
 
     def _capture(self):
         backend = last = None
-        changed = offered = 0.0
+        changed = offered = due = 0.0
         moves = deque(maxlen=MOVES)
         soft = False         # the last picture was sent as video
         while not self._halt.is_set():
             self._wake.clear()
             began = time.monotonic()
-            pinned = getattr(self.priority, "boost", {}).get(self.slot, 0) > began
+            budget = getattr(getattr(self.priority, "asked", None), "budget", None)
+            pinned = getattr(self.priority, "boost", {}).get(self.slot, 0) > began or \
+                bool(budget) and budget.asked.touched(self.slot)
             pause = self.interval if pinned else self._pace()
             try:
                 if backend is None:
@@ -192,7 +206,10 @@ class Stream:
                 shot = self._timed_frame(backend)
                 self.stats.captured += 1
                 self.stats.grab_time += time.monotonic()-began
+                took = time.monotonic()-began
                 new = last is None or shot != last
+                if budget:
+                    budget.took(self.slot, began, took, new)
                 if new:
                     changed, last = began, shot
                     moves.append(began)
@@ -221,7 +238,9 @@ class Stream:
                 self.stats.errors += 1
                 self.stats.state = f"capture error: {type(e).__name__}: {e}"
                 pause = 1
-            remaining = pause-(time.monotonic()-began)
+            # Counting from when this one was planned keeps the spacing even. After a late one, count afresh.
+            due = (due if 0 <= began-due < pause else began)+pause
+            remaining = due-time.monotonic()
             if remaining > 0 and not self._halt.is_set():
                 self._wake.wait(remaining)
         if backend is not None:
@@ -244,7 +263,9 @@ class Stream:
             try:
                 if jpeg is None or made[1] != want or made[0] is not shot:
                     began, busy = self._clock()
-                    jpeg = encode(*shot, quality=want[1], max_edge=self.max_edge, moving=soft)
+                    # A capture method that knows when Windows made the picture can say so in shot.taken.
+                    jpeg = Picture(encode(*shot, quality=want[1], max_edge=self.max_edge, moving=soft),
+                                   getattr(shot, "taken", taken))
                     made = shot, want
                     self.stats.encoded += 1
                     ended, captured = self._clock()

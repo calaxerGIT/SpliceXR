@@ -36,7 +36,7 @@ from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
 from splicesend.popout import Feed as SideFeed  # noqa: E402
-from splicesend.priority import Priority  # noqa: E402
+from splicesend.priority import Budget, Priority  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
 
 PHONE_PORT = 8767
@@ -281,10 +281,10 @@ class Phone(Handler):
         self.reply(status=404)
 
     def newest(self, slot):
-        """(number, JPEG) of a real picture, or None. The number goes up with every change."""
+        """(number, JPEG, when it was taken) of a real picture, or None. The number goes up with every change."""
         if slot < SIDE:
             s = self.server.desk.snapshot(slot)
-            return (s["number"], s["live"][1]) if s["live"] else None
+            return (s["number"], s["live"][1], s["taken"]) if s["live"] else None
 
     def flow(self, slot, feed=None):
         """For a page that asks for several pictures at once, so that the way there and back does not
@@ -319,7 +319,8 @@ class Phone(Handler):
                 self.server.desk.wait_for_frame(slot, now[0], remaining)
         if slot > SIDE and self.server.popouts.feed(slot) is not feed:
             return self.reply(status=404)
-        if self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000)):
+        if self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000),
+                      Taken=round(now[2] * 1000, 1)):
             self.server.sent[slot] = self.server.sent.get(slot, 0) + 1     # handed to Tailscale, not yet seen on the phone
 
     def pop_frame(self):
@@ -468,6 +469,8 @@ class Phone(Handler):
             quiet = 2 if e["kind"] in ("move", "scroll", "tabstep") else 0
             position = "" if e["kind"] in SWITCH else f"{e['x']:.3f} {e['y']:.3f} "
             log.note(e["kind"], position + result + self.server.mouse.where(), quiet)
+        if done is True:
+            self.server.desk.asked.touch(slot)      # its answer is what the owner is waiting for
         if done == "admin":
             return self.reply(b'{"why":"admin"}', 409)
         self.reply(b"{}", 200 if done else 409)
@@ -625,6 +628,7 @@ def share(argv=None):
     mouse, side, feed, window = None, None, None, None
     watched = Priority(8765).start()
     watched.asked = Demand()
+    watched.asked.budget = Budget(watched.asked)
     if windows and not args.no_discord:
         from splicesend.windows import ProgramWindow, WindowBackend
         window, side = ProgramWindow(*PROGRAM), SideFeed()

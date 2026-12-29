@@ -168,7 +168,7 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 const $=i=>document.getElementById(i),R=1000,rad=Math.PI/180
 // The controls are icons. Each keeps a spoken name.
 const ICON={layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect x="16.5" y="5" width="4" height="8" rx="1.3"/><rect x="3.5" y="15.5" width="6" height="4" rx="1.3"/><rect x="12" y="15.5" width="8.5" height="4" rx="1.3"/>',hide:'<path d="M4 4l16 16M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.3 4.2 9.3 6.7a12 12 0 0 1-2.7 3.8M6.3 7.6A12.4 12.4 0 0 0 2.7 12c1 2.5 4.3 6.7 9.3 6.7 1.6 0 3-.4 4.2-1M9.9 10a3 3 0 0 0 4.1 4.2"/>',
- speed:'<path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-5"/>',clip:'<rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V3.5h6V5M9 11h6M9 15h4"/>',save:'<path d="M7 4h10v16l-5-4-5 4z"/>',Productivity:'<rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V5.5h6V8M3.5 13h17"/>',Music:'<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="16.8" cy="15.5" r="2.3"/>',Entertainment:'<rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 8.8l5 2.7-5 2.7zM8 21h8"/>',
+ motion:'<path d="M3 7h9M3 12h12M3 17h9"/><circle cx="18.5" cy="12" r="2.5"/>',speed:'<path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-5"/>',clip:'<rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V3.5h6V5M9 11h6M9 15h4"/>',save:'<path d="M7 4h10v16l-5-4-5 4z"/>',Productivity:'<rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V5.5h6V8M3.5 13h17"/>',Music:'<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="16.8" cy="15.5" r="2.3"/>',Entertainment:'<rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 8.8l5 2.7-5 2.7zM8 21h8"/>',
  Travel:'<path d="M21 4L3 11l6.5 2.5L12 20z"/><path d="M9.5 13.5L21 4"/>',Focus:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',fit:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/>',stop:'<path d="M9 7h5v5M14 16v1H4V8M14 11l6-3v8l-3-1.5M4 4l16 16"/>',
  open:'<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>',back:'<path d="M14.5 5.5L8 12l6.5 6.5"/>',full:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',exit:'<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
  type:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8 14h8"/>',turn:'<rect x="9" y="8" width="9" height="13" rx="1.8"/><path d="M4 13V9a5 5 0 0 1 5-5h2M9 1.8L11.2 4 9 6.2"/>',
@@ -222,7 +222,7 @@ function streamSwitch(s,i){
   try{localStorage.setItem(key,on?'on':'off')}catch{}
   s.request?.abort();s.extra?.forEach(c=>c.abort());s.wake?.()
   if(!on){
-   if(s===S[cur]&&solo)closeOne()
+   drop(s);if(s===S[cur]&&solo)closeOne()
    s.live?.close?.();s.live=null;s.pinVisible=false
    if(s.g)s.g.clearRect(0,0,s.g.canvas.width,s.g.canvas.height)
   }else if(s.e)draw(s)
@@ -307,6 +307,7 @@ function drawRoomFrame(s){
  s.roomPending=false
 }
 function frame(s,pic){
+ if(!pic)drop(s)
  if(!pic&&s.pop&&!s.gone){ // minimized for now: keep its place in the room
   if(s.live&&performance.now()-s.good>2500){s.live.close?.();s.live=null;s.q=0;sharp();draw(s);if(solo&&s===S[cur])paint()}
   return}
@@ -360,7 +361,7 @@ function popped({slot,label,near},then,at){
  let n=label,k=2;while([...S,...pops.values()].some(s=>s.n===n))n=label+' '+k++
  const s={n,c:'#7fd4ff',side:1,pop:1,slot,near,then,at,enable(){}};pops.set(slot,s);follow(s,slot)
  if(then)setTimeout(()=>{if(s.then&&!s.gone)hint('No picture from '+n+' yet')},6000)}
-function unpop(s){s.gone=true;pops.delete(s.slot);s.request?.abort();s.extra?.forEach(c=>c.abort());s.wake?.();s.live?.close?.();s.live=null;leave(s)}
+function unpop(s){s.gone=true;pops.delete(s.slot);s.request?.abort();s.extra?.forEach(c=>c.abort());s.wake?.();drop(s);s.live?.close?.();s.live=null;leave(s)}
 async function sendBack(s){
  try{await appRequest('popin',s.slot,new AbortController());s.sent2=true;unpop(s)}
  catch(e){hint(e.message||'The PC did not answer')}}
@@ -405,8 +406,37 @@ const over=h=>S.slice(0,3).find(s=>{if(hid(s))return;const b=s.e.getBoundingClie
 // An open screen asks for several pictures at once. Each is sent once, so the trip there and back no longer sets the pace.
 const lanes=s=>Math.max(2,Math.min(6,Math.ceil((s.trip||40)/30)+1))
 function trip(s,res,began){const t=performance.now()-began-Number(res.headers.get('Held')||0);if(t>0)s.trip=(s.trip||t)*.9+t*.1}
-function anew(s){s.vid=(Math.random().toString(36).slice(2)+'000000').slice(0,12);s.num=0}
-const flowing=(s,q,fast)=>({headers:{'X-Five-Quality':q,'X-Splice-Viewer':s.vid,...(fast?{'X-Splice-Pin':'1'}:{})},cache:'no-store',redirect:'error'})
+// Even motion. Pictures are shown as far apart as they were taken, not as they happened to arrive. After an idea in Vibepollo:
+// a fixed time is added to when each was taken. Here that time follows how long recent ones took to get here.
+const HOLD={Latency:0,Balanced:40,Smooth:80} // the most a picture may wait, in ms
+function pacer(){ // gives a function: when it was taken, when it was ready and the most it may wait, all in ms -> when to show it
+ // The two clocks may differ, because only differences count. Nothing here knows about JPEG or requests.
+ let ways=[],add=0,last=-1e9
+ return(taken,ready,most)=>{
+  if(Math.abs(taken-last)>150){ways=[];last=taken} // the first after a rest, or the PC started again
+  last=Math.max(last,taken);ways.push(ready-taken);if(ways.length>60)ways.shift()
+  const s=[...ways].sort((a,b)=>a-b),want=Math.min(s[0]+most,s[Math.floor((s.length-1)*(most>40?.97:.9))])
+  if(ways.length===1||!most)add=s[0]
+  add=Math.min(s[0]+most,add+Math.max(-1,Math.min(3,want-add))) // slowly, so that the change itself is not seen
+  return Math.max(ready,taken+add)}}
+const steering=()=>pts.size||performance.now()<(S[cur].boost||0)||seen.some(h=>h.pin) // then every ms counts
+function present(s,pic){ // show it now, or at the display refresh nearest to its time
+ if(!pic.at){s.count=(s.count||0)+1;frame(s,pic);return}
+ const now=performance.now(),most=S[cur]!==s||!s.live||steering()?0:HOLD[motion]
+ pic.due=(s.pace||=pacer())(pic.at,now,most);s.held.push(pic)
+ if(!most)reveal(s,Infinity);else{if(s.held.length>6)s.held.shift().close();s.raf||=requestAnimationFrame(t=>reveals(s,t))}}
+function reveals(s,t){s.raf=0;reveal(s,steering()?Infinity:t+8);if(s.held.length)s.raf=requestAnimationFrame(t=>reveals(s,t))}
+function reveal(s,t){ // the newest one whose time has come. Older ones are not shown any more
+ if(s.gone||s.paused||shade){drop(s);return}
+ let pic=null;for(const p of s.held)if(p.due<=t&&(!pic||p.num>pic.num))pic=p
+ if(!pic)return
+ s.held=s.held.filter(p=>p.num>pic.num||(p!==pic&&p.close(),false))
+ s.num=pic.num;s.off=false;s.count=(s.count||0)+1;s.wait=(s.wait||0)*.9+Math.max(0,performance.now()-pic.got)*.1;frame(s,pic)}
+function drop(s){s.held?.forEach(p=>p.close());s.held=[]}
+function anew(s){drop(s);s.vid=(Math.random().toString(36).slice(2)+'000000').slice(0,12);s.num=0}
+const PAGE=(Math.random().toString(36).slice(2)+'000000').slice(0,12)
+const about=s=>({'X-Splice-Page':PAGE,...(s.size>=0?{'X-Splice-Size':s.size.toFixed(3)}:{})}) // so that the PC can give the time to what is looked at
+const flowing=(s,q,fast)=>({headers:{...about(s),'X-Five-Quality':q,'X-Splice-Viewer':s.vid,...(fast?{'X-Splice-Pin':'1'}:{})},cache:'no-store',redirect:'error'})
 async function taken(s,res,vid){ // draws the picture unless a newer one is already there; true if it was drawn
  // vid: what the request was sent with. If it has changed since, this picture belongs to an older series.
  const num=Number(res.headers.get('Frame')),t=performance.now(),blob=await res.blob(),took=performance.now()-t
@@ -416,7 +446,8 @@ async function taken(s,res,vid){ // draws the picture unless a newer one is alre
  if(stale())return false
  const pic=await createImageBitmap(blob)
  if(stale()){pic.close();return false}
- s.num=num;s.fresh=num?num!==s.seen:s.seen===undefined;if(num)s.seen=num // the same picture sent again, sharper or smaller, is not movement
+ if(pic.at=Number(res.headers.get('Taken'))){pic.num=num;pic.got=performance.now()}else s.num=num // one with a time may still wait for its turn
+ s.fresh=num?num!==s.seen:s.seen===undefined;if(num)s.seen=num // the same picture sent again, sharper or smaller, is not movement
  const all=performance.now()-t;s.load=(s.load||all)*.9+all*.1;return pic}
 async function lane(s,i,q){ // one more request on its way, for as long as the picture keeps moving
  s.lanes=(s.lanes||0)+1;const c=new AbortController();s.extra.add(c)
@@ -425,7 +456,7 @@ async function lane(s,i,q){ // one more request on its way, for as long as the p
   try{const res=await fetch('/frame/'+i,{...flowing(s,q,s.pinVisible),signal:c.signal});trip(s,res,began)
    if(res.status===304)continue
    if(!res.ok||!res.headers.get('Frame'))return
-   const pic=await taken(s,res,vid);if(pic){if(s.fresh)s.moved=performance.now();s.off=false;s.count=(s.count||0)+1;frame(s,pic)}
+   const pic=await taken(s,res,vid);if(pic){if(s.fresh)s.moved=performance.now();s.off=false;present(s,pic)}
   }catch{if(vid===s.vid)anew(s);return}finally{clearTimeout(t)}}
  }finally{s.lanes--;s.extra.delete(c)}}
 async function follow(s,i){
@@ -448,12 +479,12 @@ async function follow(s,i){
   const controller=s.request=new AbortController(),vid=s.vid
   const timeout=setTimeout(()=>controller.abort(),6000)
   try{
-   const res=await fetch('/frame/'+i,{...(flows?flowing(s,q,fast):{headers:{'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error'}),signal:controller.signal})
+   const res=await fetch('/frame/'+i,{...(flows?flowing(s,q,fast):{headers:{...about(s),'X-Five-Quality':q,...(fast?{'X-Splice-Pin':'1'}:{}),...(tag?{'If-None-Match':tag}:{})},cache:'no-store',redirect:'error'}),signal:controller.signal})
    if(flows&&res.ok&&res.headers.get('Mode')==='VIEW'&&!res.headers.get('Frame'))s.flow=false // an older sender
    if(flows)trip(s,res,start)
    if(controller.signal.aborted||s.paused||shade){tag='';continue}
    if(res.status===304)wait=0
-   else if(res.ok&&res.headers.get('Mode')==='VIEW'){const at=performance.now();tag=res.headers.get('ETag')||'';const pic=await taken(s,res,vid);if(!pic)continue;if(controller.signal.aborted){pic.close();tag='';continue}if(s.fresh)s.moved=changed=at;s.off=false;s.n0||=performance.now();if(s.none){s.none=false;s.syncSwitch();if(fit&&!solo)seeAll()}s.count=(s.count||0)+1;if(s.gone){pic.close();return}frame(s,pic);if(s.then){const f=s.then;s.then=null;f(s)}}
+   else if(res.ok&&res.headers.get('Mode')==='VIEW'){const at=performance.now();tag=res.headers.get('ETag')||'';const pic=await taken(s,res,vid);if(!pic)continue;if(controller.signal.aborted){pic.close();tag='';continue}if(s.fresh)s.moved=changed=at;s.off=false;s.n0||=performance.now();if(s.none){s.none=false;s.syncSwitch();if(fit&&!solo)seeAll()}if(s.gone){pic.close();return}present(s,pic);if(s.then){const f=s.then;s.then=null;f(s)}}
    else if(s.pop&&res.status===404){if(!s.gone)unpop(s);return}
    else{if(res.ok&&!s.side&&i>0&&!s.n0&&!s.none){s.none=true;s.syncSwitch();if(S[cur]===s)select(0);if(fit&&!solo)seeAll(true)}
     s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
@@ -461,12 +492,18 @@ async function follow(s,i){
   finally{clearTimeout(timeout);s.request=null}
   // Measure from request start. Slow links never build a queue of frames.
   const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
-  const period=flows&&s.flow!==false?0:fast?28:front?(hot?33:250):solo?1200:hot||now<(s.recent||0)?100:1000
+  const period=flows&&s.flow!==false?0:fast?28:front?(hot?33:250):solo?1200:s.size===0?1000:hot||now<(s.recent||0)?100:1000
   if(fast!==!!s.pinVisible||front!==(S[cur]===s))continue
   await sleep(wait||Math.max(flows?1:8,period-(now-start)))
  }}
+// The part of the view each screen covers.
+function cover(s){
+ if(solo||hid(s)||!s.e)return S[cur]===s?1:0
+ const a=s.e.getBoundingClientRect(),b=room.getBoundingClientRect(),w=Math.min(a.right,b.right)-Math.max(a.left,b.left),h=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)
+ return w>0&&h>0?Math.max(.001,w*h/Math.max(1,b.width*b.height)):0}
 if(REAL){
  $('stage').classList.add('real')
+ setInterval(()=>{if(!document.hidden&&!shade)for(const s of S){const was=s.size;s.size=cover(s);if(was===0&&s.size)s.wake?.()}},250)
  document.querySelector('header p').textContent='PC screens are live from your computer. Linux and iPhone are simulated.'
  $('real').textContent='Connected to your PC. Anyone holding this phone can see the shared screens while the page is open.'
  S.slice(0,3).forEach((s,i)=>{if(window.spliceScreens&&i>=window.spliceScreens){s.none=true;s.syncSwitch?.()}follow(s,i)}) // monitors this PC does not have are left out
@@ -587,7 +624,7 @@ function setShade(on){
  if(on&&gaze)stopEye('Eye highlighting stopped. Turn it on again to recalibrate.')
  if(on){
   if(!WATCH){dismissApps();if(locked)lock(false);seen.forEach(dropMouse);seen=[];two=null;drawn=[];trace();closeOne()}
-  for(const s of new Set([...S,...pops.values(),discord])){if(!s)continue;s.request?.abort();s.extra?.forEach(c=>c.abort())
+  for(const s of new Set([...S,...pops.values(),discord])){if(!s)continue;s.request?.abort();s.extra?.forEach(c=>c.abort());drop(s)
    if(s.live){s.live.close?.();s.live=null}if(s.g)s.g.clearRect(0,0,s.g.canvas.width,s.g.canvas.height)}
   big.getContext('2d').clearRect(0,0,big.width,big.height)
  }else for(const s of new Set([...S,...pops.values(),discord]))if(s){if(s.g)draw(s);s.wake?.()}}
@@ -631,6 +668,10 @@ async function usePlan(n){
  const main=S.findIndex(s=>s.n===(L.main||L.on[0])&&!hid(s));if(main>=0)select(main)
  seeAll();hint(missing.length?n+'. Not open on your PC: '+missing.join(', '):n+(light?', with smaller pictures':''))}
 try{light=!WATCH&&!!localStorage.getItem('splice-light')}catch{}
+// Motion: how long a picture may wait so that movement is even.
+let motion='Balanced';try{const m=localStorage.getItem('splice-motion');if(HOLD[m]>=0)motion=m}catch{}
+function setMotion(m){motion=m;try{localStorage.setItem('splice-motion',m)}catch{}
+ hint(m==='Latency'?'Latency: every picture at once':`${m}: more even movement, at most ${HOLD[m]} ms later. No wait while you point, drag or scroll`)}
 // Speed: what arrives here, and what the PC manages.
 let gauge=0
 function setStats(on){
@@ -643,7 +684,7 @@ function setStats(on){
     if(pc?.slot===slot&&v.taken>=pc.taken){const d=(v.t-pc.t)/1000,k=v.taken-pc.taken,m=v.made-pc.made;v.say=`PC takes ${(k/d).toFixed(0)}/s in ${k?((v.grab-pc.grab)/k*1000).toFixed(0):'-'} ms, packs in ${m?((v.encode-pc.encode)/m*1000).toFixed(0):'-'} ms`}
     pc=v}).catch(()=>{}).finally(()=>busy=false)}
   if(last?.s===s){const d=(t-last.t)/1000
-   $('stats').textContent=`${s.n}  ${((now.n-last.n)/d).toFixed(0)}/s  ${((now.b-last.b)/d/1024).toFixed(0)} KB/s  reply ${s.trip?s.trip.toFixed(0)+' ms':'-'} + load ${s.load?s.load.toFixed(0)+' ms':'-'}${s.mode==='swift'?'  smaller':''}${finder&&wanted?`  hands ${((now.h-last.h)/d).toFixed(0)}/s`:''}${pc?.slot===slot&&pc.say?'\n'+pc.say:''}`}
+   $('stats').textContent=`${s.n}  ${((now.n-last.n)/d).toFixed(0)}/s  ${((now.b-last.b)/d/1024).toFixed(0)} KB/s  reply ${s.trip?s.trip.toFixed(0)+' ms':'-'} + load ${s.load?s.load.toFixed(0)+' ms':'-'}${s.wait>=1?` + wait ${s.wait.toFixed(0)} ms`:''}${s.mode==='swift'?'  smaller':''}${finder&&wanted?`  hands ${((now.h-last.h)/d).toFixed(0)}/s`:''}${pc?.slot===slot&&pc.say?'\n'+pc.say:''}`}
   else $('stats').textContent=s.n+'  measuring…'
   last=now}
  read();gauge=setInterval(read,1000)}
@@ -768,7 +809,8 @@ function browseApps(){
   aside()
   for(const n of PLANS){const b=tile(n,n,()=>{if(saving){snapPlan(n);dismissApps();hint('Saved as '+n)}else{dismissApps();usePlan(n)}},saving?'Save as '+n:n);if(kept[n])b.classList.add('kept')
    if(saving&&kept[n]){const x=document.createElement('button');x.className='out';x.textContent='✕';x.setAttribute('aria-label','Forget what was saved as '+n);x.onclick=()=>{delete kept[n];keepPlans();renderPlans();note(n+' is back to standard')};b.parentNode.append(x)}}
-  if(!saving){tile('save','Save',()=>{saving=true;renderPlans();tree.scrollLeft=0;note('Pick a name for the layout you have now')},'Save this layout');const g=tile('speed','Speed',()=>{setStats(!gauge);g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)});g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)}
+  if(!saving){tile('save','Save',()=>{saving=true;renderPlans();tree.scrollLeft=0;note('Pick a name for the layout you have now')},'Save this layout');const g=tile('speed','Speed',()=>{setStats(!gauge);g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)});g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)
+   const all=Object.keys(HOLD),say=()=>'Motion: '+motion+'. Tap to change',m=tile('motion',motion,()=>{setMotion(all[(all.indexOf(motion)+1)%all.length]);m.lastChild.textContent=motion;m.setAttribute('aria-label',say())},say())}
  }
  function render(){
   if(plans)return
