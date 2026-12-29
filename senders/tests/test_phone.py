@@ -93,6 +93,19 @@ class PhoneLink(unittest.TestCase):
         with patch("phone.is_admin", return_value=True):
             self.assertEqual(self.ask("/friends", "POST", go, **auth)[0], 403)
 
+    def test_live_view_opens_once_when_asked(self):
+        import tempfile
+        from unittest.mock import Mock
+        from splicesend.friends import Friends
+        with tempfile.TemporaryDirectory() as d:
+            run, note = Mock(), Path(d) / "once.txt"
+            f = Friends(find=lambda: "e", run=run, home="H")
+            self.assertFalse(f.show_if_asked(note))
+            note.write_text("x")
+            self.assertTrue(f.show_if_asked(note))
+            self.assertFalse(note.exists() or f.show_if_asked(note))
+            run.assert_called_once()
+
     def test_names_in_the_mixer(self):
         from splicesend.sound import program
         tree = {1: ("explorer", 0), 2: ("stremio-shell-ng", 1), 3: ("msedgewebview2", 2), 4: ("msedgewebview2", 3), 5: ("brave", 1),

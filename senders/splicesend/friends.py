@@ -44,3 +44,15 @@ class Friends:
             self._open = self._run([path, "--app=" + ADDRESS, f"--user-data-dir={self._home}", "--window-size=1280,760",
                                     "--no-first-run", "--no-default-browser-check", *AWAKE])
             return True
+
+    def show_if_asked(self, note):
+        """Open it once at the start, if this small file was put next to the program. True if it did."""
+        try:
+            Path(note).unlink()
+        except OSError:
+            return False
+        return self.show()
+
+
+if __name__ == "__main__":        # show-friends.bat
+    Friends().show()

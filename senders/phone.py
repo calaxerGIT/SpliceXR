@@ -735,7 +735,9 @@ def share(argv=None):
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
-            print(f"To show friends what your phone shows, open http://127.0.0.1:{WATCH_PORT}/ here and share that window.")
+            print("To show friends what your phone shows, open show-friends.bat and share its window.")
+            if mouse and not mouse.admin:
+                Friends().show_if_asked(HERE / "show-friends-once.txt")
         except OSError:
             print("The live view window is unavailable, because its port is busy.")
     if mouse and mouse.admin:

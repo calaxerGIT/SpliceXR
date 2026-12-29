@@ -240,6 +240,6 @@ Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound
 
 ## Showing friends in Discord
 
-**Show friends**, under Layouts in the shortcuts row, opens the live view on the PC in a window of its own. In Discord, choose **Share your screen**, then the window **Splice XR live view**. It mirrors what the phone shows: the room, the opened screen and your hands. The camera picture is never part of it.
+**Show friends**, under Layouts in the shortcuts row, or `show-friends.bat` on the PC, opens the live view on the PC in a window of its own. In Discord, choose **Share your screen**, then the window **Splice XR live view**. It mirrors what the phone shows: the room, the opened screen and your hands. The camera picture is never part of it.
 
 The window uses a browser that is already installed, with a profile of its own, and goes on drawing while other windows cover it. Do not minimize it, because Windows then stops its picture. It has no sound. Hide everything makes it go dark.
