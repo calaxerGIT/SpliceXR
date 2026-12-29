@@ -29,15 +29,30 @@ import com.limelight.nvstream.jni.MoonBridge
 import java.io.File
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
-import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** Optional debug entry point. No intent data, relay, input forwarding or changes to the five-panel workspace. */
 class MoonPanel : ComponentActivity(), TextureView.SurfaceTextureListener {
-    private val worker = Executors.newSingleThreadExecutor()
     private lateinit var status: TextView
     private lateinit var connect: Button
     private var output: Surface? = null
-    private var connection: NvConnection? = null
+    private var detachedTexture: SurfaceTexture? = null
+    private var released = false
+    private var timedOut = false
+    private val session = MoonSession({
+        runOnUiThread {
+            released = true
+            output?.release()
+            output = null
+            detachedTexture?.release()
+            detachedTexture = null
+        }
+    }, {
+        runOnUiThread {
+            timedOut = true
+            if (!closed && !timedOut) status.text = "Pairing timed out. Reopen to retry."
+        }
+    })
     @Volatile private var closed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,7 +77,7 @@ class MoonPanel : ComponentActivity(), TextureView.SurfaceTextureListener {
                                 setOnClickListener {
                                     val surface = output ?: return@setOnClickListener
                                     visibility = android.view.View.GONE
-                                    worker.execute { begin(surface) }
+                                    session.execute { begin(surface) }
                                 }
                             }
                             addView(connect, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER))
@@ -73,7 +88,7 @@ class MoonPanel : ComponentActivity(), TextureView.SurfaceTextureListener {
         }
     }
 
-    private fun report(message: String) = runOnUiThread { if (!closed) status.text = message }
+    private fun report(message: String) = runOnUiThread { if (!closed && !timedOut) status.text = message }
 
     private fun begin(surface: Surface) {
         try {
@@ -85,12 +100,22 @@ class MoonPanel : ComponentActivity(), TextureView.SurfaceTextureListener {
                 CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate
             } else {
                 val bootstrap = NvHTTP(host, 0, "", null, crypto)
+                trackPairingCalls(bootstrap, session)
                 val info = bootstrap.getServerInfo(true)
                 val pin = PairingManager.generatePinString()
                 val pairing = bootstrap.pairingManager
-                if (closed) return
+                if (!session.beginPairing(TimeUnit.MINUTES.toMillis(2))) return
                 report("Enter $pin on your streaming host")
-                if (pairing.pair(info, pin) != PairingManager.PairState.PAIRED) {
+                val result = try {
+                    pairing.pair(info, pin)
+                } catch (e: Exception) {
+                    if (!session.endPairing()) return
+                    session.close()
+                    throw e
+                }
+                if (!session.endPairing()) return
+                if (result != PairingManager.PairState.PAIRED) {
+                    session.close()
                     report("Pairing failed. Check the host and reopen the test.")
                     return
                 }
@@ -110,15 +135,17 @@ class MoonPanel : ComponentActivity(), TextureView.SurfaceTextureListener {
                 .setAudioConfiguration(MoonBridge.AUDIO_CONFIGURATION_STEREO)
                 .enableLocalAudioPlayback(true).setAttachedGamepadMask(0).build()
             if (closed || !surface.isValid) return
-            connection = NvConnection(applicationContext, host, http.getHttpsPort(info), "", config, crypto, cert)
-            connection!!.start(Silent, Avc(surface, ::report), Events(::report))
+            val connection = NvConnection(applicationContext, host, http.getHttpsPort(info), "", config, crypto, cert)
+            if (!session.starting(connection::stop)) return
+            connection.start(Silent, Avc(surface, ::report), Events(::report, session))
         } catch (_: Exception) {
+            session.failed()
             report("Connection failed. Check the address, pairing and host, then reopen.")
         }
     }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, w: Int, h: Int) {
-        if (closed) return
+        if (closed || released) return
         output = Surface(texture)
         connect.isEnabled = true
     }
@@ -127,7 +154,9 @@ class MoonPanel : ComponentActivity(), TextureView.SurfaceTextureListener {
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         shutdown()
-        return true
+        if (released) return true
+        detachedTexture = texture
+        return false
     }
 
     override fun onStop() {
@@ -138,12 +167,7 @@ class MoonPanel : ComponentActivity(), TextureView.SurfaceTextureListener {
     private fun shutdown() {
         if (closed) return
         closed = true
-        val surface = output
-        output = null
-        worker.execute {
-            try { connection?.stop() } finally { surface?.release() }
-        }
-        worker.shutdown()
+        session.close()
         finish()
     }
 }
@@ -156,11 +180,17 @@ private object Silent : AudioRenderer {
     override fun cleanup() {}
 }
 
-private class Events(val report: (String) -> Unit) : NvConnectionListener {
+private class Events(val report: (String) -> Unit, val session: MoonSession) : NvConnectionListener {
     override fun stageStarting(stage: String) = report("Starting $stage…")
     override fun stageComplete(stage: String) {}
-    override fun stageFailed(stage: String, ports: Int, error: Int) = report("$stage failed ($error)")
-    override fun connectionStarted() = report("Connected · waiting for frames")
+    override fun stageFailed(stage: String, ports: Int, error: Int) {
+        session.failed()
+        report("$stage failed ($error)")
+    }
+    override fun connectionStarted() {
+        session.started()
+        report("Connected · waiting for frames")
+    }
     override fun connectionTerminated(error: Int) = report("Disconnected ($error). Reopen to retry.")
     override fun connectionStatusUpdate(status: Int) {}
     override fun displayMessage(message: String?) = report(message ?: "Host error")
