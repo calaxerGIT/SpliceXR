@@ -28,7 +28,8 @@ def hear(q, seconds):
         rate = item[0]
         got.frombytes(item[1])
     ups = sum(1 for i in range(2, len(got)-2, 2) if got[i] < 0 <= got[i+2])
-    return dict(rate=rate, frames=round(len(got)/2/seconds), peak=max(got, default=0), hz=round(ups/max(1, len(got)/2)*rate))
+    jumps = [i//2 for i in range(2, len(got), 2) if abs(got[i]-got[i-2]) > 1200]
+    return dict(jumps=(len(jumps), jumps[:6]), rate=rate, frames=round(len(got)/2/seconds), peak=max(got, default=0), hz=round(ups/max(1, len(got)/2)*rate))
 
 
 tone = io.BytesIO()
@@ -78,7 +79,8 @@ for one in [q, *more]:
 time.sleep(.5)
 assert listener._thread is None, "still recording with nobody listening"
 q = listener.open()
-print("again", hear(q, 1))
+for _ in range(4):
+    print("again", hear(q, 1))
 listener.close(q)
 began = time.perf_counter()
 for _ in range(20):
