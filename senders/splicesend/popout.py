@@ -4,6 +4,7 @@ Only windows the app list offers can be chosen, so they must be on a shared moni
 to a monitor that is not shared stops sending. Nothing about the window itself is changed.
 """
 import ctypes
+import re
 import threading
 import time
 from ctypes import wintypes
@@ -17,8 +18,12 @@ SLOTS = (6, 7, 8, 9, 10)   # after the relay's five and Discord's
 LOOKING = 5         # seconds without a request before a window is no longer captured
 
 
-def short(title, known=None):
-    """'notes.txt - Notepad' becomes 'Notepad'."""
+def short(title, known=None, browser=False):
+    """'notes.txt - Notepad' becomes 'Notepad', and a browser's window is called after its page."""
+    if browser and not known:
+        parts = [p.strip() for p in re.split(r" [-\u2014\u2013|\u00b7\u2022] ", re.sub(r"^\(\d+\+?\) ", "", title)) if p.strip()]
+        if len(parts) > 1:
+            known = parts[-2]
     name = known or title.replace(" \u2014 ", " - ").replace(" \u2013 ", " - ").rsplit(" - ", 1)[-1].strip() or title.strip()
     return name if len(name) <= 20 else name[:19].rstrip() + "\u2026"
 
@@ -150,7 +155,8 @@ class Popouts:
             slot = next((s for s in SLOTS if s not in self._out), None)
             if slot is None:
                 raise CaptureError("full")
-            label = short(card["title"], {"youtube": "YouTube", "discord": "Discord", "ableton": "Ableton"}.get(card.get("group")))
+            label = short(card["title"], {"youtube": "YouTube", "discord": "Discord", "ableton": "Ableton"}.get(card.get("group")),
+                          card.get("browser"))
             if card["minimized"]:
                 self._apps.desktop.activate(hwnd, self._apps.nudge)
             feed, window = Feed(), self._window(key, label, slot, self._welcome)

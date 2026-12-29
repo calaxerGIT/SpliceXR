@@ -20,7 +20,7 @@ function setup(){
  aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}),where=e=>({x:e.clientX/1000,y:e.clientY/1000}),
  handCursor=p=>p,held=v=>v,local=(x,y)=>[x,y],grab=m=>({...m}),apply=()=>line.push({kind:'zoom'}),
  far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),toPage=p=>({x:p.x*1000,y:p.y*1000}),
- middleUp=()=>false,flipped=()=>false,clapped=()=>false,pointing=()=>{},show=()=>{},
+ middleUp=()=>false,flipped=()=>false,clapped=()=>false,meeting=()=>false,pointing=()=>{},show=()=>{},
  xNear=()=>null,cornerAt=()=>null
  ${source}
  hidden=()=>false

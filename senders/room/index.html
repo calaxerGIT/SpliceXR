@@ -22,6 +22,7 @@ button,input{font:inherit;color:inherit}
 #stage.typing:not(.bare) #dock{bottom:66px}
 #dock.open{pointer-events:auto}
 #apps{pointer-events:auto;flex:none;width:58px;height:40px;display:grid;place-items:center;padding:0;border:none;background:none}
+#stage.bare.aside #apps{align-self:flex-end}
 #apps svg{padding:4px 15px;border-radius:20px;transition:transform .18s}
 #apps[aria-expanded=true] svg{transform:rotate(180deg)}
 #appTree{pointer-events:auto;display:flex;align-items:center;gap:2px;max-width:100%;overflow:auto hidden;overscroll-behavior:contain;scrollbar-width:none;border-radius:22px;padding:1px 6px;animation:unfold .16s ease-out}#appTree::-webkit-scrollbar{display:none}
@@ -877,13 +878,15 @@ const side=matchMedia('(orientation:landscape)')
 // An opened screen fills the whole display. A wide one is turned on its side when the phone is upright.
 let before=null,upright=false
 const facingUp=()=>upright||column||S[cur].tall||side.matches?0:1
+let taught=0
 function openOne(i){
  if(!S[i])return
  if(S[i].paused)S[i].enable(true)
  if(!solo)before={full,turn,native:!document.fullscreenElement}
  fit=fit||zoom<.7;select(i);solo=bare=full=true;turn=facingUp();sharp();layout()
  if(before.native)document.documentElement.requestFullscreen?.().catch(()=>{})
- hint(canBrowse()?'Tap the arrow for shortcuts. Lock to click.':'Tap for buttons. Pinch in to go back.')
+ if(handMouse()){if(taught++<3)hint('Pinch to click. Hold still for a right click.')} // once it is known, it is only in the way
+ else hint(canBrowse()?'Tap the arrow for shortcuts. Lock to click.':'Tap for buttons. Pinch in to go back.')
 }
 let tipping=0
 function closeOne(keep){
@@ -906,6 +909,8 @@ function paint(){ // the opened screen, fitted to the space
  if(big.width!==c.width||big.height!==c.height){big.width=c.width;big.height=c.height}
  const style=`width:${w}px;height:${h}px;margin-top:${bare?0:52}px;transform:translate(${sx}px,${sy}px) scale(${sz})`
  if(style!==paintStyle)big.style.cssText=paintStyle=style
+ // Beside the picture when there is room for it, so that the arrow covers nothing.
+ stage.classList.toggle('aside',w*sz<=room.clientWidth-2*72)
  // Zoom and pan only change CSS. Simulated screens reuse a mutable canvas.
  if(!s.live||painted!==s.live){big.getContext('2d').drawImage(c,0,0);painted=s.live}
 }
@@ -1315,7 +1320,11 @@ function clapped(now){
  const speed=(way[0].d-last.d)/Math.max(.03,(last.t-way[0].t)/1000)
  if(speed<2.5||!(last.d<.95||pair.length<2&&last.d<1.75))return false
  quiet=now+1200;paths=[];return true}
-const HAND={turn:.25,sway:.07,bend:.06,turning:1500,apart:.75,history:400,near:14,drag:250,right:750,lost:250,flash:120,one:60,two:22}
+// Hands on their way to a clap can look pinched for a moment.
+function meeting(now){
+ const near=paths.filter(p=>now-p.t<250),a=near[0],b=near.at(-1)
+ return near.length>1&&(a.d-b.d)/Math.max(.03,(b.t-a.t)/1000)>2.5}
+const HAND={turn:.25,sway:.07,bend:.06,turning:1500,apart:.75,history:400,near:14,drag:250,right:1000,ring:350,still:12,settle:350,glimpse:40,lost:250,flash:120,one:60,two:22}
 function euro(prev,value,now){
  const dt=prev&&(now-prev.time)/1000
  if(!dt||dt<0||dt>HAND.lost/1000)return {time:now,raw:value,pos:value,speed:0}
@@ -1364,6 +1373,7 @@ function openAim(h,now){
  h.history=[]
  return total?{x:x/total,y:y/total}:h
 }
+let lastView,settled=0 // no clicks for a moment after a screen opens
 function handPair(a,b){
  // Zoom and scroll use physical motion, independent of the reach slider.
  a=a.physical;b=b.physical
@@ -1385,6 +1395,8 @@ function readHands(list,now){
   const was=left[0]?.m[9],score=m=>{const p=m[9],edge=Math.min(p.x,1-p.x,p.y,1-p.y)
    return Math.hypot(p.x-.5,p.y-.5)+(edge<.08?.5:0)-(was&&Math.hypot(p.x-was.x,p.y-was.y)<.12?.15:0)}
   list=[list.reduce((a,b)=>score(b)<score(a)?b:a)]}
+ const shown=solo?S[cur]:null;if(shown!==lastView){if(shown&&lastView!==undefined)settled=now+HAND.settle;lastView=shown
+  for(const h of seen)if(h.pin&&h.mouse){dropMouse(h);h.spent=true}} // it was aimed at the screen before
  let up=false,all=false;seen=[]
  for(const m of list){
   const q=m.map(p=>({x:p.x*asp,y:p.y,z:p.z*asp})),palm=Math.max(far(q[0],q[9])*.6,far(q[5],q[17]),.01),gap=far(q[4],q[8])/palm
@@ -1422,7 +1434,9 @@ function readHands(list,now){
    h.history.push({x:h.x,y:h.y,t:now})
   }
   const fake=hidden(h,q,m,gap,now)
-  if(!h.pin&&gap<.3&&!fake)press(h,now);else if(h.pin&&gap>.48){
+  // A hand that comes into view already closed, or closes while another screen is coming up, has not aimed at anything.
+  if(gap>.48)h.seenOpen=now>=settled;else if(now<settled&&!h.pin)h.seenOpen=false
+  if(!h.pin&&gap<.3&&!fake&&h.seenOpen)press(h,now);else if(h.pin&&gap>.48){
    // Only an observed opening counts. A timeout or a mode change also calls release().
    if(h.mouse?.kind==='paired')h.mouse.opened=now
    release(h,now)
@@ -1442,6 +1456,7 @@ function readHands(list,now){
   seen.forEach(h=>h.spent=true);two=null;busy=false;closeOne();
   seeAll();$('now').textContent='All screens';setTimeout(()=>$('now').textContent=S[cur].n,1100);show();return}
  const pins=seen.filter(h=>h.pin)
+ if(pins.length===1&&pins[0].mouse?.kind==='tap'&&meeting(now)){dropMouse(pins[0]);pins[0].spent=true}
  if(pins.length===2){const[a,b]=pins,m=handPair(a,b)
   busy='view'
   if(!two){
@@ -1522,7 +1537,13 @@ function carry(h,now){
  if(h.spent||h.button||h.screen>=S.length)return
  if(h.mouse){const m=h.mouse,far=strayed(h);busy='solo'
   if(m.kind==='tap'&&now-h.t0>HAND.drag&&far>(handed===1?HAND.one:HAND.two)){m.kind='drag';tell('down',m.at)}
-  else if(m.kind==='tap'&&now-h.t0>=HAND.right){m.kind='done';h.flash=now+HAND.flash;tell('right',m.at)}
+  else if(m.kind==='tap'){ // a right click takes a second of holding still, and a ring shows it coming
+   const p=h.physical||h
+   m.still||={x:(h.from||p).x,y:(h.from||p).y,t:h.t0}
+   if(Math.hypot(p.x-m.still.x,p.y-m.still.y)>HAND.still)m.still={x:p.x,y:p.y,t:now}
+   m.ring=Math.max(0,(now-m.still.t-HAND.ring)/(HAND.right-HAND.ring))
+   if(m.ring>=1){m.kind='done';m.ring=0;h.flash=now+HAND.flash;tell('right',m.at)}
+  }
   if(m.kind==='drag'){const e=aimed(h);m.at=where(e);tell('move',m.at)}
   return}
  const[dx,dy]=local(h.x-h.x0,h.y-h.y0),d=1/(scale*rad)
@@ -1547,7 +1568,8 @@ function release(h,now){
   h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();return}
  {const x=h.x1;h.x1=null;if(x){holdX();if(!h.spent)hint('Hold the ✕ for a second to close '+x.s.n);return}}
  if(h.spent){if(h.corner?.hold)sized(h.corner);return}
- if(m){if(m.kind==='tap'){h.flash=now+HAND.flash;tell('click',m.at)};return}
+ if(now-h.t0<HAND.glimpse)return // closed in one picture only: the tracker slipped
+ if(m){if(m.kind==='tap'){if(m.ring>.45)hint('Let go early, so nothing was clicked');else{h.flash=now+HAND.flash;tell('click',m.at)}}return}
  if(h.moved&&h.corner){sized(h.corner);return}
  if(h.moved){const s=S[h.screen],on=s?.pop&&h.at===now&&over(h);h.told=false
   if(on)sendBack(s);else if(s)remember(s);return}
@@ -1560,7 +1582,7 @@ let drawn=[] // the hands as last drawn, also sent to the live view window on th
 function show(){
  const W=room.clientWidth,H=room.clientHeight,b=room.getBoundingClientRect()
  const loc=p=>{const[x,y]=local(p.x-b.left-b.width/2,p.y-b.top-b.height/2);return[x+W/2,y+H/2]}
- drawn=seen.map(h=>({pt:h.m.map(p=>loc(toPage(p))),at:loc(h),radius:8+7*Math.min(1,Math.max(0,(h.gap-.3)/.5)),flash:h.flash>performance.now(),pin:h.pin,on:active}));trace()
+ drawn=seen.map(h=>({pt:h.m.map(p=>loc(toPage(p))),at:loc(h),radius:8+7*Math.min(1,Math.max(0,(h.gap-.3)/.5)),flash:h.flash>performance.now(),pin:h.pin,on:active,ring:h.pin&&h.mouse?.kind==='tap'?h.mouse.ring||0:0}));trace()
 }
 function trace(){
  const W=room.clientWidth,H=room.clientHeight,q=WATCH?3:Math.min(2,devicePixelRatio||1)
@@ -1568,6 +1590,7 @@ function trace(){
  for(const h of drawn){
   for(const[c,w]of[['#0c1420aa',8],[h.pin?'#66e3cb':h.on?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...h.pt[i]):ink.moveTo(...h.pt[i]));ink.stroke()}}
   const[x,y]=h.at;ink.beginPath();ink.arc(x,y,h.radius??(h.pin?9:15),0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();(h.flash??h.pin)?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
+  if(h.ring>0)for(const[c,w]of[['#0c1420',9],['#ffcf5c',5]]){ink.beginPath();ink.arc(x,y,24,-Math.PI/2,Math.PI*(2*Math.min(1,h.ring)-.5));ink.lineWidth=w;ink.strokeStyle=c;ink.stroke()}
  }
 }
 // Local-only gaze experiment. Its only outputs are the calibration UI and a CSS outline.
@@ -1756,7 +1779,7 @@ async function mirror(){
  for(let wait=0;;){
   await new Promise(f=>setTimeout(f,wait));if(document.hidden){wait=1000;continue}
   const s0=S[cur],net=[S.reduce((n,s)=>n+(s.count||0),0),Math.round(s0.trip||0),Math.round(s0.load||0),s0.mode==='swift'?1:0],v=shade?{w:room.clientWidth,h:room.clientHeight,hide:1}:{net,w:room.clientWidth,h:room.clientHeight,yaw:near2(yaw),pitch:near2(pitch),zoom:near2(zoom*100)/100,fov,cur:S[cur].n,solo,bare,sz:near2(sz),sx:near2(sx),sy:near2(sy),
-   s:S.map(s=>[s.n,near2(s.y),near2(s.p),s.pop?s.slot:0,near2(s.k||1),hid(s)?1:0]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on})),
+   s:S.map(s=>[s.n,near2(s.y),near2(s.p),s.pop?s.slot:0,near2(s.k||1),hid(s)?1:0]),hands:drawn.map(h=>({pt:h.pt.map(p=>p.map(Math.round)),at:h.at.map(Math.round),pin:h.pin,on:h.on,ring:near2(h.ring||0)})),
    spot:$('spot').hidden?null:[$('spot').style.transform.match(/-?[\d.]+/g).map(n=>Math.round(n)),$('spot').className]}
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
    const a=r.ok?await r.json():{};wait=a.watching?60:2000

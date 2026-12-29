@@ -34,6 +34,7 @@ Function('assert',`
  const g={canvas:{},setTransform(){},drawImage:p=>copies.push(['room',p.id])}
  const S=[{g,e:{style:{}}}],cur=0,room={clientWidth:852,clientHeight:393}
  let solo=true,sz=1,sx=0,sy=0,shade=false,bare=true,fit=false
+ const stage={classList:{toggle(){}}}
  function typebox(){}
  ${section('function drawRoomFrame','function typebox')}
  ${section('function sharp()', 'function under()')}

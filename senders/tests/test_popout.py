@@ -173,6 +173,10 @@ class PopoutTest(unittest.TestCase):
         self.assertEqual(short("Song \u2014 Mozilla Firefox"), "Mozilla Firefox")
         self.assertEqual(short("cats - YouTube - Google Chrome", "YouTube"), "YouTube")
         self.assertEqual(len(short("x" * 90)), 20)
+        self.assertEqual(short("Play Chess Online - Chess.com - Brave", None, True), "Chess.com")
+        self.assertEqual(short("(3) Inbox \u2014 Mozilla Firefox", None, True), "Inbox")
+        self.assertEqual(short("Brave", None, True), "Brave")
+        self.assertEqual(short("cats - YouTube - Brave", "YouTube", True), "YouTube")
 
     def test_routes(self):
         srv = phone.phone_server(Desk(), "me@example.com", 0, self.mouse, "https://my.pc")
