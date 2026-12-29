@@ -9,6 +9,7 @@ import threading
 import time
 
 HOLD = 1.5            # seconds without news before a held button is let go
+RETURN = .7           # seconds without news before the pointer leaves a monitor that only the phone can see
 KINDS = ("move", "down", "up", "click", "right", "scroll")
 SWITCH = ("tabstart", "tabstep", "tabend", "tabcancel")   # Alt+Tab, held open while choosing
 _ALT, _TAB, _SHIFT, _ESC = 0x12, 0x09, 0x10, 0x1B
@@ -148,7 +149,7 @@ class Mouse:
         self._screens, self._monitors, self._pointer = dict(screens), monitors, pointer
         self._lock, self._windows = threading.Lock(), dict(windows or {})
         self.admin = getattr(pointer, "admin", False)
-        self._sent, self._alt = None, False
+        self._sent, self._alt, self._home = None, False, None
         self._held, self._news, self._found, self._at = False, 0, {}, -1e9
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -159,6 +160,7 @@ class Mouse:
     def detach(self, slot):
         with self._lock:
             self._let_go()
+            self._come_home()
             self._windows.pop(slot, None)
 
     def nudge(self):
@@ -193,6 +195,7 @@ class Mouse:
                 return kind == "move"   # never point at or click something else that covers the window
             if not self._held and self._pointer.refused(*spot):
                 return "admin"
+            self._come_home(False)
             ok = self._pointer.move(*spot)
             if not ok:
                 self._let_go()
@@ -250,6 +253,21 @@ class Mouse:
         self._held = False
         return self._pointer.button(False)
 
+    def _come_home(self, move=True):
+        """Remember where the PC's pointer is, or bring it back from an app's own monitor (appmonitor.py),
+        where the person at the PC could not find it. Programs may ask for it after a click, so not at once."""
+        away = [w for w in self._windows.values() if hasattr(w, "holds")]
+        here = away and getattr(self._pointer, "where", lambda: None)()
+        if not here:
+            return
+        lost = next((w for w in away if w.holds(*here)), None)
+        if not lost:
+            self._home = here
+        elif move:
+            spot = self._home or lost.way_out()
+            if spot:
+                self._pointer.move(*spot)
+
     def where(self):
         """For the click log: where the PC's pointer really is, beside where it was sent."""
         ask = getattr(self._pointer, "where", None)
@@ -264,6 +282,12 @@ class Mouse:
         while True:
             time.sleep(.2)
             with self._lock:
-                if time.monotonic() - self._news > HOLD:
+                quiet = time.monotonic() - self._news
+                if quiet > HOLD:
                     self._let_go()
                     self._release_alt(True)
+                if quiet > RETURN and not self._held:
+                    try:
+                        self._come_home()
+                    except Exception:   # this loop also lets go of held buttons, so it has to go on
+                        pass

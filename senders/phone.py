@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -31,6 +32,7 @@ sys.path.insert(0, str(HERE))
 
 from server import Demand, Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
+from splicesend.appmonitor import AppMonitors, on_close, recover  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
@@ -38,6 +40,7 @@ from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason 
 from splicesend.popout import Feed as SideFeed  # noqa: E402
 from splicesend.priority import Priority  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
+from splicesend.vdisplay import Displays  # noqa: E402
 
 PHONE_PORT = 8767
 WATCH_PORT = 8768      # a window on this PC that mirrors the phone, for showing friends
@@ -54,6 +57,8 @@ TYPES = {"face_landmarker.task": "application/octet-stream", "vision.js": "text/
 WAIT = .35              # seconds a request may wait for the next picture
 UPDATED = 75            # exit code: new files are here, start again
 REMEMBER = HERE / "remembered.txt"
+MOVED = HERE / "app-monitors.json"      # where windows on app monitors belong, for after a crash
+APART = HERE / "app-monitors.txt"       # on or off
 
 
 def program_files():
@@ -99,6 +104,22 @@ def is_admin():
         return False
 
 
+def windows_home():
+    """Put back what a crash left on app monitors. Returns the places of those monitors that are still there."""
+    if not MOVED.exists():
+        return []
+    try:
+        socket.create_connection(("127.0.0.1", 8765), .3).close()
+        return []        # another copy is running, and the windows are where it wants them
+    except OSError:
+        pass
+    try:
+        return recover(MOVED)
+    except Exception as e:
+        print(f"Some windows could not be put back: {e!r}", flush=True)
+        return []
+
+
 def keep_running(choice, extra):
     """Run the sharing part, and run it again when its files are updated. The answer given at the
     start, and the page's tokens, carry over, so the phone does not have to reload."""
@@ -113,6 +134,7 @@ def keep_running(choice, extra):
                 break
             except KeyboardInterrupt:
                 continue   # the sharing part got it too, and is stopping
+        windows_home()     # only after a crash is there anything to do
         if code == UPDATED:
             print("\nUpdated. Starting the new version.\n", flush=True)
             fresh = True
@@ -235,8 +257,9 @@ class Phone(Handler):
             page = (ROOM / "index.html").read_text(encoding="utf-8")
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
+            monitors = self.server.mouse and self.server.popouts and self.server.popouts.monitors
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceMonitors={json.dumps(monitors.on if monitors and monitors.available() else None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -362,7 +385,8 @@ class Phone(Handler):
             why = "not your Tailscale account"
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
-                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip")):
+                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or
+                (self.server.popouts and self.server.popouts.monitors and self.path == "/appmonitors") or (self.server.clip and self.path == "/clip")):
             why = "mouse control was not chosen on this PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -411,6 +435,15 @@ class Phone(Handler):
                 return self.reply(json.dumps({"png": png and base64.b64encode(png).decode()}).encode())
             if self.path == "/popouts":
                 return self.reply(json.dumps(self.server.popouts.listing()).encode())
+            if self.path == "/appmonitors":
+                if type(e["id"]) is not bool:
+                    raise ValueError
+                try:
+                    on = self.server.popouts.monitors.turn(e["id"])
+                except CaptureError:
+                    return self.reply(b'{"why":"The PC has no virtual monitors right now."}', 409)
+                log and log.note("app monitors", "on" if on else "off")
+                return self.reply(json.dumps({"on": on}).encode())
             if self.path == "/popin":
                 if type(e["id"]) is not int:
                     raise ValueError
@@ -560,6 +593,8 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
         try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
             srv.log.note("start", "administrator" if mouse.admin else "normal", 0.001)
+            if popouts and popouts.monitors:
+                popouts.monitors.tell = srv.log.note
         except OSError as e:
             print(f"No click log: {e}")
     srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)
@@ -584,9 +619,10 @@ def share(argv=None):
     if sys.platform.startswith("win"):
         import ctypes
         ctypes.WinDLL("winmm").timeBeginPeriod(1)   # otherwise every pause is rounded up to 16 ms
+    ours = windows_home()
     backend = ScreenBackend()
     try:
-        found = sorted(backend.monitors(), key=lambda m: (m.left, m.top))[:3]
+        found = sorted((m for m in backend.monitors() if m.rect not in ours), key=lambda m: (m.left, m.top))[:3]
     except CaptureError as e:
         raise SystemExit(f"Error: {e}") from e
     finally:
@@ -647,7 +683,13 @@ def share(argv=None):
         apps.icons = Icons(apps.desktop.paths)
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
         apps.nudge = mouse.nudge
-        popouts = Popouts(apps, mouse, watched)
+        own = None
+        try:
+            own = AppMonitors(Displays(), MOVED, APART, tell=lambda kind, text: print(f"{kind}: {text}", flush=True))
+            closing = on_close(own.close)  # noqa: F841 (Windows calls it, so it has to stay)
+        except Exception as e:   # everything else works without it
+            print(f"No app monitors: {e!r}")
+        popouts = Popouts(apps, mouse, watched, monitors=own)
     try:
         srv = server(share=True)
         srv.desk.asked = watched.asked

@@ -1,7 +1,8 @@
 """Chosen program windows, each on a screen of its own in the phone's room.
 
 Only windows the app list offers can be chosen, so they must be on a shared monitor, and one that moves
-to a monitor that is not shared stops sending. Nothing about the window itself is changed.
+to a monitor that is not shared stops sending. Nothing about the window itself is changed, unless the owner
+has switched on app monitors (appmonitor.py).
 """
 import ctypes
 import threading
@@ -96,14 +97,22 @@ class Backend:
     def grab(self, monitor):
         return self._window.grab()
 
+    @property
+    def taken(self):
+        """When Windows showed the last picture, by time.monotonic(), or None if it does not say."""
+        return getattr(self._window, "taken", None)
+
     def close(self):
         pass
 
 
 class Popouts:
-    def __init__(self, apps, mouse, priority=None, window=OneWindow, fps=45):
+    def __init__(self, apps, mouse, priority=None, window=OneWindow, fps=45, monitors=None):
         self._apps, self._mouse, self._priority, self._window, self._fps = apps, mouse, priority, window, fps
         self._lock, self._out = threading.RLock(), {}
+        self.monitors = monitors   # appmonitor.AppMonitors, or None
+        if monitors:
+            apps.away = monitors.away
 
     def _welcome(self, key):
         try:
@@ -128,11 +137,15 @@ class Popouts:
             if card["minimized"]:
                 self._apps.desktop.activate(hwnd, self._apps.nudge)
             feed, window = Feed(), self._window(key, label, slot, self._welcome)
+            if self.monitors:
+                window = self.monitors.screen(window, card["slot"])
             stream = Stream(slot, window.id, lambda: Backend(window, feed), feed, fps=self._fps, background_fps=10, priority=self._priority)
             self._out[slot] = dict(key=key, label=label, near=card["slot"], feed=feed, window=window, stream=stream)
             self._mouse.attach(slot, window)
             stream.start()
-            return dict(slot=slot, label=label, near=card["slot"])   # near: the monitor it came from
+            got = dict(slot=slot, label=label, near=card["slot"])   # near: the monitor it came from
+        why = self.monitors.pull(window) if self.monitors else ""   # not under the lock: the other windows go on
+        return dict(got, why=why) if why else got
 
     def close(self, slot):
         with self._lock:
@@ -141,9 +154,13 @@ class Popouts:
             out["feed"].close()
             self._mouse.detach(slot)
             out["stream"].stop(0)
+            if self.monitors:
+                out["window"].end()   # back to its place on the PC
         return bool(out)
 
     def stop(self):
+        if self.monitors:
+            self.monitors.close()
         for slot in list(self._out):
             self.close(slot)
 

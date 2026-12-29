@@ -704,7 +704,7 @@ function browseApps(){
    const got=await appRequest('popout',item.id,owner)
    if(session!==owner)return
    dismissApps();closeOne()
-   hint('Opening '+got.label+'…');popped(got,s=>{if(!at)seeAll();hint(s.n+(at?' is ready':' is next to your PC')+'. Tap it to open it.')},at)
+   hint('Opening '+got.label+'…');popped(got,s=>{if(!at)seeAll();hint(got.why||s.n+(at?' is ready':' is next to your PC')+'. Tap it to open it.')},at)
   }catch(err){if(session===owner)note(err.message||'Could not do that')}
   finally{choosing=false}
  }
@@ -768,7 +768,12 @@ function browseApps(){
   aside()
   for(const n of PLANS){const b=tile(n,n,()=>{if(saving){snapPlan(n);dismissApps();hint('Saved as '+n)}else{dismissApps();usePlan(n)}},saving?'Save as '+n:n);if(kept[n])b.classList.add('kept')
    if(saving&&kept[n]){const x=document.createElement('button');x.className='out';x.textContent='✕';x.setAttribute('aria-label','Forget what was saved as '+n);x.onclick=()=>{delete kept[n];keepPlans();renderPlans();note(n+' is back to standard')};b.parentNode.append(x)}}
-  if(!saving){tile('save','Save',()=>{saving=true;renderPlans();tree.scrollLeft=0;note('Pick a name for the layout you have now')},'Save this layout');const g=tile('speed','Speed',()=>{setStats(!gauge);g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)});g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)}
+  if(!saving){tile('save','Save',()=>{saving=true;renderPlans();tree.scrollLeft=0;note('Pick a name for the layout you have now')},'Save this layout');const g=tile('speed','Speed',()=>{setStats(!gauge);g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)});g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)
+   // Only offered when the PC has virtual monitors. The PC keeps the choice.
+   if(typeof window.spliceMonitors==='boolean'){const show=()=>{m.classList.toggle('on2',window.spliceMonitors);m.setAttribute('aria-pressed',window.spliceMonitors)},m=tile('pc','App monitors',async()=>{
+     if(choosing)return;choosing=true;note(window.spliceMonitors?'Putting apps back…':'Switching on…')
+     try{window.spliceMonitors=(await appRequest('appmonitors',!window.spliceMonitors,owner)).on;show();note(window.spliceMonitors?'The next app you pull out gets a monitor of its own':'Apps stay on your PC\u2019s own monitors')}
+     catch(e){if(session===owner)note(e.message||'The PC did not answer')}finally{choosing=false}});show()}}
  }
  function render(){
   if(plans)return

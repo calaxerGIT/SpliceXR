@@ -128,6 +128,7 @@ class Apps:
         self.slots, self.monitors = {v: k for k, v in screens.items()}, monitors
         self.desktop = desktop or Desktop()
         self.ids, self.nudge = {}, None
+        self.away = dict   # {window: {its own monitor: the slot it came from}}, see appmonitor.py
         self.lock = threading.Lock()
         self.captures = threading.BoundedSemaphore(2)
 
@@ -136,9 +137,9 @@ class Apps:
 
     def listing(self):
         with self.lock:
-            screens, current, cards = self.screens(), {}, []
+            screens, away, current, cards = self.screens(), self.away(), {}, []
             for hwnd in self.desktop.windows():
-                item = self.desktop.describe(hwnd, screens)
+                item = self.desktop.describe(hwnd, {**screens, **away.get(hwnd, {})})
                 if item:
                     key, card = item
                     token = self.ids.get(key) or secrets.token_urlsafe(18)
@@ -154,7 +155,7 @@ class Apps:
 
     def resolve(self, token):
         key = self.key(token)
-        item = key and self.desktop.describe(key[0], self.screens())
+        item = key and self.desktop.describe(key[0], {**self.screens(), **self.away().get(key[0], {})})
         if not item or item[0] != key:
             raise CaptureError("Window changed")
         return key[0], item[1]

@@ -1,0 +1,33 @@
+# Tries the app monitor code on a real Windows desktop, without any driver. Its speed says nothing about another PC.
+name: app monitors
+on:
+  push:
+    branches: [claude/app-monitors]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -q -r senders\requirements.txt
+      - name: capture speed, with windows-capture only for comparison
+        if: always()
+        timeout-minutes: 4
+        run: |
+          python -m pip install -q --only-binary=:all: --no-deps windows-capture==2.0.1 numpy==2.2.6 opencv-python==4.12.0.88
+          python tests\appmonitor_bench.py 1600x900
+      - name: a real window there and back
+        if: always()
+        timeout-minutes: 3
+        run: python tests\check_appmonitor_windows.py
+      - name: unit tests
+        if: always()
+        working-directory: senders
+        run: python -m unittest discover -s tests
