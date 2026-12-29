@@ -12,7 +12,7 @@ function page(w,h,handed){return Function('W','H','handed',`
  const $=()=>({videoWidth:W,videoHeight:H}),handMouse=()=>solo,inside=()=>true,setTimeout=()=>{},hint=t=>{if(/fitted/.test(t))backs++},paint=()=>{},seeAll=()=>{},
  closeOne=()=>{backs++},aimed=(h,p=h)=>p,where=e=>({x:e.x/W,y:e.y/H}),handCursor=p=>p,held=v=>v,local=(x,y)=>[x,y],
  grab=m=>({...m}),apply=()=>{},tell=k=>out.push(k),toPage=p=>({x:(1-p.x)*W*.55,y:p.y*H*.55}),pointing=()=>{},show=()=>{},
- xNear=()=>null,cornerAt=()=>null
+ xNear=()=>null,cornerAt=()=>null,window={},gesture=()=>{},can=()=>true,glass=(a,b)=>Math.hypot((a.x-b.x)*W,(a.y-b.y)*H),wake=()=>{},chirp=()=>{},filling=()=>{}
  ${source}
  return {readHands,out,get backs(){return backs+(out.includes('tabstart')?1:0)},get toggles(){return toggles},get little(){return seen.some(h=>h.little)}}`)(w,h,handed)}
 let seed=1;const rnd=()=>{seed=seed*48271%2147483647;return seed/2147483647},gauss=()=>Math.sqrt(-2*Math.log(rnd()))*Math.cos(6.2832*rnd()),span=(a,b)=>a+(b-a)*rnd()

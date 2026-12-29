@@ -24,6 +24,7 @@ function setup(){
  far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),toPage=p=>({x:p.x*1000,y:p.y*1000}),
  middleUp=()=>false,flipped=()=>false,clapped=()=>false,meeting=()=>false,pointing=()=>{},show=()=>{},
  xNear=()=>null,cornerAt=()=>null
+ const wake=()=>{},chirp=()=>{},filling=()=>{} // pinch sounds have their own check
  ${source}
  hidden=()=>false
  return {readHands,line,window,disable:()=>enabled=false,switchScreen:()=>S[0]={e:{classList:{remove(){}}}}}
