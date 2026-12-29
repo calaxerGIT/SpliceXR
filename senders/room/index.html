@@ -1478,6 +1478,7 @@ async function camOn(want){
   $('ch').textContent=(e.name==='NotFoundError'?'No camera was found on this device.':'The camera is not available here, or was not allowed. '+elsewhere)+' ('+(e.name||'unknown')+')'}
 }
 addEventListener('pagehide',camOff)
+let sight=null // the view's filter, see STEADY
 function turned(e){
  if(!moving||e.alpha==null)return
  heard=performance.now()
@@ -1486,9 +1487,10 @@ function turned(e){
  const x=-(Math.cos(a)*Math.sin(c)+Math.sin(a)*Math.sin(b)*Math.cos(c)),y=-(Math.sin(a)*Math.sin(c)-Math.cos(a)*Math.sin(b)*Math.cos(c)),z=-Math.cos(b)*Math.cos(c)
  const h=Math.atan2(x,y)/rad,v=Math.asin(Math.max(-1,Math.min(1,z)))/rad
  // In 1h mode the phone's movement turns the view as well. In 2h mode it is ignored.
- if(!base||drag||pinch||busy==='view'||heard<aiming||wanted&&handed===2){base={h:h-yaw,v:v-pitch};return} // dragging or jumping sets a new starting point
- const near=d=>((d%360)+540)%360-180
- yaw+=near(h-base.h-yaw)*.4;yaw=near(yaw);pitch+=(v-base.v-pitch)*.4;view()
+ if(!base||drag||pinch||busy==='view'||heard<aiming||wanted&&handed===2){base={h:h-yaw,v:v-pitch};sight=null;return} // dragging or jumping sets a new starting point
+ if(sight&&heard<=sight.y.time)return // two readings in the same moment
+ sight={y:toward(sight?.y,h-base.h,yaw,heard),p:toward(sight?.p,v-base.v,pitch,heard)}
+ yaw=((sight.y.pos%360)+540)%360-180;pitch=sight.p.pos;view()
 }
 function moveOff(text){moving=false;base=null;removeEventListener('deviceorientation',turned);pair('bydrag','bymove',false);if(text)$('mh').textContent=text
  yaw=Math.max(-60,Math.min(60,yaw));pitch=Math.max(-32,Math.min(30,pitch));view()}
@@ -1624,12 +1626,38 @@ const HAND={double:500,turn:.25,sway:.07,bend:.06,turning:1500,apart:.75,history
 let once=null // the last click, and the hand that made it. Anything else the mouse does forgets it, see tell()
 // How far the hand may have wandered is counted on the glass, so the more a screen is zoomed in, the smaller the area on the PC.
 const firstClick=(h,at,now)=>once&&once.h===h&&once.screen===S[cur]&&now-once.t<=HAND.double&&can('double')&&glass(at,once.at)<=HAND.two?once.at:null
+// How calm the hand pointer and the view are. Shaking goes back and forth, so over a short window it gets nowhere,
+// while a real movement does. Only a real movement makes the filter quick. All of this is for tuning on a real hand:
+//  rest    cutoff in Hz while the hand only shakes. Lower is calmer, and slower on tiny moves. Never 0, or it would stick
+//  speed   Hz added per px (view: degree) a second of real movement. Higher lags less
+//  behind  Hz added per px (degree) the output is away from where the shaking centers, squared. Higher arrives sooner on a small move
+//  doubt   net travel / whole path up to which it is all shaking, 0 to 1. Higher ignores more shaking, and starts moving later
+//  window  ms looked back for: is it shaking, how fast is it going, where does the shaking center. Longer is calmer and later
+//  most    highest cutoff in Hz
+const STEADY={
+ one:{rest:.3,speed:.04,behind:.04,doubt:.4,window:[240,160,90],most:9},    // 1h: this hand and the one with the phone both shake
+ two:{rest:.8,speed:.03,behind:.02,doubt:.4,window:[240,160,90],most:7},    // 2h
+ view:{rest:.35,speed:.2,behind:1.2,doubt:.4,window:[240,160,120],most:7}}  // turning the phone, in degrees
+function steady(prev,value,now,k){
+ const dt=(now-prev.time)/1000,[shaking,going,center]=k.window,trail=[...prev.trail.filter(p=>now-p.t<=shaking),{t:now,v:value}]
+ let path=0,sum=0,count=0,from=trail.at(-2)
+ trail.forEach((p,i)=>{if(i)path+=Math.abs(p.v-trail[i-1].v);if(now-p.t<=center){sum+=p.v;count++}})
+ for(const p of trail)if(p.t<now&&now-p.t<=going){from=p;break}
+ const net=Math.abs(value-trail[0].v),real=path?Math.max(0,(net/path-k.doubt)/(1-k.doubt)):0
+ const speed=from?real*Math.abs(value-from.v)/(now-from.t)*1000:0
+ const hz=Math.min(k.most,k.rest+k.speed*speed+k.behind*(sum/count-prev.pos)**2)
+ return {time:now,trail,pos:prev.pos+(value-prev.pos)/(1+1/(2*Math.PI*hz*dt))}
+}
 function euro(prev,value,now){
- const dt=prev&&(now-prev.time)/1000
- if(!dt||dt<0||dt>HAND.lost/1000)return {time:now,raw:value,pos:value,speed:0}
- const alpha=hz=>1/(1+1/(2*Math.PI*hz*dt))
- const speed=prev.speed+alpha(3)*((value-prev.raw)/dt-prev.speed)
- return {time:now,raw:value,speed,pos:prev.pos+alpha(1.15+.022*Math.abs(speed))*(value-prev.pos)}
+ const dt=prev&&now-prev.time
+ if(!dt||dt<0||dt>HAND.lost)return {time:now,trail:[{t:now,v:value}],pos:value}
+ return steady(prev,value,now,handed===1?STEADY.one:STEADY.two)
+}
+// One step of the view, from where it is now (at) towards where the phone points, the short way round. After a pause
+// it starts afresh from where it is, so it never jumps.
+function toward(was,to,at,now){
+ const near=d=>((d%360)+540)%360-180,on=was&&now-was.time<=HAND.lost,last=on?was.trail.at(-1).v:at,v=last+near(to-last)
+ return steady({time:on?was.time:now-16,trail:on?was.trail:[],pos:v+near(at-v)},v,now,STEADY.view)
 }
 // Turning the hand can hide the thumb behind the index finger, and the tracker then puts the two
 // fingertips together. A real pinch closes while the hand keeps facing the same way.
