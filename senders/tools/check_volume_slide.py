@@ -215,6 +215,7 @@ with sync_playwright() as p:
         g.evaluate("window.sliding")
         g.wait_for_timeout(3500)
         assert mix.pc["volume"] == .6 and g.evaluate("level.hidden")
+    g.evaluate("ready()")  # pagehide also shuts down hand tracking
     # hiding everything in the middle of a slide gives the old volume back
     row()
     fresh()
