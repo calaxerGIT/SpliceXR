@@ -1,5 +1,12 @@
-# For AI assistants
+# Second brain
 
-Read [docs/second-brain/README.md](docs/second-brain/README.md) before starting. It lists what earlier chats learned about this project.
+Open a file only when the task needs it.
 
-This repository is public. Never write names, email addresses, computer names, private addresses, tokens or secrets into it.
+- Typing or dictation: `docs/second-brain/typing.md`
+- Updating the owner's PC: `.claude/skills/update-windows-pc/SKILL.md`
+- Phone page, gestures, sound, tests: `docs/phone-view.md`
+
+Rules:
+- This repository is public: no names, emails, computer names, private addresses or secrets.
+- Simulated passes are not iPhone or Windows passes. Say which you ran.
+- Add notes only when the owner asks: lasting facts only, one short file per topic, one line here. Fix or remove what is wrong. No task status.
