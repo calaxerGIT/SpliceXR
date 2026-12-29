@@ -1103,6 +1103,7 @@ function pointing(){ // the open hand moves the PC's pointer
  if(!seen.includes(pointer))pointer=seen.find(h=>!h.wait)||null
  const h=pointer;if(!h||h.pin||h.wait||h.little||h.tab)return
  const e=aimed(h),at=where(e);if(!inside(at)){$('spot').hidden=true;return}
+ if(firstClick(h,at,h.at))return // some programs forget the first click if the pointer moves, and a move would hold up the second
  if(Math.hypot(at.x-hover.x,at.y-hover.y)>.003){hover=at;tell('move',at)}}
 // Locked: the view stays put and touches work the PC's mouse. Tap to click, hold for a right click,
 // drag to drag, two fingers to scroll. The PC only listens if 'control' was chosen there.
@@ -1125,11 +1126,13 @@ $('lock').onclick=()=>lock(!locked,true)
 function where(e){ // a touch as a fraction of the PC's screen, whatever way up and however far zoomed in
  const b=big.getBoundingClientRect(),[x,y]=local(e.clientX-(b.left+b.right)/2,e.clientY-(b.top+b.bottom)/2)
  return{x:x/(parseFloat(big.style.width)*sz)+.5,y:y/(parseFloat(big.style.height)*sz)+.5}}
+const glass=(a,b)=>Math.hypot((a.x-b.x)*parseFloat(big.style.width),(a.y-b.y)*parseFloat(big.style.height))*sz // between two points of the PC's screen, in pixels of the phone
 const inside=p=>p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1
 const held=v=>Math.max(0,Math.min(1,v))
 function spot(e,down){const b=room.getBoundingClientRect(),[x,y]=local(e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2)
  $('spot').hidden=false;$('spot').className=down?'down':'';$('spot').style.transform=`translate(${x+room.clientWidth/2}px,${y+room.clientHeight/2}px)`}
 function tell(kind,p,more){
+ if(kind!=='move')once=null
  if(kind!=='move'||performance.now()>(S[cur].boost||0)){
   S[cur].boost=performance.now()+1200;S[cur].wake?.()
  }
@@ -1486,7 +1489,13 @@ function clapped(now){
 function meeting(now){
  const near=paths.filter(p=>now-p.t<250),a=near[0],b=near.at(-1)
  return near.length>1&&(a.d-b.d)/Math.max(.03,(b.t-a.t)/1000)>2.5}
-const HAND={turn:.25,sway:.07,bend:.06,turning:1500,apart:.75,history:400,near:14,drag:250,right:1000,ring:350,still:12,settle:350,glimpse:40,lost:250,flash:120,one:60,two:22}
+// Pinching moves the hand, so the second click of a double-click would miss. Windows pairs two clicks only
+// within 500 ms and about 2 pixels, so a second quick pinch near the first click is sent to exactly that spot.
+gesture('double','Steady double-click','Two quick pinches click twice on exactly the same spot')
+const HAND={double:500,turn:.25,sway:.07,bend:.06,turning:1500,apart:.75,history:400,near:14,drag:250,right:1000,ring:350,still:12,settle:350,glimpse:40,lost:250,flash:120,one:60,two:22}
+let once=null // the last click, and the hand that made it. Anything else the mouse does forgets it, see tell()
+// How far the hand may have wandered is counted on the glass, so the more a screen is zoomed in, the smaller the area on the PC.
+const firstClick=(h,at,now)=>once&&once.h===h&&once.screen===S[cur]&&now-once.t<=HAND.double&&can('double')&&glass(at,once.at)<=HAND.two?once.at:null
 function euro(prev,value,now){
  const dt=prev&&(now-prev.time)/1000
  if(!dt||dt<0||dt>HAND.lost/1000)return {time:now,raw:value,pos:value,speed:0}
@@ -1683,7 +1692,7 @@ function press(h,now){
  h.button=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.matches?.('#apps,#lock,#fresh,#tools button,#modes button,#zfit,#live,#flip,#zoom button'))
  {const x=h.button||solo?null:xNear(from,90);h.x1=x?.on?x:null;if(h.x1)holdX(x.s)}
  h.corner=h.button||solo||h.x1?null:cornerAt(from,30);h.screen=h.corner?S.indexOf(h.corner.s):h.button||solo?-1:at(e)
- if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p,screen:S[cur]}}else h.spent=true}
+ if(pc&&!h.button){const p=where(e);if(inside(p)){h.mouse={kind:'tap',at:p,screen:S[cur],first:firstClick(h,p,now)&&once}}else h.spent=true}
  if(h.screen>=0){const s=S[h.screen];h.py=s.y;h.pp=s.p}
 }
 // How far the hand itself moved since the pinch. The reach setting speeds the pointer up near the edges,
@@ -1731,7 +1740,9 @@ function release(h,now){
  {const x=h.x1;h.x1=null;if(x){holdX();if(!h.spent)hint('Hold the ✕ for a second to close '+x.s.n);return}}
  if(h.spent){if(h.corner?.hold)sized(h.corner);return}
  if(now-h.t0<HAND.glimpse)return // closed in one picture only: the tracker slipped
- if(m){if(m.kind==='tap'){if(m.ring>.45)hint('Let go early, so nothing was clicked');else{h.flash=now+HAND.flash;tell('click',m.at)}}return}
+ if(m){if(m.kind==='tap'){if(m.ring>.45)hint('Let go early, so nothing was clicked');else{h.flash=now+HAND.flash
+  const again=m.first&&m.first===once&&now-once.t<=HAND.double // only a click goes to the first spot: a drag or a right click starts at m.at
+  tell('click',again?once.at:m.at);if(!again)once={h,at:m.at,t:now,screen:m.screen}}}return}
  if(h.moved&&h.corner){sized(h.corner);return}
  if(h.moved){const s=S[h.screen],on=s?.pop&&h.at===now&&over(h);h.told=false
   if(on)sendBack(s);else if(s)remember(s);return}
