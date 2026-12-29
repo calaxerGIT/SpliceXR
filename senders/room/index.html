@@ -149,7 +149,7 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 <main>
 <div><span class="name">Screen streams</span><div id="streams"></div><p class="hint">Switch off a screen to stop loading it here. Opening a shortcut turns its screen back on.</p></div>
 <div id="mixer" hidden><span class="name">Sound and volume</span><div class="row"><button id="listen" aria-pressed="false">Play PC sound here</button></div>
-<p class="hint" id="soundNote" role="status">Plays everything this PC plays, such as your browser and Stremio.</p>
+<p class="hint" id="soundNote" role="status">Plays everything this PC plays, such as your browser and Stremio. It starts with your first tap, and stays off if you turn it off. It can pause other music on this phone.</p>
 <div class="fader"><label for="mine">This phone</label><input id="mine" type="range" min="0" max="150" value="100"><output for="mine"></output></div>
 <div id="faders"></div><p class="hint">Only “This phone” belongs to the phone. The others are your PC’s own volumes, so they also change what you hear there.</p></div>
 <div><span class="name">Open a screen</span><div class="row" id="go"></div></div>
@@ -768,26 +768,30 @@ const PLAYER=`registerProcessor('pc-sound',class extends AudioWorkletProcessor{
    L[i]=(this.l[x]*(1-f)+this.l[y]*f)*this.g;R[i]=(this.r[x]*(1-f)+this.r[y]*f)*this.g;this.p+=step}
   this.want=Math.max(.1,this.want-.0000053*L.length/128) // slowly back to a short delay
   if(++this.k%190===0)this.port.postMessage([this.on,have,this.want]);return true}})`
-let listening=false,ears=null,gainer=null,player=null,hearing=null,soundState=null,phoneLoud=1
+let listening=false,starting=false,tries=0,loading=null,ears=null,gainer=null,player=null,hearing=null,soundState=null,phoneLoud=1
 try{phoneLoud=Math.min(1.5,Math.max(0,Number(localStorage.getItem('splice-loud')??1)))}catch{}
 function soundSay(t){$('soundNote').textContent=t}
-function soundFace(){const b=$('soundb');b.setAttribute('aria-pressed',listening);face(b,listening?'sound':'mute',listening?'PC sound is on':'PC sound is off');$('listen').setAttribute('aria-pressed',listening);$('listen').textContent=listening?'Stop PC sound':'Play PC sound here'}
-async function listen(on){
- if(!on){listening=false;hearing?.abort();hearing=null;soundState=null;ears?.suspend().catch(()=>{});soundFace();soundSay('Plays everything this PC plays, such as your browser and Stremio.');return}
- if(listening||!window.spliceSound)return
+function soundFace(){const b=$('soundb'),on=listening&&!starting;b.setAttribute('aria-pressed',on);face(b,on?'sound':'mute',on?'PC sound is on':'PC sound is off');$('listen').setAttribute('aria-pressed',on);$('listen').textContent=on?'Stop PC sound':'Play PC sound here'}
+async function listen(on,quiet){ // quiet: nobody asked just now, so a failure says nothing
+ if(!on){tries++;listening=starting=false;hearing?.abort();hearing=null;soundState=null;ears?.suspend().catch(()=>{});soundFace();soundSay('Plays everything this PC plays, such as your browser and Stremio. It starts with your first tap, and stays off if you turn it off. It can pause other music on this phone.');return}
+ if(listening||!window.spliceSound||WATCH)return
+ const turn=++tries
  // Phones allow sound only from a real tap, so this part runs inside it.
  try{
   if(navigator.audioSession)navigator.audioSession.type='playback' // heard with the ring switch on silent, too
   ears||=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})
   if(cut){gainer.connect(ears.destination);cut=false}
-  const ready=ears.resume();listening=true;soundFace();soundSay('Connecting…')
-  if(!player){const url=URL.createObjectURL(new Blob([PLAYER],{type:'text/javascript'}));await ears.audioWorklet.addModule(url);URL.revokeObjectURL(url)
+  const ready=ears.resume();listening=starting=true;soundFace();soundSay('Connecting…')
+  if(!player)await(loading||=(async()=>{const url=URL.createObjectURL(new Blob([PLAYER],{type:'text/javascript'}));await ears.audioWorklet.addModule(url);URL.revokeObjectURL(url)
    player=new AudioWorkletNode(ears,'pc-sound',{numberOfInputs:0,outputChannelCount:[2]});gainer=ears.createGain();gainer.gain.value=phoneLoud;player.connect(gainer).connect(ears.destination)
-   player.port.onmessage=e=>soundState=e.data}
-  await Promise.race([ready,new Promise((_,no)=>setTimeout(no,1500))])
+   player.port.onmessage=e=>soundState=e.data})().finally(()=>loading=null))
+  await Promise.race([ready,new Promise(f=>setTimeout(f,1500))]) // a later tap may be what started it
   if(ears.state!=='running')throw 0
- }catch{if(listening)listen(false);soundSay('Tap this one with your finger. Phones start sound only from a real tap.');hint('Tap the sound button with your finger');return}
- follow1()}
+ }catch{if(turn!==tries)return // stopped meanwhile: nothing to say
+  listen(false);if(navigator.audioSession)navigator.audioSession.type='ambient'
+  if(!quiet){soundSay('Tap this one with your finger. Phones start sound only from a real tap.');hint('Tap the sound button with your finger')}return}
+ if(turn!==tries)return
+ starting=false;soundFace();follow1()}
 async function follow1(){ // keeps the request open, and opens it again after a dropped connection or an update
  const me=hearing=new AbortController();let wait=300
  while(listening&&hearing===me){
@@ -811,6 +815,19 @@ async function follow1(){ // keeps the request open, and opens it again after a 
   if(!listening||hearing!==me)return
   soundSay(why||'Reconnecting…');await new Promise(f=>setTimeout(f,wait));wait=Math.min(4000,wait*2)}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&listening&&ears?.state!=='running')ears.resume().catch(()=>{})})
+// PC sound is on unless its owner turned it off with a sound button, and only that choice is remembered. Phones start
+// sound only inside a real tap, so it starts at the first one anywhere. This runs after the tap has done its own job,
+// so Show my screens has already shown them, and a sound button has already had its say.
+let wantSound=true
+try{wantSound=localStorage.getItem('splice-sound')!=='off'}catch{}
+function soundChoice(e){ // a sound button. While a start is still waiting it looks off, so a tap means on
+ wantSound=!listening||starting;try{localStorage.setItem('splice-sound',wantSound?'on':'off')}catch{}
+ if(listening&&starting)ears.resume().catch(()=>{});else listen(wantSound,!e.isTrusted)} // a pinch cannot start sound, and says nothing about it
+addEventListener('click',e=>{
+ if(!e.isTrusted||!wantSound||WATCH||shade||document.hidden||!window.spliceSound)return
+ if(!listening)listen(true,true)
+ else if(ears.state!=='running'){if(navigator.audioSession)navigator.audioSession.type='playback';ears.resume().catch(()=>{})}}) // after a call, or a start still waiting
+for(const e of document.body.children)e.addEventListener('click',()=>{}) // iPhones send no click from a plain spot without this
 // Pinch sounds, made here. They share the PC sound's AudioContext. Alone they are 'ambient', which mixes with other
 // apps' music and follows the ring switch. While PC sound plays, its 'playback' stays and they are only added to it.
 gesture('ticks','Pinch sounds','A soft tick for a click, rising ticks while a hold fills its ring, a falling sound when it is cancelled. Needs one tap with a finger first.')
@@ -867,7 +884,7 @@ if(window.spliceSound){
    for(const x of all){const w=row(x.id,x.name);if(!w.e.isConnected)box.append(w.e);if(!w.busy&&now-w.at>1500)show(w,x)}
   }catch(x){if(!rows.size)box.textContent=x.message==='Failed to fetch'?'':x.message}}
  new IntersectionObserver(e=>{seenNow=e.at(-1).isIntersecting;look()}).observe($('mixer'));setInterval(look,2500)
- $('listen').onclick=$('soundb').onclick=()=>listen(!listening)
+ $('listen').onclick=$('soundb').onclick=soundChoice
 }
 // Speed: what arrives here, and what the PC manages.
 let gauge=0
