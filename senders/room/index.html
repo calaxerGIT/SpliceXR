@@ -336,6 +336,7 @@ function aim(s){fit=false;aiming=performance.now()+450;const y0=yaw,p0=pitch,z0=
  const step=t=>{const k=Math.min(1,(t-t0)/ms),q=k*(2-k);yaw=y0+(s.y-y0)*q;pitch=p0+(s.p-p0)*q;zoom=z0+(z1-z0)*q;view();if(k<1)requestAnimationFrame(step)}
  requestAnimationFrame(step)}
 function select(i){
+ if(i!==cur)window.closeTyping?.()
  if(!S[i]||hid(S[i]))i=S.findIndex(w=>!hid(w))
  $('open').disabled=i<0
  if(i<0){
@@ -719,6 +720,7 @@ setInterval(async()=>{
 },1500)
 // One tap hides every screen, stops loading them and lets go of the mouse. The live view for friends goes dark too.
 function setShade(on){
+ if(on)window.closeTyping?.()
  if(on)window.hideWrist?.()
  if(on===shade)return;shade=on;if(on)listen(false);$('shade').hidden=!on;try{on?sessionStorage.setItem('splice-shade','1'):sessionStorage.removeItem('splice-shade')}catch{}
  if(on&&gaze)stopEye('Eye highlighting stopped. Turn it on again to recalibrate.')
@@ -1231,6 +1233,7 @@ let locked=false,firm=false,resume=false,touch=null,sending=false
 const line=[],fingers=new Map()
 let again={t:-1e9},told=-1e9
 function lock(v,button){ // the button also shuts out every hand gesture. The middle finger only swaps hands for touch.
+ if(v)window.closeTyping?.()
  if(v)window.hideWrist?.()
  if(v&&!window.spliceControl){hint('View only. On the PC, close Splice XR, start it again and type control.');return}
  if(v&&!S[cur].live){hint('No picture from this screen');return}
@@ -1418,7 +1421,7 @@ let last=0
 function tick(t){
  if(t-last>120&&!document.hidden){last=t
   draw(S[cur]);paint();draw(S[(t/480|0)%S.length]) // the selected screen refreshes faster, as in the app
-  if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
+  if(byLook&&!window.pcTyping&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
    if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
  watch(t)
  requestAnimationFrame(tick)}
@@ -1702,6 +1705,7 @@ function pairMotion(start,m){
 }
 /* wrist-player */
 function readHands(list,now){
+ if(window.pcTyping)return
  if(window.watchFrame?.(list,now))return
  handRuns++;if(shade)return
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
@@ -2136,7 +2140,7 @@ $('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;s.k=1;s.wide=null;place(s)
  if(a==='move')$('mh').textContent='If you allowed movement, tap Move my phone again to start it.'}
 const ro=new ResizeObserver(()=>{stage.classList.toggle('wide',(full||lying.matches)&&room.clientWidth>room.clientHeight*1.5);view();if(fit)seeAll(true);paint()});ro.observe(room)
 // The live view: the phone sends where it looks and what is open, and a window on the PC draws the same.
-$('fresh').onclick=()=>location.reload()
+$('fresh').onclick=()=>{if(!window.pcTyping)location.reload()}
 const near2=n=>Math.round(n*100)/100
 async function mirror(){
  for(let wait=0;;){
@@ -2147,7 +2151,7 @@ async function mirror(){
   try{const r=await fetch('/mirror',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Mirror':window.spliceMirror},body:JSON.stringify(v),redirect:'error',signal:AbortSignal.timeout(4000)})
    const a=r.ok?await r.json():{};wait=a.watching?60:2000
    if(a.build&&window.spliceBuild&&a.build!==window.spliceBuild&&$('fresh').hidden){
-    if(stream||moving||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
+    if(window.pcTyping||stream||moving||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
     else location.reload()}}catch{wait=3000}}}
 // The live view window reloads itself when this page has been updated on the PC.
 async function stayNew(){const get=()=>fetch('/',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.text():'').catch(()=>''),was=await get()
@@ -2176,6 +2180,7 @@ window.claude?.hot?.snapshot(()=>({cur,yaw,pitch,fov,byLook,fit,zoom,s:S.map(s=>
 const start=d=>{if(d?.s){d.s.forEach((a,i)=>{S[i].text=a[0];S[i].sent=a[1];if(a.length>2){[,,S[i].y,S[i].p]=a;place(S[i])}});({yaw,pitch,fov}=d);zoom=d.zoom||1;mode(d.byLook)}fit=d?.fit??true;view();select(d?.cur??1);if(fit)seeAll(true);requestAnimationFrame(tick)}
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{})
 if(!WATCH)try{if(sessionStorage.getItem('splice-shade'))setShade(true);if(localStorage.getItem('splice-stats'))setStats(true)}catch{}
+/* typing-panel */
 if(WATCH)watchPhone();else if(window.spliceMirror)mirror()
 }
 </script></body></html>

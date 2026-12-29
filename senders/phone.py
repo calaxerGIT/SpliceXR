@@ -37,6 +37,7 @@ from splicesend import cli  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
 from splicesend.friends import Friends  # noqa: E402
 from splicesend.launch import Launcher
+from splicesend import typing_link
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
 from splicesend.popout import Feed as SideFeed  # noqa: E402
@@ -258,6 +259,9 @@ class Phone(Handler):
             if self.server.mouse and self.server.music:
                 page = page.replace("/* wrist-player */", "\n".join(
                     (ROOM / name).read_text(encoding="utf-8") for name in ("wrist.js", "player.js")))
+            if self.server.typing and self.server.mouse:
+                page = page.replace("/* typing-panel */", "\n".join(
+                    (ROOM / name).read_text(encoding="utf-8") for name in ("type.js", "typing_link.js")))
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
@@ -398,6 +402,11 @@ class Phone(Handler):
             log and log.note("sound", "it stopped", 0.001)
 
     def do_POST(self):
+        if self.path in typing_link.ROUTES:
+            return typing_link.handle(self)
+        return self._post()
+
+    def _post(self):
         if self.path == "/mirror" and self.allowed() and self.server.mirror and \
                 (self.headers.get("Origin") or "").lower() == self.server.origin.lower() and secrets.compare_digest(
                     self.headers.get("X-Splice-Mirror", "").encode(), self.server.mirror_token.encode()):
@@ -433,11 +442,14 @@ class Phone(Handler):
         if why:
             log and log.note("refused", why, 5)
             return self.reply(json.dumps({"why": why}).encode(), 403)
+        serial = False
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size <= (6 * LONGEST + 64 if self.path == "/clip" else 512):
                 raise ValueError
             e = json.loads(self.rfile.read(size))
+            if self.path in ("/mouse", "/focus", "/launch", "/popout", "/popin"):
+                serial = self.server.input_lock.acquire()
             if self.path == "/music":
                 return self.reply(json.dumps(self.server.music.request(e)).encode())
             if self.path == "/clip":     # one request, one direction. The text is never logged
@@ -551,6 +563,9 @@ class Phone(Handler):
         except Exception as e:
             log and log.note("failed", repr(e), 5)
             return self.reply(json.dumps({"why": "error on the PC: " + repr(e)}).encode(), 500)
+        finally:
+            if serial:
+                self.server.input_lock.release()
         if log:
             result = {True: "done", False: "NOT accepted by Windows"}.get(done, "BLOCKED, that window runs as administrator")
             quiet = 2 if e["kind"] in ("move", "scroll", "tabstep") else 0
@@ -599,6 +614,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
+    srv.typing, srv.input_lock = None, threading.Lock()
     srv.launcher = Launcher()
     srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
@@ -628,7 +644,7 @@ def account(status):
 
 
 def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=(), allow=()):
-    """Start the phone link. Returns the running Tailscale process, or None."""
+    """Start the phone link. Return (Tailscale process, phone server), or None."""
     exe = find_tailscale()
     if not exe:
         print("\nPhone link: Tailscale is not installed on this PC. Get it from https://tailscale.com/download,\n"
@@ -666,7 +682,27 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     print(f"\nPhone link: https://{name}/  (only for {login})\n"
           "If Tailscale prints a link below, open it once to switch on HTTPS.", flush=True)
     # In the foreground, so the link ends with this program.
-    return subprocess.Popen([exe, "serve", str(PHONE_PORT)])
+    return subprocess.Popen([exe, "serve", str(PHONE_PORT)]), srv
+
+
+def offer_typing(srv, stop):
+    """Prompt only after capture starts. An unanswered prompt must never hold up shutdown."""
+    if not srv or not srv.apps or not srv.mouse or srv.mouse.admin or is_admin():
+        return
+
+    def prompt():
+        try:
+            if typing_link.ask() and not stop.is_set():
+                session = typing_link.Typing()
+                with srv.input_lock:
+                    if stop.is_set():
+                        return
+                    srv.typing = session
+                print("Typing enabled this session. Reload the phone page to use it.", flush=True)
+        except (OSError, ValueError, RuntimeError):
+            print("Typing remains off.", flush=True)
+
+    threading.Thread(target=prompt, daemon=True).start()
 
 
 def share(argv=None):
@@ -769,8 +805,9 @@ def share(argv=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror, monitors = Mirror(), []
-    link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
+    connection = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
                                                  [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list], args.allow)
+    link, phone = connection or (None, None)
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
@@ -803,9 +840,13 @@ def share(argv=None):
                 updated.append(True)
                 cli.halt()
         threading.Thread(target=watch, daemon=True).start()
+    def capture_started(streams):
+        monitors.extend(streams)
+        offer_typing(phone, stop)
+
     try:
         code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "45", "--background-fps", "10", *maps]),
-                       boost=apps.boost if apps else None, asked=watched.asked, started=monitors.extend,
+                       boost=apps.boost if apps else None, asked=watched.asked, started=capture_started,
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
                        + " Press Ctrl+C to stop.")
     except (cli.UsageError, CaptureError) as e:

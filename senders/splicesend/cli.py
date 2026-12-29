@@ -123,11 +123,11 @@ def run(args, factory=ScreenBackend, banner="SHARING. View only. Press Ctrl+C to
     streams = [Stream(slot, ident, factory, Relay(args.port), args.fps, args.idle_fps, args.max_edge,
                       args.background_fps, priority)
                for slot, ident in sorted(mapping.items())]
-    if started:
-        started(streams)
     print(banner, flush=True)
     for s in streams:
         s.start()
+    if started:
+        started(streams)
     began = time.monotonic()
     before = {s.slot: (0, 0) for s in streams}
     last = began
