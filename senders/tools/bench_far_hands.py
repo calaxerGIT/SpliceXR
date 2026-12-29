@@ -48,7 +48,7 @@ JS = "async()=>{" + EYES + r"""
    if(!seen)first+=70
    for(const a of tips)if(a.length>8)for(const j of[0,1]){const v=a.slice(3).map(p=>p[j]),m=v.reduce((s,q)=>s+q,0)/v.length;jitter.push(v.reduce((s,q)=>s+(q-m)**2,0)/v.length)}}
   const px=Math.sqrt(jitter.reduce((a,b)=>a+b,0)/Math.max(1,jitter.length))
-  report({scene:name,metres,hand:Math.round(F*.185/metres),whole:whole/N/2,pieces:parts/N/2,following:frames?found/frames:0,looks:first/N,wrong:wrong/N,px,tv:px/(F*.7/metres)*90})}}"""
+  report({scene:name,metres,hand:Math.round(F*.185/metres),whole:whole/N/2,pieces:parts/N/2,following:frames>20?found/frames:0,looks:first/N,wrong:wrong/N,px,tv:px/(F*.7/metres)*90})}}"""
 
 
 def serve(route):
