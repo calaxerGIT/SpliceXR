@@ -228,7 +228,8 @@ Since then the PC takes pictures of a screen only as often as somebody asks for 
 
 The speaker button in the shortcuts row, or **Play PC sound here** in the settings, plays on the phone what the PC plays: the browser, Stremio and everything else. It needs `control` on the PC.
 
-- It must be started with a finger once, because phones allow sound only from a real tap. After that a tracked hand can switch it too.
+- It is on by default. Phones allow sound only from a real tap, so it starts at your first tap anywhere on the page, and the button looks off until then. Turn it off with either sound button and it stays off, also after a reload, until you turn it on again. Hide everything stops it, and the tap that shows your screens starts it again. A tracked hand can switch it after the first tap with a finger.
+- While it plays, iPhone can pause music from other apps on the phone.
 - It is everything the PC plays, a Discord call included. It never uses a microphone. Nothing is recorded to a file.
 - The PC reads its sound only while a page listens. Hide everything, closing the page or the button stops it. The live view for friends has no sound.
 - It is uncompressed, about 1.5 Mbit/s, with a buffer of 100 ms that grows up to 450 ms on a rough connection.
