@@ -34,6 +34,7 @@ sys.path.insert(0, str(HERE))
 from server import Demand, Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
+from splicesend.friends import Friends  # noqa: E402
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
@@ -239,7 +240,7 @@ class Phone(Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceFriends={json.dumps(self.server.friends is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -400,7 +401,7 @@ class Phone(Handler):
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
                 (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip") or
-                (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer")):
+                (self.server.friends and self.path == "/friends") or (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer")):
             why = "mouse control was not chosen on this PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -429,6 +430,15 @@ class Phone(Handler):
                     return self.reply(json.dumps({"why": str(x)}).encode(), 409)
                 log and log.note("clipboard", "replaced from the phone", 0.001)
                 return self.reply(b"{}")
+            if self.path == "/friends":      # opens our own live view on this PC. The phone chooses nothing
+                if e != {"open": True}:
+                    raise ValueError
+                if self.server.mouse.admin or is_admin():
+                    return self.reply(b'{"why":"Run the PC sender without administrator rights to open windows."}', 403)
+                try:
+                    return self.reply(json.dumps({"new": self.server.friends.show()}).encode())
+                except OSError:
+                    return self.reply(b'{"why":"The PC could not open the live view window."}', 409)
             if self.path == "/sound":
                 if e != {"play": True}:
                     raise ValueError
@@ -567,7 +577,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = None
+    srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -622,6 +632,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
         try:
             srv.sound = Listener(lambda text: srv.log and srv.log.note("sound", text, 0.001))
             srv.mixer = Mixer()
+            srv.friends = Friends()
         except OSError as e:
             print(f"No sound: {e}")
     srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)

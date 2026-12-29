@@ -65,6 +65,34 @@ class PhoneLink(unittest.TestCase):
         self.assertEqual(self.ask("/frame/5", **{**mine, "X_Splice_Viewer": "other123"})[0], 200)
         self.assertEqual(self.srv.sent, {5: 1})
 
+    def test_show_friends_opens_only_our_own_window(self):
+        from unittest.mock import Mock, patch
+        from splicesend.friends import Friends
+        self.srv.origin = "https://my.pc"
+        auth = dict(Tailscale_User_Login="me@example.com", Origin=self.srv.origin, X_Splice_Control=self.srv.token)
+        self.srv.mouse, self.srv.log = Mock(admin=False), Mock()
+        go = '{"open": true}'
+        self.assertEqual(self.ask("/friends", "POST", go, **auth)[0], 403)
+        run = Mock()
+        run.return_value.poll.return_value = None
+        self.srv.friends = Friends(find=lambda: "C:/edge.exe", run=run, home="H")
+        for key in auth:
+            self.assertEqual(self.ask("/friends", "POST", go, **{**auth, key: "wrong"})[0], 403)
+        for body in ("{}", '{"open": 1}', '{"open": true, "url": "http://x"}', '["open"]'):
+            self.assertEqual(self.ask("/friends", "POST", body, **auth)[0], 400, body)
+        run.assert_not_called()
+        with patch("phone.is_admin", return_value=False):
+            self.assertEqual(self.ask("/friends", "POST", go, **auth), (200, b'{"new": true}'))
+            self.assertEqual(self.ask("/friends", "POST", go, **auth), (200, b'{"new": false}'))      # still open
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0][:3], ["C:/edge.exe", "--app=http://127.0.0.1:8768/", "--user-data-dir=H"])
+            run.return_value.poll.return_value = 0                                                    # closed by hand
+            self.assertEqual(self.ask("/friends", "POST", go, **auth), (200, b'{"new": true}'))
+            self.srv.friends = Friends(find=lambda: None, run=run)
+            self.assertEqual(self.ask("/friends", "POST", go, **auth)[0], 409)
+        with patch("phone.is_admin", return_value=True):
+            self.assertEqual(self.ask("/friends", "POST", go, **auth)[0], 403)
+
     def test_names_in_the_mixer(self):
         from splicesend.sound import program
         tree = {1: ("explorer", 0), 2: ("stremio-shell-ng", 1), 3: ("msedgewebview2", 2), 4: ("msedgewebview2", 3), 5: ("brave", 1),

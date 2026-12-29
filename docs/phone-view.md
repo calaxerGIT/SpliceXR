@@ -237,3 +237,9 @@ The speaker button in the shortcuts row, or **Play PC sound here** in the settin
 **Volumes** are in the settings. *This phone* changes only the phone. The others are the PC's own mixer: the whole PC and each program that has sound. Muting *Whole PC* usually silences only the PC's speakers while the phone goes on playing. That was so on a test Windows with a virtual sound card, and depends on the sound card.
 
 Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound.py` for the page.
+
+## Showing friends in Discord
+
+**Show friends**, under Layouts in the shortcuts row, opens the live view on the PC in a window of its own. In Discord, choose **Share your screen**, then the window **Splice XR live view**. It mirrors what the phone shows: the room, the opened screen and your hands. The camera picture is never part of it.
+
+The window uses a browser that is already installed, with a profile of its own, and goes on drawing while other windows cover it. Do not minimize it, because Windows then stops its picture. It has no sound. Hide everything makes it go dark.
