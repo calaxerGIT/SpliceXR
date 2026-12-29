@@ -65,6 +65,47 @@ class PhoneLink(unittest.TestCase):
         self.assertEqual(self.ask("/frame/5", **{**mine, "X_Splice_Viewer": "other123"})[0], 200)
         self.assertEqual(self.srv.sent, {5: 1})
 
+    def test_names_in_the_mixer(self):
+        from splicesend.sound import program
+        tree = {1: ("explorer", 0), 2: ("stremio-shell-ng", 1), 3: ("msedgewebview2", 2), 4: ("msedgewebview2", 3), 5: ("brave", 1),
+                6: ("ableton live 12 suite", 1), 7: ("msedgewebview2", 99), 8: ("winamp", 1), 9: ("msedgewebview2", 9)}
+        self.assertEqual([program(n, tree) for n in (3, 4, 5, 6, 7, 8, 9, 50)],
+                         ["Stremio", "Stremio", "Brave", "Ableton Live", "Msedgewebview2", "Winamp", "Msedgewebview2", None])
+
+    def test_sound_and_mixer_need_control_and_stop_with_the_page(self):
+        import queue
+        from unittest.mock import Mock
+        self.srv.origin = "https://my.pc"
+        auth = dict(Tailscale_User_Login="me@example.com", Origin=self.srv.origin, X_Splice_Control=self.srv.token)
+        self.srv.mouse, self.srv.log = Mock(), Mock()
+        play, get = '{"play": true}', '{"get": true}'
+        self.assertEqual(self.ask("/sound", "POST", play, **auth)[0], 403)      # not offered on this PC
+        self.srv.sound, self.srv.mixer = sound, mixer = Mock(), Mock()
+        for path, body in (("/sound", play), ("/mixer", get)):
+            for key in auth:
+                self.assertEqual(self.ask(path, "POST", body, **{**auth, key: "wrong"})[0], 403)
+            self.assertEqual(self.ask(path, "POST", body, **auth, Tailscale_Funnel_Request="1")[0], 403)
+            self.assertEqual(self.ask(path, "GET", **auth)[0], 404)
+            self.assertEqual(self.ask(path, "POST", "{}", **auth)[0], 400)
+        for body in ('{"id": "a"}', '{"id": "a", "volume": 2}', '{"id": "a", "volume": -1}', '{"id": "a", "volume": true}',
+                     '{"id": "a", "volume": NaN}', '{"id": "a", "muted": 1}', '{"id": 1, "volume": 1}', '{"id": "a", "volume": 1, "x": 1}', '[]'):
+            self.assertEqual(self.ask("/mixer", "POST", body, **auth)[0], 400, body)
+        self.assertFalse(sound.mock_calls + mixer.mock_calls)
+        mixer.listing.return_value = {"pc": {}, "apps": []}
+        self.assertEqual(self.ask("/mixer", "POST", get, **auth), (200, b'{"pc": {}, "apps": []}'))
+        mixer.change.return_value = True
+        self.assertEqual(self.ask("/mixer", "POST", '{"id": "a", "volume": 0.5}', **auth), (200, b"{}"))
+        mixer.change.assert_called_once_with("a", .5, None)
+        mixer.change.return_value = False
+        self.assertEqual(self.ask("/mixer", "POST", '{"id": "a", "muted": true}', **auth)[0], 409)
+        sound.open.return_value = q = queue.Queue()
+        q.put((48000, b"\1\2\3\4"))
+        q.put(None)                                                             # recording failed
+        self.assertEqual(self.ask("/sound", "POST", play, **auth), (200, b"\4\0\0\0\x80\xbb\0\0\1\2\3\4"))
+        sound.close.assert_called_once_with(q)
+        sound.open.side_effect = phone.SoundError("no speakers")
+        self.assertEqual(self.ask("/sound", "POST", play, **auth), (409, b'{"why": "no speakers"}'))
+
     def test_clipboard_only_on_request_and_never_logged(self):
         from unittest.mock import Mock
         self.srv.origin = "https://my.pc"

@@ -220,3 +220,16 @@ On December 28, 2026 the owner's PC logged its first real viewing. Taking a pict
 
 Since then the PC takes pictures of a screen only as often as somebody asks for it. A screen nobody sees gets about two a second, just enough to keep it alive. The selected one may use the time this frees, up to 45 a second. How much that helps on the real PC is not measured yet. The log now also has a line from the phone: pictures drawn, and the reply and load times it measured itself.
 
+## PC sound and volumes
+
+The speaker button in the shortcuts row, or **Play PC sound here** in the settings, plays on the phone what the PC plays: the browser, Stremio and everything else. It needs `control` on the PC.
+
+- It must be started with a finger once, because phones allow sound only from a real tap. After that a tracked hand can switch it too.
+- It is everything the PC plays, a Discord call included. It never uses a microphone. Nothing is recorded to a file.
+- The PC reads its sound only while a page listens. Hide everything, closing the page or the button stops it. The live view for friends has no sound.
+- It is uncompressed, about 1.5 Mbit/s, with a buffer of 100 ms that grows up to 450 ms on a rough connection.
+- Protected or exclusive-mode sound may be silent.
+
+**Volumes** are in the settings. *This phone* changes only the phone. The others are the PC's own mixer: the whole PC and each program that has sound. Muting *Whole PC* usually silences only the PC's speakers while the phone goes on playing. That was so on a test Windows with a virtual sound card, and depends on the sound card.
+
+Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound.py` for the page.
