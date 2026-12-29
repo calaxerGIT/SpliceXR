@@ -27,7 +27,7 @@ phone hands or touch -> POST /mouse -> mouse.py -> Windows
 
 1. `install-windows.bat`, then sign in to Tailscale on the PC and the phone with the same account.
 2. `python get_hands.py` in `senders`, once.
-3. `start-phone.bat`. Answer `share` (view only), `control` (mouse and app switching) or `always` (control, and do not ask again).
+3. `start-phone.bat`. Answer `share` (view only), `control` (mouse and app switching) or `always` (control, and remember all answers). With control, the PC then asks about the clipboard and its sound. Both stay off unless you name them.
 4. Open the printed `https://...ts.net/` address in Safari.
 
 Restart by running it again: it replaces the running copy. While it runs, it restarts itself when its own `.py` files change and still parse. This is off when run as administrator, since anything able to write to the folder would gain those rights.
@@ -208,9 +208,13 @@ To keep your own arrangement, tap **Save**, then a name. The ✕ beside a saved 
 
 **Speed** shows, for the selected screen, how many new pictures arrive each second, how much data that is, how long the PC's first answer takes without its waiting time (reply) and how long the picture then takes to download and unpack (load), then how fast the PC takes and packs them. A still screen correctly shows 0 pictures a second.
 
+## Clipboard and sound are separate permissions
+
+`always` saved by an older version says only `control`, so it gives the mouse and nothing more. The same holds when Splice XR updates itself while running: clipboard, sound, volumes and the wrist player go off until you allow them. Run `start-phone.bat --ask` to answer again. A new answer replaces the remembered one, so that is also how to take a permission back. Reload the phone page afterwards.
+
 ## Clipboard
 
-The clipboard button in the shortcuts row moves text between the PC and the phone. It needs `control` on the PC.
+The clipboard button in the shortcuts row moves text between the PC and the phone. It needs `control` on the PC, and `clipboard` at the question after it.
 
 - **Copy from PC** puts the PC's text on the phone's clipboard. **Send to PC** does the opposite; the phone may ask you to tap Paste. Then press Ctrl+V on the PC.
 - Nothing is sent by itself. Each tap moves the text once, and the PC keeps no copy and never logs it.
@@ -226,7 +230,7 @@ Since then the PC takes pictures of a screen only as often as somebody asks for 
 
 ## PC sound and volumes
 
-The speaker button in the shortcuts row, or **Play PC sound here** in the settings, plays on the phone what the PC plays: the browser, Stremio and everything else. It needs `control` on the PC.
+The speaker button in the shortcuts row, or **Play PC sound here** in the settings, plays on the phone what the PC plays: the browser, Stremio and everything else. It needs `control` on the PC, and `sound` at the question after it. The same answer allows the volumes and the wrist player, which shows the title of what is playing.
 
 - It must be started with a finger once, because phones allow sound only from a real tap. After that a tracked hand can switch it too.
 - It is everything the PC plays, a Discord call included. It never uses a microphone. Nothing is recorded to a file.
