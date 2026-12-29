@@ -52,7 +52,7 @@ Hand control starts off. A raised middle finger turns it on and off. On an opene
 | Gesture | In the room | On an opened PC screen |
 | --- | --- | --- |
 | Index pinch | Open a screen | Click. Hold: right click. Move: drag |
-| Right thumb to pinky | Fit all screens | 1h: back to the room. 2h: undo the zoom |
+| Right thumb to pinky | Fit all screens | 1h: back to the room. 2h: undo the zoom. Move sideways before letting go: next or previous screen |
 | Left thumb to pinky | Fit all screens | Alt+Tab: move sideways to choose, let go to switch |
 | Both hands pinched (2h) | Zoom | Apart or together: zoom. Side by side: scroll |
 | Clap (2h) | Fit all screens | Back to the room |
@@ -243,3 +243,5 @@ Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound
 Each newer hand gesture has a switch under **New gestures** in the settings. The choice is saved on the phone. The older gestures (pinch, drag, hold, thumb to pinky, two-hand pinch, clap, middle finger) have no switch and win when two would conflict. Everything a gesture does also works by touch.
 
 **Thumb to pinky, phone upright.** Not new, but easier: touch your thumb to your pinky with the index and middle fingers up. A short touch is enough, the ring finger may bend along, and the tips no longer have to look as close as before. By touch: the button in the top right corner of an opened screen's bar, or close two fingers on it. Checked with simulated hands and points read off a screen recording (`tests/check_pinky.cjs`), not yet with a real hand.
+
+**Next and previous screen.** In an opened screen, hold your right thumb to your pinky and move the hand sideways: right for the next screen that is on, left for the previous one, round and round. "Sideways" follows the picture, as for Alt+Tab. A small picture shows which screen comes and lights up once you have moved far enough. Let go to switch. Move back to the middle first to stay where you are. If the hand is lost, nothing happens. Letting go without moving goes back to the room (1h) or undoes the zoom (2h), so while this switch is on, that happens when the fingers part and not when they touch. By touch: with the view unlocked and not zoomed in, swipe the opened screen, left for the next and right for the previous. Checked with simulated hands and touches only (`senders/tools/check_next.py`).

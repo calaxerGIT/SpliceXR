@@ -4,17 +4,18 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('n
 const own=path.join(__dirname,'../senders/room/index.html'),html=fs.readFileSync(process.argv[2]||own,'utf8')
 const section=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);assert(i>=0&&j>i,a);return html.slice(i,j)}
 const source=section('const reach=(q','async function load()')+section('const far=','const reachSlider')+section('let paths=[]','const HAND=')+
- section('const HAND=','// The button under a hand')+section('function press(h,now)','const BONES')+section('function dropTab(h)','function pointing()')
-function page(w,h,handed){return Function('W','H','handed',`
+ section('const HAND=','// The button under a hand')+section('function press(h,now)','const BONES')+section('function dropTab(h)','function pointing()')+
+ (html.includes('function leaning(')?section('function leaning(','function showNext('):'')
+function page(w,h,handed,next){return Function('W','H','handed','next',`
  let seen=[],two=null,busy=false,handRuns=0,shade=false,firm=false,active=true,session=null,flip={from:0,last:-1e9,done:false},
  solo=true,yaw=0,pitch=0,sx=0,sy=0,sz=1,cur=0,backs=0,toggles=0
  const out=[],S=[{n:'A',e:{classList:{remove(){}}}}],document={elementsFromPoint:()=>[]},control=()=>toggles++
  const $=()=>({videoWidth:W,videoHeight:H}),handMouse=()=>solo,inside=()=>true,setTimeout=()=>{},hint=t=>{if(/fitted/.test(t))backs++},paint=()=>{},seeAll=()=>{},
  closeOne=()=>{backs++},aimed=(h,p=h)=>p,where=e=>({x:e.x/W,y:e.y/H}),handCursor=p=>p,held=v=>v,local=(x,y)=>[x,y],
  grab=m=>({...m}),apply=()=>{},tell=k=>out.push(k),toPage=p=>({x:(1-p.x)*W*.55,y:p.y*H*.55}),pointing=()=>{},show=()=>{},
- xNear=()=>null,cornerAt=()=>null
+ xNear=()=>null,cornerAt=()=>null,can=()=>next,neighbour=()=>({}),showNext=()=>{},goNext=()=>out.push('next')
  ${source}
- return {readHands,out,get backs(){return backs+(out.includes('tabstart')?1:0)},get toggles(){return toggles},get little(){return seen.some(h=>h.little)}}`)(w,h,handed)}
+ return {readHands,out,get backs(){return backs+(out.includes('tabstart')?1:0)},get toggles(){return toggles},get little(){return seen.some(h=>h.little)}}`)(w,h,handed,next)}
 let seed=1;const rnd=()=>{seed=seed*48271%2147483647;return seed/2147483647},gauss=()=>Math.sqrt(-2*Math.log(rnd()))*Math.cos(6.2832*rnd()),span=(a,b)=>a+(b-a)*rnd()
 // Centimetres. x towards the pinky, y along the fingers, z away from the camera, with the palm facing the camera.
 const KNUCKLE=[[-2.6,9,0],[-.3,9.3,0],[1.8,8.8,.1],[3.6,7.8,.4]],BONE=[[4.5,2.6,2.2],[5,3,2.4],[4.6,2.9,2.4],[3.6,2.1,2]]
@@ -52,9 +53,9 @@ const NO={
 const VIEWS={ // the hand below the phone's camera leans away from it, so its fingers look short
  portrait:()=>[720,1280,{pitch:span(-50,20),yaw:span(-30,30),roll:span(-45,45),x:span(.35,.65),y:span(.4,.7)}],
  landscape:()=>[1280,720,{pitch:span(-25,20),yaw:span(-30,30),roll:span(-30,30),x:span(.35,.65),y:span(.45,.55)}]}
-function play(view,make,{hold,step,handed=1,slide=0,clap=false}){
+function play(view,make,{hold,step,handed=1,slide=0,clap=false,next=false}){
  const [w,h,v]=VIEWS[view]();Object.assign(v,{far:span(32,48),mirror:rnd()<.5})
- const p=page(w,h,handed),a=pose(open),b=pose(make()),see=camera(w,h,v),go=span(120,200);let now=1000;p.touched=0
+ const p=page(w,h,handed,next),a=pose(open),b=pose(make()),see=camera(w,h,v),go=span(120,200);let now=1000;p.touched=0
  const other=clap&&camera(w,h,{...v,mirror:!v.mirror,x:1-v.x}),from=v.x
  for(let t=-500;t<go*2+hold+300;t+=step*span(.92,1.12)){
   const k=t<0?0:t<go?t/go:t<go+hold?1:Math.max(0,1-(t-go-hold)/go)
@@ -70,6 +71,9 @@ for(const view in VIEWS){
  for(const name in YES){let n=0;for(let i=0;i<N;i++)n+=play(view,YES[name],{hold:name==='quick tap'?90:span(180,400),step:i%2?50:66}).backs>0
   check(n/N>=(name==='quick tap'?.8:.9),`${view}, ${name}: worked ${(100*n/N).toFixed(1)}%`)}
  {let n=0;for(let i=0;i<N;i++)n+=play(view,YES.plain,{hold:300,step:50,handed:2}).backs>0;check(n/N>=.9,`${view}, in 2h: worked ${(100*n/N).toFixed(1)}%`)}
+ // With the switch for the next screen on, going back happens on letting go, and must not turn into a switch.
+ if(!old)for(const name of['plain','quick tap']){let n=0,m=0;for(let i=0;i<N;i++){const p=play(view,YES[name],{hold:name==='plain'?300:90,step:i%2?50:66,next:true});n+=p.backs>0;m+=p.out.includes('next')}
+  check(n/N>=(name==='plain'?.9:.8)&&m/N<=.01,`${view}, ${name}, next screen on: worked ${(100*n/N).toFixed(1)}%, switched ${(100*m/N).toFixed(1)}%`)}
  // Never taken for a pinky touch on the way, so a drag is not dropped and a clap is still a clap.
  for(const[name,make,more]of[['drag',NO['index pinch'],{slide:.25}],['clap',NO['open hand'],{clap:true,handed:2}]]){
   let n=0;for(let i=0;i<N;i++)n+=play(view,make,{hold:500,step:40,...more}).touched>0

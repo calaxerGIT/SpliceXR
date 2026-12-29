@@ -97,6 +97,8 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #tip{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:88%;padding:8px 14px;border-radius:12px;background:#0c1420e6;color:var(--ink);font-size:15px;text-align:center;pointer-events:none;z-index:2}#tip[hidden]{display:none}#stage:not(.bare) #tip,#stage.real #tip{bottom:68px}
 #stage.bare #tools,#stage.bare #now,#stage:not(.typing) #type{display:none}
 #solo{position:absolute;inset:0;background:#070c14;display:grid;place-items:center}#solo[hidden],#tools [hidden]{display:none}
+#next{position:absolute;z-index:2;top:50%;transform:translateY(-50%);width:min(34%,150px);padding:6px;border:2px solid #ffffff40;border-radius:14px;background:#0c1420e6;color:var(--ink);font-size:14px;text-align:center;pointer-events:none}#next.right{right:12px}#next.left{left:12px}#next.on{border-color:var(--on);background:var(--on);color:#0c1420;font-weight:600}#next[hidden]{display:none}
+#next canvas{display:block;width:100%;border-radius:9px;margin-bottom:4px}#next span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #room{container-type:size;-webkit-touch-callout:none;position:relative;height:min(46svh,600px);overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
  background:linear-gradient(#0e1a2c 0 58%,#142238 58%,#0a111c)}
 #stage.col:not(.full) #room{height:min(84svh,900px)}
@@ -1091,12 +1093,28 @@ function apply(p,m,hands){const k=m.d/p.d,[dx,dy]=local(m.x-p.x,m.y-p.y)
  else{zoom=Math.max(.15,Math.min(4,p.zoom*k));fit=false;view()
   const[cx,cy]=fromMiddle(m),l=moving?180:75 // turn so that the spot between the hands stays between them
   yaw=Math.max(-l,Math.min(l,p.a-round(cx)));pitch=Math.max(-45,Math.min(45,p.e+round(cy)));view()}}
+// Next and previous screen. Hold the right thumb to the pinky and move sideways, or swipe the opened screen with a finger.
+// A small picture shows which one comes: the next on the right, the previous on the left. Moving back to the middle cancels.
+gesture('nextscreen','Next and previous screen','In an opened screen, hold your right thumb to your pinky and move sideways, or swipe with a finger. Let go to switch.')
+const nextBox=document.createElement('div'),nextPic=document.createElement('canvas'),nextName=document.createElement('span');nextBox.id='next';nextBox.hidden=true;nextBox.append(nextPic,nextName);$('tip').after(nextBox)
+let nextFor=null
+function neighbour(k){const on=S.filter(s=>!hid(s)),i=on.indexOf(S[cur]);return on.length>1&&i>=0?on[(i+k+on.length)%on.length]:null}
+function leaning(g,dx,dy,need){ // g.n becomes 1 or -1 once it moved far enough sideways, and 0 again near the middle
+ const a=Math.abs(dx),k=Math.sign(dx)
+ if(g.n&&(k!==g.n||a<need*.7))g.n=0
+ if(!g.n&&a>=need&&a>Math.abs(dy)&&(g.s=neighbour(k))){g.n=k;g.moved=true}
+ showNext(a>need*.35?k:0,a/need,g.n?g.s:null)}
+function showNext(k,p,on){
+ const s=k?on||neighbour(k):null;nextBox.hidden=!s
+ if(s!==nextFor){nextFor=s;if(s){const c=s.live||s.g.canvas;nextName.textContent=s.n;nextPic.width=280;nextPic.height=Math.max(60,Math.min(400,Math.round(280*c.height/c.width)||158));try{nextPic.getContext('2d').drawImage(c,0,0,nextPic.width,nextPic.height)}catch{}}} // drawn once, not for every picture
+ if(s){nextBox.className=(k>0?'right':'left')+(on?' on':'');nextBox.style.opacity=on?1:.3+.5*Math.min(1,p)}}
+function goNext(s){showNext(0);if(!solo||!S.includes(s)||hid(s))return;openOne(S.indexOf(s));hint(s.n)}
 // Hands on an opened real screen work the PC's mouse: move to point, pinch to click, hold the pinch
 // for a right click, pinch and move to drag, pinch with both hands and move them together to scroll.
 const handMouse=()=>!session&&solo&&active&&!locked&&!!S[cur].live&&!!window.spliceControl
 let pointer=null,hover={x:-9,y:-9},lostAt=-1e9
 const aimed=(h,p=h)=>({clientX:p.x,clientY:p.y}) // exactly where the thumb and finger meet
-function dropTab(h){if(h.tab){tell('tabcancel',h.tab.at);h.tab=null}}
+function dropTab(h){if(h.tab){tell('tabcancel',h.tab.at);h.tab=null}if(h.next){h.next=null;showNext(0)}}
 function dropMouse(h){dropTab(h);if(h.mouse?.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
 function pointing(){ // the open hand moves the PC's pointer
  if(!handMouse())return
@@ -1190,7 +1208,7 @@ for(const n of['pointerdown','pointermove','pointerup','pointercancel'])room.add
 let xGone=0
 room.onpointerdown=e=>{if(e.target.closest('#tools,#modes,#live,#flip,#zoom,#zfit,#apps,#lock,#fresh'))return
  room.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY})
- if(pts.size>1){clearTimeout(hold);holdX();drag=null;if(pts.size===2)pinch=grab(mid());return}
+ if(pts.size>1){clearTimeout(hold);holdX();drag=null;showNext(0);if(pts.size===2)pinch=grab(mid());return}
  drag={x:e.clientX,y:e.clientY,yaw,pitch,far:0,dx:0,dy:0,sx,sy};$('text').blur()
  clearTimeout(hold);const i=solo?-1:at(e)
  if(!solo){const q={x:e.clientX,y:e.clientY},x=xNear(q,64);showX(x?.s);clearTimeout(xGone);xGone=setTimeout(showX,3500)
@@ -1206,13 +1224,14 @@ room.onpointermove=e=>{if(pts.has(e.pointerId))pts.set(e.pointerId,{x:e.clientX,
  if(drag.x1){drag.x1=null;holdX()}
  if(drag.far>=10)clearTimeout(hold)
  if(drag.corner){if(drag.far>=6)resize(drag.corner,{x:e.clientX,y:e.clientY});return}
- if(solo){if(sz>1){sx=drag.sx+dx;sy=drag.sy+dy;paint()}return}
+ if(solo){if(sz>1){sx=drag.sx+dx;sy=drag.sy+dy;paint()}else if(can('nextscreen'))leaning(drag,-dx,-dy,70);return} // swiped like pages: to the left for the next
  fit=false;const lim=moving?[180,80,80]:[60,32,30];yaw=Math.max(-lim[0],Math.min(lim[0],drag.yaw-dx*d));pitch=Math.max(-lim[1],Math.min(lim[2],drag.pitch+dy*d));view()}
 const lift=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null}
 room.onpointerup=e=>{clearTimeout(hold);lift(e);if(!drag)return
+ if(solo)showNext(0)
  if(solo){if(drag.far<10){
    bare=!bare;layout()
-   if(e.timeStamp-tapped<320){tapped=0;const p=grab({x:e.clientX,y:e.clientY,d:1});apply(p,{...p,d:sz>1?.01:2.5})}else tapped=e.timeStamp}}
+   if(e.timeStamp-tapped<320){tapped=0;const p=grab({x:e.clientX,y:e.clientY,d:1});apply(p,{...p,d:sz>1?.01:2.5})}else tapped=e.timeStamp}else if(drag.n&&sz<=1)goNext(drag.s)}
  else if(drag.x1){holdX();hint('Hold the ✕ for a second to close '+drag.x1.s.n)}
  else if(drag.far<10){const i=at(e);if(i>=0)openOne(i)}
  if(drag.corner?.hold)sized(drag.corner)
@@ -1239,7 +1258,7 @@ const settle=()=>{byButton=false;turn=solo?facingUp():0;layout()}
 const sideways=()=>{if(document.activeElement===$('text'))return;settle();for(const t of[150,400,800,1300])setTimeout(layout,t)}
 side.addEventListener('change',sideways)
 visualViewport?.addEventListener('resize',()=>{size();paint()});visualViewport?.addEventListener('scroll',size)
-room.onpointercancel=e=>{clearTimeout(hold);lift(e);holdX();if(drag?.corner?.hold)sized(drag.corner);drag=null}
+room.onpointercancel=e=>{clearTimeout(hold);lift(e);holdX();if(drag?.corner?.hold)sized(drag.corner);drag=null;showNext(0)}
 addEventListener('gesturestart',e=>e.preventDefault()) // keep Safari from zooming the page instead
 room.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();const p=grab({x:e.clientX,y:e.clientY,d:1});apply(p,{...p,d:Math.exp(-e.deltaY/120)})},{passive:false})
 room.onkeydown=e=>{const m={ArrowLeft:[-3,0],ArrowRight:[3,0],ArrowUp:[0,3],ArrowDown:[0,-3]}[e.key]
@@ -1563,7 +1582,7 @@ function readHands(list,now){
   list=[list.reduce((a,b)=>score(b)<score(a)?b:a)]}
  const shown=solo?S[cur]:null;if(shown!==lastView){if(shown&&lastView!==undefined)settled=now+HAND.settle;lastView=shown
   for(const h of seen)if(h.pin&&h.mouse){dropMouse(h);h.spent=true}} // it was aimed at the screen before
- let up=false,all=false;seen=[]
+ let up=false,all=false,go=null;seen=[]
  for(const m of list){
   const q=m.map(p=>({x:p.x*asp,y:p.y,z:p.z*asp})),palm=Math.max(far(q[0],q[9])*.6,far(q[5],q[17]),.01),gap=far(q[4],q[8])/palm
   const root=toPage(m[9]);let h=null,best=160
@@ -1587,11 +1606,22 @@ function readHands(list,now){
    if(little>.5||!handMouse()){tell('tabend',h.tab.at);h.tab=null;h.little=0;h.wait=true;continue}
    const n=Math.round(local(h.x-h.tab.x,h.y-h.tab.y)[0]/48);if(n!==h.tab.n){tell('tabstep',h.tab.at,{dx:Math.max(-20,Math.min(20,n-h.tab.n))});h.tab.n=n}
    continue}
+  // Right thumb held to the pinky on an opened screen: letting go decides, so that there is time to move sideways.
+  if(h.next){const g=h.next
+   if(mid||!solo||session||g.from!==S[cur]||!can('nextscreen'))dropTab(h)
+   else if(little<=.5){h.near=now;leaning(g,...local(root.x-g.x,root.y-g.y),g.need)
+    if(!g.told&&!g.moved&&now-g.t>450){g.told=true;hint('Move left or right for another screen, let go to '+(handed===2?'fit this one':'go back'))}}
+   else if(now-h.near>70){dropTab(h);h.little=0;h.sent=false;h.wait=true // open in two pictures, since one can be wrong
+    if(g.n)go=g.s;else if(g.moved)hint('Still on '+S[cur].n);else all=true}
+   continue}
+  if(little>.45)h.free=true
   // Otherwise thumb to pinky with the other fingers up goes back to all the screens, once per pinch.
   if(little<(h.little?.48:.38)&&pinkyTouch(q,little*palm)){h.little||=now;h.near=now;h.spent=true;release(h,now)
    if(active&&!h.wait&&!h.sent&&now-h.little>=60){ // two or three pictures, since a quick touch lasts no longer
     h.sent=true
     if(h.vote>1&&handMouse()){const at=where(aimed(h));h.tab={x:h.x,y:h.y,n:0,at:{x:held(at.x),y:held(at.y)}};h.history=[];tell('tabstart',h.tab.at);hint('Move left or right to choose, let go to switch')}
+    else if(!(h.vote>1)&&solo&&!session&&can('nextscreen')&&neighbour(1)){ // a hand that comes into view touching has to open first
+     if(h.free){const w=toPage(m[0]);h.next={x:root.x,y:root.y,n:0,t:now,from:S[cur],need:Math.max(44,.6*Math.hypot(w.x-root.x,w.y-root.y))}}}
     else all=true}
    continue}
   if((gap<.3||little>.45)&&!(now-h.near<=130)){h.little=0;h.sent=false} // one or two bad pictures do not end it
@@ -1622,6 +1652,7 @@ function readHands(list,now){
  if(clap||all){
   seen.forEach(h=>h.spent=true);two=null;busy=false;closeOne();
   seeAll();$('now').textContent='All screens';setTimeout(()=>$('now').textContent=S[cur].n,1100);show();return}
+ if(go){seen.forEach(h=>{dropMouse(h);h.spent=true});two=null;busy=false;goNext(go);show();return}
  const pins=seen.filter(h=>h.pin)
  if(pins.length===1&&pins[0].mouse?.kind==='tap'&&meeting(now)){dropMouse(pins[0]);pins[0].spent=true}
  if(pins.length===2){const[a,b]=pins,m=handPair(a,b)
