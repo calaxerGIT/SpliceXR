@@ -74,6 +74,8 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#cam[hidden],#live[hidden]{display:none}
 #cam.mirror{scale:-1 1}.turn #cam.mirror{scale:1 -1}.turn.ccw #cam,.turn.ccw #pic{transform:translate(-50%,-50%) rotate(90deg)}
 #hands{position:absolute;left:0;top:0;z-index:13;pointer-events:none}
+#glow{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}#glow[hidden]{display:none}
+#stage.glowing :is(#tools,#zoom,#modes) button:not([aria-pressed=true]),#stage.glowing :is(#zfit,#live,#flip,#fresh),#stage.glowing #lock:not([aria-pressed=true]),#stage.glowing #appTree{background:#0c1420b8}#stage.glowing #apps svg{opacity:1;background:#0c1420b8;border-radius:12px;box-shadow:0 0 0 7px #0c1420b8;filter:none}
 .turn #cam{inset:auto;left:50%;top:50%;width:100cqh;height:100cqw;transform:translate(-50%,-50%) rotate(-90deg)}
 #stage.cam #solo{background:#070c1480}
 :is(#tools,#zoom,#modes) button,#zfit,#live,#flip,#lock,#fresh{position:relative;width:34px;height:34px;padding:0;border:1px solid #ffffff38;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(155deg,#ffffff33,#ffffff0f 45%,#ffffff1c);-webkit-backdrop-filter:blur(9px) saturate(1.7) brightness(.5);backdrop-filter:blur(9px) saturate(1.7) brightness(.5);box-shadow:inset 0 1px 1px #ffffff70,inset 0 -1px 1px #ffffff26,0 3px 12px #0005}
@@ -2043,15 +2045,93 @@ function eyeFrame(now,v,handFrame){
   outlineEye(g,g.predict(row).map((v,i)=>v*(i?innerHeight:innerWidth)),now)
  }catch{stopEye('Eye highlighting unavailable. Hands still work.')}
 }
+// Low light glow: in the dark the screen lights the hands. White grows in from the edges until the tracker sees a
+// hand, then sinks to the least that still works. The tracker decides, never how bright a hand looks.
+if(!WATCH)gesture('glow','Low light glow','In the dark, the edges turn white to light your hands for the front camera, only as much as needed. Turning up the phone’s brightness helps.')
+// Brightness is 0 to 255, level 0 to 1, times are ms and speeds are level per second
+const GLOW={dark:55,light:80,look:350,wait:1500,up:.2,down:.1,sink:.15,out:1,step:.06,more:.25,faint:.12,top:6000,rest:30000}
+const glow={level:0,mode:'out',now:0,ran:-1e9,share:0,hand:-1e9,drawn:''},glowPic=document.createElement('canvas'),glowEye=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+glowPic.id='glow';glowPic.hidden=true;glowPic.setAttribute('aria-hidden','true');$('solo').after(glowPic) // over the picture, under every button
+glowEye.canvas.width=32;glowEye.canvas.height=24
+function glowSaw(hit,now){ // share: how much of the last moment had a hand in it
+ glow.share+=(hit-glow.share)*Math.min(.25,(now-glow.ran)/400);glow.ran=now;if(glow.share>.5)glow.hand=now}
+function glowLook(now){ // is the room dark, and does anything move
+ const g=glow;g.looked=now;let px
+ try{glowEye.drawImage($('cam'),0,0,32,24);px=glowEye.getImageData(0,0,32,24).data}catch{return}
+ const was=g.cells,cells=g.cells=new Float32Array(768);let sum=0,diff=0
+ for(let i=0;i<768;i++){const c=cells[i]=.299*px[i*4]+.587*px[i*4+1]+.114*px[i*4+2];sum+=c;if(was)diff+=Math.abs(c-was[i])}
+ sum/=768;diff/=768;g.moved=!!was&&diff>2&&diff>1.8*g.noise;g.noise+=(diff-g.noise)*.05
+ const dark=sum<GLOW.dark||g.dark&&sum<GLOW.light+g.own*g.level // the glow's own light does not count as a bright room
+ g.same=dark===g.dark?0:g.same+1
+ if(g.same>1){g.same=0;g.dark=dark;if(dark&&now-g.left<4000)g.own=Math.min(600,g.own*1.5)} // dark again once the glow had gone: that light was its own
+ if(!g.dark&&g.level)g.left=now}
+function glowPaint(level){
+ const g=glow;g.level=level=Math.max(0,Math.min(1,level))
+ const W=level&&room.clientWidth,H=level&&room.clientHeight,x=level&&!solo&&$('world').querySelector('.shutx.show')
+ let hole=null // the × on a screen lies under the glow, so leave it a clear spot
+ if(x){const b=x.getBoundingClientRect(),o=room.getBoundingClientRect(),[u,v]=local(b.x+b.width/2-o.x-o.width/2,b.y+b.height/2-o.y-o.height/2);hole=[u+W/2,v+H/2,b.width/2+6].map(Math.round)}
+ const key=[level,W,H,hole]+'';if(key===g.drawn)return
+ g.drawn=key;glowPic.hidden=!level;stage.classList.toggle('glowing',level>0);if(!level||!W||!H)return
+ // Reduced motion: nothing grows, the full shape only gets brighter
+ const w=glowPic.width=Math.ceil(W/8),h=glowPic.height=Math.ceil(H/8),c=glowPic.getContext('2d'),img=c.createImageData(w,h),most=Math.min(W,H)/2,size=calm.matches?1:.25+.75*level
+ const rx=Math.min(.26*W,most)*size,ry=Math.min(.27*H,most)*size,peak=235*(calm.matches?level:Math.min(1,level*1.5))
+ for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
+  const a=Math.max(0,1-Math.min(x+.5,w-x-.5)*W/w/rx),b=Math.max(0,1-Math.min(y+.5,h-y-.5)*H/h/ry),v=Math.min(1,Math.hypot(a,b)*(1+.4*level))
+  const clear=hole?Math.max(0,Math.min(1,(Math.hypot((x+.5)*W/w-hole[0],(y+.5)*H/h-hole[1])-hole[2])/24)):1
+  img.data[i]=img.data[i+1]=img.data[i+2]=255;img.data[i+3]=peak*v*v*(3-2*v)*clear}
+ c.putImageData(img,0,0)}
+function glowRise(now,cap){Object.assign(glow,{mode:'rise',cap,top:now,pause:0,until:0})}
+function lowLight(now){
+ const g=glow,dt=Math.min(150,now-g.now);if(dt<60)return
+ g.now=now;if(g.level)glowPaint(g.level) // only draws if the page was turned or a × came or moved
+ const s=dt/1000*(calm.matches?.5:1),up=to=>glowPaint(Math.min(to,g.level+GLOW.up*s)),down=(to,v)=>glowPaint(Math.max(to,g.level-v*s))
+ if(WATCH||!can('glow')||!wanted||!finder||!stream||facing!=='user'||firm||shade||document.hidden||now-g.ran>1500){
+  g.mode='out';return shade||document.hidden?glowPaint(0):g.level?glowPaint(g.level-GLOW.out*dt/1000):0}
+ if(g.mode==='out')Object.assign(g,{mode:'off',start:now,looked:-1e9,cells:null,dark:false,same:0,noise:0,moved:false,own:90,left:-1e9,works:null,nap:8000,rest:0,setback:GLOW.rest,share:0,hand:-1e9})
+ if(now-g.looked>=GLOW.look)glowLook(now)
+ if(!g.dark){g.mode='off';g.works=null;return g.level?down(0,GLOW.down):0}
+ const steady=g.share>.85
+ if(g.mode==='off'){
+  if(g.level)down(0,GLOW.down);else if(steady)g.works=0
+  if(now-Math.max(g.hand,g.start)>GLOW.wait)glowRise(now,g.works===null?1:g.works+GLOW.more)
+  return}
+ if(g.mode!=='held'&&steady){Object.assign(g,{mode:'held',works:g.level,good:g.level,goal:g.level,dimmed:-1e9,lost:0,nap:8000,probe:Math.max(now+2500,g.rest)});return}
+ if(g.mode==='rise'){
+  if(g.share>.5){g.pause||=now;if(now-g.pause<2000){g.top=now;return}}else g.pause=0 // a hand shows: wait for it to become steady
+  const to=now<g.until?g.works:g.cap
+  if(g.level<to){up(to);g.top=now}
+  else if(now>=g.until&&now-g.top>(g.cap<1?4000:GLOW.top)){ // nobody there: stop glaring
+   g.mode='idle';g.next=now+(g.cap<1?4000:g.nap);if(g.cap>=1)g.nap=Math.min(60000,g.nap*2);g.settled=0}
+  return}
+ if(g.mode==='idle'){
+  if(g.share>.5)return
+  if(g.level>GLOW.faint){down(GLOW.faint,GLOW.sink);return}
+  g.settled||=now;if(now-g.settled>2000&&now>g.next&&g.moved)glowRise(now,1)
+  return}
+ // held: a hand is seen. Now and then try a little less, but never in the middle of a pinch
+ if(g.share<.2){
+  if(now-g.dimmed<2000){ // that was too dark: a little more than before, and leave it there for longer each time
+   g.works=Math.min(1,g.good+.03);g.rest=now+g.setback;g.setback=Math.min(300000,g.setback*2);glowRise(now,Math.min(1,g.works+GLOW.more));g.until=now+3000;return}
+  g.lost||=now;if(now-g.lost>GLOW.wait)glowRise(now,Math.min(1,g.works+GLOW.more))
+  return}
+ g.lost=0
+ if(!steady||seen.some(h=>h.pin))return
+ if(g.goal<g.level){down(g.goal,GLOW.down);g.dimmed=now}
+ else if(now-g.dimmed>2500){
+  g.works=g.good=g.level
+  if(!g.level)g.mode='off';else if(now>g.probe){g.goal=g.level-GLOW.step;if(g.goal<.03)g.goal=0}}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){glow.mode='out';glowPaint(0)}})
 function watch(now){
  const v=$('cam')
  let handFrame=false
  if(wanted&&finder&&stream&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&now-lastRun>45){
   handFrame=true;lastRun=now;lastFrame=v.currentTime
   try{const r=finder.detectForVideo(v,now),side=r.handedness||r.handednesses||[]
-   r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
+   r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});glowSaw(r.landmarks.length?1:0,now);readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
  }
  if(gaze)eyeFrame(now,v,handFrame)
+ lowLight(now)
 }
 $('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;s.k=1;s.wide=null;place(s)});spots={};spotsTall={};keepSpots();try{localStorage.removeItem('splice-spots-tall')}catch{};closeOne();seeAll()}
 {const a=keep('splice-ask');keep('splice-ask',null)

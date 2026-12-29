@@ -57,7 +57,7 @@ with sync_playwright() as p:
                 route.fulfill(status=404)
             page.route("**/*", answer)
             page.goto("http://127.0.0.1/")
-            assert page.locator("#gestures input").count() == 4 and page.locator("#wristEnable").get_attribute("hidden") is None
+            assert page.locator("#gestures input").count() == 5 and page.locator("#wristEnable").get_attribute("hidden") is None
             got = page.evaluate("a=>play(...a)", [name, wrist])
             page.wait_for_function("drained()")
             page.close()
