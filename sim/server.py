@@ -34,14 +34,23 @@ class Demand:
             previous = self.requests.get(slot, (-1e9,))[0]
             self.requests[slot] = now, now - previous
             # The largest that any viewer reported lately counts, so that one cannot hide it for another.
-            if size is not None and (now - self.sizes.get(slot, (-1e9,))[0] > 2 or size >= self.sizes[slot][1]):
+            when, was = self.sizes.get(slot, (-1e9, None))
+            if size is not None and (now - when > 2 or size >= was):
                 self.sizes[slot] = now, size
-            if foreground:
-                if not self._selected(slot, now):
-                    self._wake(slot)
-                # A viewer that names itself has one selected screen, so its previous one makes room at once.
-                self.until = {k: t for k, t in self.until.items() if now < t and (viewer is None or k[0] != viewer)}
-                self.until[viewer, slot] = now + 1.25  # survives several long polls from another viewer
+                if size and was == 0:
+                    self._wake(slot)    # it has just come into view
+        if foreground:
+            self.hold(slot, viewer)
+
+    def hold(self, slot, viewer=None):
+        """Somebody watches this screen closely. Video uses this alone, as it asks for no pictures."""
+        with self.lock:
+            now = time.monotonic()
+            if not self._selected(slot, now):
+                self._wake(slot)
+            # A viewer that names itself has one selected screen, so its previous one makes room at once.
+            self.until = {k: t for k, t in self.until.items() if now < t and (viewer is None or k[0] != viewer)}
+            self.until[viewer, slot] = now + 1.25  # survives several long polls from another viewer
 
     def get(self, slot, default):
         with self.lock:

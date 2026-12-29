@@ -179,7 +179,7 @@ class Stream:
         asked = getattr(self.priority, "asked", None)
         budget = getattr(asked, "budget", None)
         if budget:
-            return budget.pace(self.slot, self.interval, self.background_interval, UNSEEN)
+            return budget.pace(self.slot, self.interval, self.background_interval)
         if hasattr(asked, "selected") and asked.selected(self.slot):
             return self.interval
         if asked is None or chosen == self.slot:     # without news about viewers, assume that somebody looks
@@ -205,8 +205,8 @@ class Stream:
                     backend = self.backend_factory()
                 shot = self._timed_frame(backend)
                 self.stats.captured += 1
-                self.stats.grab_time += time.monotonic()-began
                 took = time.monotonic()-began
+                self.stats.grab_time += took
                 new = last is None or shot != last
                 if budget:
                     budget.took(self.slot, began, took, new)
