@@ -14,6 +14,44 @@ from splicesend import stream, windows
 
 
 class Speed(unittest.TestCase):
+    def test_live_backend_session_lifetime(self):
+        from splicesend.popout import Backend, Feed
+        from splicesend.wgc import WindowCapture
+        self.window = Mock(key=(17, 39))
+        self.window.find.return_value = (17, "visible", "outer")
+        self.session = Mock()
+        handlers = {}
+        self.session.event.side_effect = lambda f: handlers.setdefault(f.__name__, f)
+        from splicesend.monitors import Monitor
+        feed = Feed()
+        self.window.monitor.return_value = m = Monitor('window-6', 'test', 0, 0, 1, 1)
+        def factory(window):
+            c = WindowCapture(window, factory=Mock(return_value=self.session))
+            handlers["on_frame_arrived"](SimpleNamespace(width=1, height=1, frame_buffer=memoryview(b"test")), None)
+            return c
+        selected = True
+        backend = Backend(self.window, feed, lambda: selected, factory)
+        self.addCleanup(backend.close)
+        self.assertEqual(backend.grab(m), (1, 1, b"test"))
+        self.assertTrue(backend.event_driven)
+        selected = False
+        backend.grab(m)
+        self.window.grab.assert_called_once()
+        self.assertFalse(backend.event_driven)
+        selected = True
+        backend.grab(m)
+        self.window.monitor.return_value = None
+        with self.assertRaises(stream.CaptureError):
+            backend.monitors()
+        self.assertFalse(backend.event_driven)
+        self.window.monitor.return_value = m
+        backend.grab(m)
+        feed.close()
+        with self.assertRaises(stream.CaptureError):
+            backend.monitors()
+        self.assertFalse(backend.event_driven)
+        self.assertEqual(self.session.start_free_threaded.return_value.stop.call_count, 3)
+
     def test_overlap_counter(self):
         worker = stream.Stream(1, '', None, None)
         during = []
