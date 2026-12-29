@@ -1,6 +1,7 @@
 import http.client
 import json
 import threading
+import time
 import unittest
 
 import phone
@@ -49,6 +50,24 @@ class PhoneLink(unittest.TestCase):
         self.assertEqual(self.ask("/focus", "POST", '{"id":"abc"}', **auth), (200, b'{"slot": 2}'))
         self.srv.mouse.release.assert_called_once()
         self.srv.mouse.act.assert_not_called()
+
+    def test_a_picture_nobody_received_is_not_counted(self):
+        from unittest.mock import patch
+        self.srv.side = side = phone.SideFeed()
+        side.publish(5, b"one")
+        mine = dict(Tailscale_User_Login="me@example.com", X_Splice_Viewer="abcdef12", X_Five_Quality="full")
+        with patch.object(phone.Phone, "reply", return_value=False):
+            try:
+                self.ask("/frame/5", **mine)
+            except http.client.HTTPException:
+                pass
+        self.assertEqual(self.srv.sent, {})
+        self.assertEqual(self.ask("/frame/5", **{**mine, "X_Splice_Viewer": "other123"})[0], 200)
+        # The client can finish reading before flow() records the successful write.
+        deadline = time.monotonic() + 1
+        while 5 not in self.srv.sent and time.monotonic() < deadline:
+            time.sleep(.005)
+        self.assertEqual(self.srv.sent, {5: 1})
 
     def test_launch_is_fixed_and_pc_only(self):
         from unittest.mock import Mock, patch
@@ -176,6 +195,34 @@ class PhoneLink(unittest.TestCase):
         self.assertEqual(mirror.get(), b'{"yaw":1}')
         self.assertIn(b'"watching": true', self.ask("/mirror", "POST", b"{}", **good)[1])
         self.assertEqual(self.ask("/mirror", **me)[0], 404)   # only the PC's own window reads it
+
+    def test_several_requests_at_once_each_get_a_new_picture(self):
+        me = {"Tailscale_User_Login": "me@example.com"}
+        self.srv.side = side = phone.SideFeed()
+        side.publish(5, b"one")
+        self.assertEqual(self.ask("/speed")[0], 403)
+        self.assertEqual(self.ask("/speed", **me), (200, b"{}"))
+        self.assertEqual(self.ask("/frame/5", X_Splice_Viewer="abcdef12", X_Five_Quality="full")[0], 403)
+        mine = {**me, "X_Splice_Viewer": "abcdef12", "X_Five_Quality": "swift"}
+        self.assertEqual(self.ask("/frame/5", **{**mine, "X_Splice_Viewer": "../../x"})[0], 400)
+        self.assertEqual(self.ask("/frame/6", **mine)[0], 404)
+        side.publish(5, b"one" * 1)
+        mine["X_Five_Quality"] = "full"
+        got = []
+        asking = [threading.Thread(target=lambda: got.append(self.ask("/frame/5", **mine))) for _ in range(3)]
+        for t in asking:
+            t.start()
+        time.sleep(.1)
+        side.publish(5, b"two")
+        for t in asking:
+            t.join()
+        self.assertIn((200, b"two"), got)
+        self.assertLessEqual(len([g for g in got if g[1] == b"two"]), 1)          # never the same one twice
+        self.assertEqual(self.ask("/frame/5", **mine)[0], 304)                    # nothing new
+        self.assertEqual(self.ask("/frame/5", **{**mine, "X_Splice_Viewer": "other123"}), (200, b"two"))
+        before = side.latest()[0]
+        side.publish(5, side.latest()[1])
+        self.assertEqual(side.latest()[0], before)                                # still the same picture
 
     def test_account(self):
         s = {"BackendState": "Running", "Self": {"UserID": 7, "DNSName": "pc.tail1.ts.net."},

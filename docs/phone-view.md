@@ -116,7 +116,7 @@ Each hand has its own time-based 1€ filter. In an open PC screen a pinch takes
 
 ## App windows
 
-Tap a shortcut, or any window under **All**, to give that program a screen of its own next to the PC monitor it is on: to the right if there is room, then left, above or below. A closed preset is started first. Up to five can be out at once, as well as Discord. Tap the shortcut again to open that screen. You can also drag a shortcut out of the row, by finger or with a held pinch, and let go where the screen should be. To put a window back, tap the ✕ next to it under **All**, use **Send back** on the opened window, or carry it by hand onto a PC monitor. The window itself is not moved or resized on the PC, and clicking it brings it to the front there. Monitors the PC does not have are left out of the room.
+Tap a shortcut, or any window under **All**, to give that program a screen of its own next to the PC monitor it is on: to the right if there is room, then left, above or below. A closed preset is started first. Up to five can be out at once, as well as Discord. Tap the shortcut again to open that screen. You can also drag a shortcut out of the row, by finger or with a held pinch, and let go where the screen should be. While you carry it, a live picture of the window shows the exact place and size it will have. To put a window back, tap the ✕ next to it under **All**, use **Send back** on the opened window, or carry it by hand onto a PC monitor. The window itself is not moved or resized on the PC, and clicking it brings it to the front there. Monitors the PC does not have are left out of the room.
 
 - `popout.py` captures only the chosen window (`POST /popout`, `/popin`, `/popouts`, pictures on `/frame/6` to `/frame/10`). The routes have the same checks as `/mouse`, and exist only when control was chosen on the PC. Friends watching the live view see these windows too.
 - The shortcuts use the programs' own icons, read from the PC by `icons.py` (`POST /icon`). The phone gets a short code for each program, never its path. YouTube is a web page, so it keeps a drawn icon.
@@ -142,3 +142,48 @@ Bring a hand near the top right corner of a screen in the room, or touch there, 
 ## Vertical
 
 With the phone upright, the button above 1h stacks the screens in one column that fills the phone, and opened screens stay upright instead of turning on their side. Tap it again to go back. The page remembers the choice, and keeps separate places and sizes for each layout. Turning the phone sideways uses the usual layout. Checked in Chrome with simulated touches and hands, not on an iPhone.
+
+## Controls
+
+The controls over the room are small round icons in clear glass, 34 points across with a larger touch area. Each has a spoken name for VoiceOver. A filled white one is on. In the shortcuts row a dot under an icon means the program is open, and a short bar means it has its own screen.
+
+## Smooth video
+
+Before December 28, 2026 the page asked for one picture, waited for it, and asked again, so the network's delay set the pace. With a 60 ms round trip over Tailscale that gave about 11 pictures a second. Now:
+
+- An open screen has two to six requests on their way at once, depending on the measured delay. The PC hands out each picture once and holds a request for up to 350 ms until there is a new one. Late pictures are dropped, never shown out of order.
+- While a picture keeps moving it is sent as a lighter JPEG, less than half the size. 0.25 seconds after it stops, it is sent again sharp. Typing does not count as moving.
+- Taking a picture and encoding it run side by side on the PC, and its timer no longer rounds short pauses up to 16 ms.
+- If a picture takes longer than about 55 ms to arrive, the page asks for smaller ones (960 pixels) until the link is faster.
+- Screens that are visible but not selected update up to 10 times a second.
+
+Measured in Chrome with a simulated 30 fps window and network:
+
+| Round trip | Link | Before | Now |
+| --- | --- | --- | --- |
+| 20 ms | 100 Mbit/s | 23/s | 30/s |
+| 60 ms | 40 Mbit/s | 11/s | 29/s |
+| 60 ms | 15 Mbit/s | 10/s | 29/s |
+| 200 ms | 30 Mbit/s | not measured | 24/s |
+
+These are simulated, not measured on the real iPhone. While somebody watches, the PC writes its real speeds to `senders/speed-log.txt`: numbers only, no names or pictures.
+
+## Layouts, hiding everything and the speed readout
+
+All three are in the shortcuts row.
+
+**Layouts.** A layout holds which screens are on, where they stand, how big they are and which apps are out. Until you save your own, the five names do this:
+
+| Name | What you get |
+| --- | --- |
+| Productivity | All PC monitors and Discord in their usual places. Apps that are out stay out |
+| Music | Ableton large, PC 1 beside it |
+| Entertainment | YouTube large, Discord beside it |
+| Travel | PC 1 only, with smaller pictures for a weak connection |
+| Focus | Only the screen you had selected |
+
+To keep your own arrangement, tap **Save**, then a name. The ✕ beside a saved name brings the standard one back. A layout never starts a program: it says which ones are not open. Apps that are not part of it go back to the PC's desktop. Layouts are stored on the phone only.
+
+**Hide everything** (the crossed-out eye) covers all screens, stops loading them, lets go of the mouse and ignores your hands. The live view for friends goes dark too. It stays on after a reload, until you tap **Show my screens**. The PC keeps capturing its own monitors in its memory, but nothing is sent to the phone or the live view.
+
+**Speed** shows, for the selected screen, how many new pictures arrive each second, how much data that is, how long the PC's first answer takes without its waiting time (reply) and how long the picture then takes to download and unpack (load), then how fast the PC takes and packs them. A still screen correctly shows 0 pictures a second.

@@ -9,7 +9,7 @@ import threading
 
 
 class Priority:
-    def __init__(self, port=8765, interval=1.0):
+    def __init__(self, port=8765, interval=.4):
         self.port, self.interval, self.slot = port, interval, None
         self._halt = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="priority", daemon=True)

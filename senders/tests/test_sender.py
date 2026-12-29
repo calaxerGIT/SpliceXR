@@ -2,6 +2,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -208,6 +209,41 @@ class Units(unittest.TestCase):
             with Image.open(io.BytesIO(out), formats=["JPEG"]) as im:
                 self.assertEqual(max(im.size), 1280)
                 self.assertAlmostEqual(im.width/im.height, w/h, delta=.05*w/h)
+
+    def test_video_is_smaller_and_sharp_again_when_it_stops(self):
+        noise = os.urandom(1280*720*4)
+        self.assertLess(len(encode(1280, 720, noise, moving=True)), .6*len(encode(1280, 720, noise)))
+        desk, relay = Desktop(1), StubRelay()
+        self.addCleanup(relay.close)
+        s = Stream(0, "mon-0", desk.backend, Relay(relay.port), fps=30)
+        self.addCleanup(s.stop)
+        s.start()
+
+        def soft():
+            with Image.open(io.BytesIO(relay.frames[0][-1][1])) as im:
+                return im.layer[0][1:3] == (2, 2)
+        self.assertTrue(wait(lambda: relay.frames[0] and soft()))
+        desk.animate = False
+        self.assertTrue(wait(lambda: not soft(), 2))
+
+    def test_old_pictures_are_dropped_before_encoding(self):
+        from unittest.mock import patch
+        s = Stream(0, "mon-0", None, None)
+        old, new = (4, 4, b"old"), (4, 4, b"new")
+        made = []
+
+        def fake(w, h, data, **_):
+            made.append(data)
+            s._halt.set()
+            return b"jpeg"
+        s.shots.put((time.monotonic()-60, old, False, 0))
+        with patch("splicesend.stream.encode", fake):
+            t = threading.Thread(target=s._encode)
+            t.start()
+            self.assertTrue(wait(lambda: s.stats.aged == 1))
+            s.shots.put((time.monotonic(), new, False, 0))
+            t.join(3)
+        self.assertEqual(made, [b"new"])
 
     def test_small_screens_are_not_enlarged(self):
         with Image.open(io.BytesIO(encode(320, 200, bytes(320*200*4)))) as im:

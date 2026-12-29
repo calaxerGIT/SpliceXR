@@ -31,7 +31,8 @@ class Feed:
 
     def publish(self, slot, jpeg):
         with self._lock:
-            self._count += 1
+            if not self._now or self._now[2] is not jpeg:   # the same one again only shows that it is still there
+                self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
             self._now = time.monotonic() + 1.5, self._count, jpeg
 
     def latest(self):
@@ -113,7 +114,7 @@ class Popouts:
             if card["minimized"]:
                 self._apps.desktop.activate(hwnd, self._apps.nudge)
             feed, window = Feed(), self._window(key, label, slot, self._welcome)
-            stream = Stream(slot, window.id, lambda: Backend(window, feed), feed, fps=self._fps, priority=self._priority)
+            stream = Stream(slot, window.id, lambda: Backend(window, feed), feed, fps=self._fps, background_fps=10, priority=self._priority)
             self._out[slot] = dict(key=key, label=label, near=card["slot"], feed=feed, window=window, stream=stream)
             self._mouse.attach(slot, window)
             stream.start()
@@ -140,6 +141,10 @@ class Popouts:
         with self._lock:
             self._sweep()
             return self._out[slot]["feed"] if slot in self._out else None
+
+    def streams(self):
+        with self._lock:
+            return [out["stream"] for out in self._out.values()]
 
     def listing(self):
         with self._lock:
