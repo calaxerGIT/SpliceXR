@@ -83,6 +83,22 @@ class WindowTest(unittest.TestCase):
         with self.assertRaises(CaptureError):
             c.read(0)
 
+    def test_live_quiet_resize_blank_and_recovery(self):
+        c = self.start()
+        fallback = self.window.capture.return_value = (1, 1, b"same")
+        self.emit(b"abcd")
+        self.assertEqual(c.read(0, expected_size=(1, 1))[2], b"abcd")
+        self.assertEqual(c.last_method, "WGC")
+        self.assertEqual(c.read(0, expected_size=(1, 1)), fallback)
+        self.assertEqual(c.last_method, "PrintWindow")
+        self.emit(b"defg")
+        self.assertEqual(c.read(0, expected_size=(2, 2)), fallback)
+        self.emit(bytes(4))
+        self.assertEqual(c.read(0, expected_size=(1, 1)), fallback)
+        self.emit(b"new!")
+        self.assertEqual(c.read(0, expected_size=(1, 1))[2], b"new!")
+        self.assertEqual(c.last_method, "WGC")
+
     def test_invalid_handle(self):
         for hwnd in (0, None, -1, True):
             self.window.key = (hwnd, 39)

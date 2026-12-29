@@ -21,6 +21,7 @@ UNSEEN = .45         # seconds between pictures of a screen nobody asks for: jus
 @dataclass
 class Stats:
     captured: int = 0
+    wgc: int = 0             # delivered WGC frames, excluding PrintWindow retries
     encoded: int = 0
     sent: int = 0
     bytes: int = 0
@@ -191,6 +192,8 @@ class Stream:
                     backend = self.backend_factory()
                 shot = self._timed_frame(backend)
                 self.stats.captured += 1
+                if getattr(backend, "method", None) == "WGC":
+                    self.stats.wgc += 1
                 self.stats.grab_time += time.monotonic()-began
                 new = last is None or shot != last
                 if new:
@@ -207,7 +210,9 @@ class Stream:
                     offered = began
                 # Only a successful check of the same pixels can extend freshness.
                 self._confirmed = (changed, began)
-                if not pinned and began - changed > IDLE_AFTER:
+                # A quiet WGC read already waits for a change. A second idle
+                # sleep would delay the first moving picture by another 250 ms.
+                if not pinned and not getattr(backend, "event_driven", False) and began - changed > IDLE_AFTER:
                     pause = max(pause, self.idle_interval)
             except CaptureError as e:
                 # Publish nothing. The relay drops the feed 1.5 s after the last frame.
