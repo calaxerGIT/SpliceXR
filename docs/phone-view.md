@@ -255,3 +255,7 @@ Start Splice in control mode. Start playback in a Windows app or browser tab tha
 In the phone settings enable **Wrist player** under Hands, then use 1h or 2h with hand control active. Hold either fist sideways with your wrist near the center of the camera for 420 ms. Centering approximates looking at a watch. There is no eye measurement. Keep the fist raised. Tap the card or in 2h aim your other hand until a transport button lights up and pinch. Seek and volume use touch. For audio on the phone, enable **Play PC sound here** separately. The volume slider adjusts that stream. Lower the wrist to dismiss. The switch resets on reload.
 
 Synthetic check: node tests/wrist.cjs covers pose, timing, hand order and reset. On Windows and iPhone separately verify both wrists, dismissal, lock, no desktop clicks during playback control, artwork, each app's controls and missing dependencies. No native headset support in this experiment.
+
+## New gestures
+
+Each newer hand gesture has a switch under **New gestures** in the settings. The choice is saved on the phone. The older gestures (pinch, drag, hold, thumb to pinky, two-hand pinch, clap, middle finger) have no switch and win when two would conflict. Everything a gesture does also works by touch.

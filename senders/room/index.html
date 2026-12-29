@@ -11,12 +11,13 @@ html{scroll-padding-top:62svh}
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--on);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#gestures{display:grid;gap:6px}#gestures label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 12px;margin:0;padding:9px 12px;background:#182842;border-radius:12px;min-height:46px;cursor:pointer;font-size:15px;font-weight:600}#gestures small{color:var(--soft);font-size:13px;font-weight:400}
 #streams{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:6px}
 #streams label{display:flex;align-items:center;justify-content:space-between;padding:9px 10px;background:#182842;border-radius:12px;min-height:46px;cursor:pointer;font-size:14px}
-#streams input{appearance:none;margin:0;width:40px;min-width:40px;height:24px;border:0;border-radius:20px;background:#53657f;padding:3px;cursor:pointer}
-#streams input:checked{background:var(--on)}
-#streams input:before{content:'';display:block;background:white;width:18px;height:18px;border-radius:50%}
-#streams input:checked:before{transform:translateX(16px);background:#102131}
+:is(#streams,#gestures) input{appearance:none;margin:0;width:40px;min-width:40px;height:24px;border:0;border-radius:20px;background:#53657f;padding:3px;cursor:pointer}
+:is(#streams,#gestures) input:checked{background:var(--on)}
+:is(#streams,#gestures) input:before{content:'';display:block;background:white;width:18px;height:18px;border-radius:50%}
+:is(#streams,#gestures) input:checked:before{transform:translateX(16px);background:#102131}
 #dock{position:absolute;z-index:12;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:8px 12px calc(max(5px,env(safe-area-inset-bottom)) + 16px)}
 #dock[hidden],#appTree[hidden]{display:none}
 #stage.typing:not(.bare) #dock{bottom:66px}
@@ -159,6 +160,7 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 <input id="handReach" type="range" min="0" max="24" step="2" value="16" style="width:100%;min-height:36px">
 <p class="hint">Increase reach to hit edge buttons with less hand movement. Set to 0 for direct pointing.</p>
 <p class="hint" id="hh" aria-live="polite">Raise your middle finger to the camera to turn hand control on or off. Downloads about 23 MB the first time.</p></div>
+<div id="gestureBox" hidden><span class="name">New gestures</span><div id="gestures"></div><p class="hint">Switch off any that get in your way. The older gestures always work. Saved on this phone.</p></div>
 <div><span class="name">Looking around</span><div class="row"><button id="bydrag" aria-pressed="true">Drag</button><button id="bymove" aria-pressed="false">Move my phone</button></div>
 <p class="hint" id="mh" aria-live="polite">Moving your phone turns your view, and the screens stay where they are.</p></div>
 <div><span class="name">Width of view</span><div class="row" id="fov"></div><p class="hint" id="fh"></p></div>
@@ -291,6 +293,15 @@ function fitted(){ // the view that holds every screen, wherever they have been 
 // Vertical: with the phone upright, the screens stand in one column that fills it, and an opened one is
 // not turned on its side. Each way of holding the phone keeps its own places.
 // It comes by itself in 1h, where one hand holds the phone upright. The button beside 1h decides otherwise.
+// Every newer gesture has a switch in the settings. gesture() adds one, can() asks before the gesture does anything.
+const gestureSet=new Map();let gestureSaid={};try{const o=JSON.parse(localStorage.getItem('splice-gestures'));if(o&&typeof o==='object')gestureSaid=o}catch{}
+function gesture(key,title,how,on=true){
+ gestureSet.set(key,typeof gestureSaid[key]==='boolean'?gestureSaid[key]:on)
+ const row=document.createElement('label'),text=document.createElement('span'),more=document.createElement('small'),box=document.createElement('input')
+ more.textContent=how;text.append(title,document.createElement('br'),more);box.type='checkbox';box.setAttribute('role','switch');box.checked=gestureSet.get(key)
+ box.onchange=()=>{gestureSet.set(key,box.checked);gestureSaid[key]=box.checked;try{localStorage.setItem('splice-gestures',JSON.stringify(gestureSaid))}catch{}}
+ row.append(text,box);$('gestures').append(row);$('gestureBox').hidden=WATCH}
+function can(key){return gestureSet.get(key)===true}
 let wanted=false,handed=1 // hand control, with one hand or two
 let base=null             // where the phone pointed when the view last jumped. Moving the phone counts from there
 let column=null,stacked=false,spotsTall={};if(!window.spliceWatch)try{column={on:true,off:false}[localStorage.getItem('splice-upright')]??(localStorage.getItem('splice-vertical')==='on'||null);spotsTall=JSON.parse(localStorage.getItem('splice-spots-tall'))||{}}catch{}
