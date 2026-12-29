@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Splice XR</title>
+<style>
+html,body{margin:0;height:100%;background:#0c1420;color:#fff;font:400 2.4vw/1.4 Arial,Helvetica,sans-serif;text-align:center}
+#in{position:absolute;left:8%;right:8%;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%)}
+#code{font-size:13vw;font-weight:700;letter-spacing:1.4vw;line-height:1.2;margin-left:1.4vw;color:#66e3cb}
+p{margin:1vw 0}.soft{color:#b9c6da;font-size:1.9vw}
+</style></head><body>
+<div id="in"><p id="say">Connecting to your PC</p><div id="code"></div><p id="more" class="soft"></p></div>
+<script>
+// Written for older TV browsers: no arrow functions, no fetch, no let.
+(function(){
+ var secret='',ends=0;
+ function el(n){return document.getElementById(n)}
+ function text(n,t){el(n).textContent=t}
+ function ask(path,body,done){
+  var r=new XMLHttpRequest();r.open('POST',path,true);r.timeout=8000
+  r.setRequestHeader('Content-Type','application/json');r.setRequestHeader('X-Splice-TV','1')
+  r.onload=function(){var a=null;try{a=JSON.parse(r.responseText)}catch(e){}done(r.status,a)}
+  r.onerror=r.ontimeout=function(){done(0,null)}
+  r.send(JSON.stringify(body))}
+ function start(){
+  ask('/pair',{tv:1},function(status,a){
+   if(status!==200||!a){text('code','');text('say',status===429?'Too many tries. This page tries again in a minute.':'The PC does not answer. Is Splice XR running?');text('more','');setTimeout(start,status===429?60000:5000);return}
+   secret=a.secret;ends=new Date().getTime()+a.seconds*1000
+   text('say','On your PC, open Splice XR TV mode and type this code');text('code',a.code)
+   text('more','A new code comes every two minutes. This connection is not encrypted, so use it only on a home network you trust.')
+   setTimeout(wait,2000)})}
+ function wait(){
+  if(new Date().getTime()>ends){start();return}
+  ask('/paired',{secret:secret},function(status,a){
+   if(a&&a.state==='yes'){text('code','');text('more','');text('say','Connected');setTimeout(function(){location.reload()},500)}
+   else if(a&&a.state==='over'){start()}
+   else setTimeout(wait,2000)})}
+ start()
+})()
+</script></body></html>

@@ -43,6 +43,9 @@ from splicesend.priority import Budget, Priority  # noqa: E402
 from splicesend.music import Music
 from splicesend.sound import Listener, Mixer, SoundError  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
+from splicesend.tv import LOCAL_PORT, TV, find_address  # noqa: E402
+from splicesend.tvroom import Hides, Room  # noqa: E402
+from splicesend.tvsize import reported  # noqa: E402
 
 PHONE_PORT = 8767
 WATCH_PORT = 8768      # a window on this PC that mirrors the phone, for showing friends
@@ -236,6 +239,8 @@ class Phone(Handler):
     def do_GET(self):
         if not self.allowed():
             return self.reply(status=403)
+        if self.server.tv and self.server.tv.get(self):
+            return None
         if self.path == "/":  # the five screens in space, with this PC's real pictures
             page = (ROOM / "index.html").read_text(encoding="utf-8")
             if self.server.mouse:
@@ -381,6 +386,8 @@ class Phone(Handler):
             log and log.note("sound", "it stopped", 0.001)
 
     def do_POST(self):
+        if self.server.tv and self.path.startswith("/tv/"):
+            return self.server.tv.post(self)
         if self.path == "/mirror" and self.allowed() and self.server.mirror and \
                 (self.headers.get("Origin") or "").lower() == self.server.origin.lower() and secrets.compare_digest(
                     self.headers.get("X-Splice-Mirror", "").encode(), self.server.mirror_token.encode()):
@@ -584,7 +591,7 @@ def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None,
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.music = Music()
     srv.launcher = Launcher()
-    srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
+    srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = srv.tv = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -611,7 +618,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=()):
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=(), tv=None):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -625,7 +632,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
-    srv.apps, srv.popouts, srv.icons, srv.screens = apps, popouts, apps and apps.icons, screens
+    srv.apps, srv.popouts, srv.icons, srv.screens, srv.tv = apps, popouts, apps and apps.icons, screens, tv
     if mouse:
         try:
             srv.clip = WindowsClipboard()
@@ -651,11 +658,30 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     return subprocess.Popen([exe, "serve", str(PHONE_PORT)])
 
 
+def tv_mode(room, network):
+    """The TV view on this PC, and on the home network if asked. See docs/tv-mode.md."""
+    tv = TV(room, ROOM, HERE / "tvs.json", reported)
+    try:
+        tv.open_local()
+        print(f"\nTV mode: http://127.0.0.1:{LOCAL_PORT}/ on this PC. The camera page is the phone link's address with /camera after it.")
+        own = find_address() if network else None
+        if own:
+            tv.open_network(own)
+            print(f"On the TV, open {tv.address}  NOT ENCRYPTED: only on a home network you trust.")
+        elif network:
+            print("No home network was found, so TVs cannot connect.")
+    except OSError:
+        print("TV mode is unavailable, because its port is busy.")
+    return tv
+
+
 def share(argv=None):
     p = argparse.ArgumentParser(description="Share this PC's monitors with your own phone.")
     p.add_argument("--local", action="store_true", help="no phone link")
     p.add_argument("--no-discord", action="store_true", help="do not give Discord a screen")
     p.add_argument("--ask", action="store_true", help="ask again, even if the answer is remembered")
+    p.add_argument("--tv", action="store_true", help="TV mode, shown by this PC itself")
+    p.add_argument("--tv-network", action="store_true", help="TV mode, and paired TVs on the home network may look. Not encrypted")
     p.add_argument("--run", choices=("share", "control"), help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     reason = unsupported_reason()
@@ -701,7 +727,8 @@ def share(argv=None):
                 answer = "control"
         if answer != "share" and not (windows and answer == "control"):
             raise SystemExit("Nothing was shared.")
-        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on])
+        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord),
+                                                     ("--tv", args.tv), ("--tv-network", args.tv_network)) if on])
     mouse, side, feed, window = None, None, None, None
     watched = Priority(8765).start()
     watched.asked = Demand()
@@ -737,8 +764,10 @@ def share(argv=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror, monitors = Mirror(), []
+    tv = tv_mode(Room(srv.desk, len(found_ids), side, mouse, popouts, apps, Hides(mirror)), args.tv_network) \
+        if args.tv or args.tv_network else None
     link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
-                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list])
+                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list], tv)
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
@@ -782,6 +811,8 @@ def share(argv=None):
         return UPDATED if updated else code
     finally:
         stop.set()
+        if tv:
+            tv.close()
         if feed:
             feed.stop()
         if popouts:
