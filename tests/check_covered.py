@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from ctypes import wintypes
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "senders"))
@@ -61,25 +62,52 @@ def main():
 
     def say(what, wait=4):
         time.sleep(wait)                      # the browser looks at this about once a second
-        print(f"{what:46} video {speed(video)}   chess {speed(chess)}", flush=True)
+        print(f"{what:62} video {speed(video)}   chess {speed(chess)}", flush=True)
+    def raise_(h):                            # as a click from the phone does
+        for place in (-1, -2):
+            u.SetWindowPos(h, place, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)
+
+    def opaque(h, alpha):                     # None: as it was
+        style = u.GetWindowLongPtrW(h, EXTENDED)
+        if alpha is None:
+            u.SetWindowLongPtrW(h, EXTENDED, style & ~LAYERED)
+        else:
+            u.SetWindowLongPtrW(h, EXTENDED, style | LAYERED)
+            u.SetLayeredWindowAttributes(h, 0, alpha, ALPHA)
+        u.SetWindowPos(h, None, 0, 0, 0, 0, 0x37)
     put(video, 0, 0, 900, 600)
-    put(chess, 300, 200, 700, 500)
-    say("chess covers a part")
     put(chess, 0, 0, 1000, 700)
+    raise_(chess)
     say("chess covers all of it")
-    style = u.GetWindowLongPtrW(chess, EXTENDED)
-    u.SetWindowLongPtrW(chess, EXTENDED, style | LAYERED)
-    u.SetLayeredWindowAttributes(chess, 0, 254, ALPHA)
-    say("covers all, but is 254 of 255 opaque")
-    u.SetWindowLongPtrW(chess, EXTENDED, style)
-    u.SetWindowPos(chess, None, 0, 0, 0, 0, 0x37)
-    say("fully opaque again")
-    put(video, 0, 0, 900, 600)
-    say("video on top, chess under it, smaller")
-    put(chess, 0, 0, 1000, 700)
-    put(video, 0, 0, 1008, 600)
-    u.SetWindowPos(chess, None, 0, 0, 0, 0, 0x13)
-    say("chess covers all but a strip of 8")
+    opaque(chess, 254)
+    raise_(chess)
+    say("254 of 255 opaque, then raised again")
+    opaque(chess, None)
+    raise_(video)
+    say("video raised")
+    for h in (video, chess):
+        u.ShowWindow(h, 3)
+        time.sleep(1)
+    raise_(chess)
+    say("both maximized, chess on top")
+    opaque(chess, 254)
+    raise_(video)
+    raise_(chess)
+    say("both maximized, chess 254 and raised again")
+    opaque(chess, None)
+    raise_(video)
+    say("both maximized, video raised")
+    raise_(chess)
+    say("both maximized, chess raised")
+    r = wintypes.RECT()
+    for strip in (1, 2, 4):
+        u.ShowWindow(chess, 9)
+        time.sleep(.5)
+        u.ShowWindow(chess, 3)
+        time.sleep(1)
+        u.GetWindowRect(chess, ctypes.byref(r))
+        u.SetWindowPos(chess, None, r.left, r.top, r.right - r.left, r.bottom - r.top - 8 - strip, 0x4 | 0x10)
+        say(f"both maximized, chess {strip} shorter, still maximized: {bool(u.IsZoomed(chess))}")
     subprocess.run(["taskkill", "/F", "/IM", Path(exe).name], capture_output=True)
 
 
