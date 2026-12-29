@@ -1,6 +1,6 @@
 # Typing and dictation
 
-As of 2026-12-29: built on branch `codex/typing-dictation` (`ae6097e`, guide in its `docs/typing.md`), not connected to the app. Checked by reading and with fake Windows calls and speech only. Needs a security review before connecting.
+Guide and rules for its route: `docs/typing.md`. Checked with fake Windows calls and simulated pages only. Not yet used on a real PC or iPhone.
 
 Keep:
 - Off by default. Own permission on the PC each session, separate from the mouse.
@@ -10,10 +10,8 @@ Keep:
 - Never log, store or mirror text to friends.
 - Its route needs the same checks as `/mouse` in `senders/phone.py`.
 
-Fix before connecting:
-1. No time limit: without an answer the panel stays on "Sending…". Time out like the page's `/mouse` request.
-2. Text goes in batches of 32, so resending after a failure can repeat the start. Warn, never retry automatically.
-3. Invisible formatting characters are typed, including text-direction ones. Remove the risky ones, keep the zero-width joiner for emoji.
-4. Shadow DOM hides the text box from the page's key handlers. Stop key events at the panel and test it.
+- The PC forgets the chosen window when the panel closes, and 10 seconds after the panel's last check.
+- Each request to type has a rising number. A repeated or late one types nothing. Never retry automatically.
+- The question on the PC never holds up sharing, and an update or restart switches typing off again.
 
 Cannot be fixed: password boxes in ordinary apps are not recognised, focus can change just after the last check, and speech may go to the browser's maker.
