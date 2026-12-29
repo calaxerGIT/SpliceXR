@@ -42,7 +42,13 @@ window.spliceTyping = function (parent, send) {
     </section>`;
   const find = selector => root.querySelector(selector);
   const box = find('textarea'), mic = find('#mic'), status = find('#status');
-  let listening = null, busy = false;
+  // Preserve browser defaults (including paste and selection) inside the panel.
+  for (const type of ('keydown keypress keyup beforeinput input paste compositionstart compositionupdate ' +
+      'compositionend pointerdown pointermove pointerup pointercancel touchstart touchmove touchend ' +
+      'touchcancel click dblclick mousedown mousemove mouseup wheel contextmenu').split(' ')) {
+    panel.addEventListener(type, event => event.stopPropagation());
+  }
+  let listening = null, busy = false, pending = null;
   const fallback = 'You can type or use keyboard dictation.';
 
   function stop(message = '') {
@@ -106,13 +112,23 @@ window.spliceTyping = function (parent, send) {
     const buttons = root.querySelectorAll('div button');
     buttons.forEach(button => button.disabled = true);
     status.textContent = 'Sending…';
+    const controller = pending = new AbortController();
+    const cancelled = new Promise(resolve => {
+      controller.signal.addEventListener('abort', () => resolve(false), {once:true});
+    });
+    const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      if (await send(action) !== true) throw new Error();
+      const ok = await Promise.race([send(action, controller.signal), cancelled]);
+      if (ok !== true || controller.signal.aborted) throw new Error();
       if ('text' in action && box.value === action.text) box.value = '';
       status.textContent = 'Sent.';
     } catch {
-      status.textContent = 'Send failed. Check the PC before retrying.';
+      status.textContent = 'text' in action ?
+        'Send failed. Some text may already have been typed. Check the PC before retrying.' :
+        'Send failed. Check the PC before retrying.';
     } finally {
+      clearTimeout(timer);
+      pending = null;
       busy = false;
       buttons.forEach(button => button.disabled = false);
     }
@@ -148,6 +164,7 @@ window.spliceTyping = function (parent, send) {
     close,
     open() { panel.hidden = false; },
     destroy() {
+      pending?.abort();
       close();
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', pause);

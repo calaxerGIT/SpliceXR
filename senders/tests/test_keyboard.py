@@ -58,6 +58,17 @@ class Typing(unittest.TestCase):
         self.assertIs(self.keyboard.text(42, "é e\u0301 👩‍💻\0\t\b\x1b\x7f\x90"), True)
         self.assertEqual(self.decoded(), "é e\u0301 👩‍💻")
 
+    def test_invisible(self):
+        remove = "".join(map(chr, [*range(0x202a, 0x202f), *range(0x2066, 0x206a), 0x200b, 0x2060, 0xfeff]))
+        keep = "\u200d\u200c\ufe0f\U000e0067\U000e007f"
+        self.assertEqual(self.keyboard.text(42, remove), "Nothing to type.")
+        self.assertIs(self.keyboard.text(42, remove + keep), True)
+        self.assertEqual(self.decoded(), keep)
+
+    def test_partial_error(self):
+        self.user.SendInput.side_effect = [64, OSError()]
+        self.assertIn("already", self.keyboard.text(42, "x" * 33))
+
     def test_breaks(self):
         text = "a\r\nb\rc\nd\u2028e\u2029f\x85g"
         self.assertIs(self.keyboard.text(42, text), True)
@@ -118,7 +129,9 @@ class Typing(unittest.TestCase):
             return self.accept(*args)
 
         self.user.SendInput.side_effect = switch
-        self.assertIn("front", self.keyboard.text(42, "a" * 31 + "😀" + "b" * 100))
+        reason = self.keyboard.text(42, "a" * 31 + "😀" + "b" * 100)
+        self.assertIn("front", reason)
+        self.assertIn("already", reason)
         self.assertEqual(self.decoded(), "a" * 31 + "😀")
 
     def test_private(self):

@@ -9,6 +9,7 @@ from .mouse import WindowsPointer
 KEYS = {"Enter": 13, "Backspace": 8, "Tab": 9, "Escape": 27,
         "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}
 LIMIT = 2000
+_PARTIAL = "Some text may already have been typed. Check the PC before retrying."
 _LOCK = threading.Lock()
 _DESKTOP = "PC locked, security prompt open or desktop unavailable."
 _FOCUS = "The selected window is no longer in front."
@@ -109,6 +110,8 @@ class Keyboard:
         for ch in text.replace("\r\n", "\n"):
             if ch in "\r\n\x85\u2028\u2029":
                 chars.append("\r" if keep_lines else " ")
+            elif "\u202a" <= ch <= "\u202e" or "\u2066" <= ch <= "\u2069" or ch in "\u200b\u2060\ufeff":
+                continue
             elif unicodedata.category(ch) == "Cs":
                 return "Invalid Unicode."
             elif unicodedata.category(ch) != "Cc":
@@ -126,6 +129,7 @@ class Keyboard:
     def _send(self, window, text, key):
         if type(window) is not int or window <= 0:
             return "Select a window first."
+        sent = False
         with _LOCK:
             try:
                 if self._backend is None:
@@ -137,7 +141,8 @@ class Keyboard:
                 for offset in range(0, len(text), 32):
                     result = self._backend.send(window, _units(text[offset:offset + 32]), 0)
                     if result is not True:
-                        return result
+                        return _PARTIAL + " " + result if sent else result
+                    sent = True
                 return True
             except Exception:
-                return _BLOCKED
+                return _PARTIAL if sent else _BLOCKED
