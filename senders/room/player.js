@@ -25,6 +25,11 @@
  document.body.append(card)
  const get=q=>card.querySelector(q), seek=get('input'), vol=get('input:last-child'), status=get('output')
  let on=false,last=0,timeout,request=null,held=true,until=0,drag=false
+ let captured=false,anchor=null
+ const pinchRatio=m=>{
+  const dist=(a,b)=>Math.hypot(m[a].x-m[b].x,m[a].y-m[b].y)
+  return dist(4,8)/Math.max(.01,dist(5,17))
+ }
  const time=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
  vol.oninput=()=>{$('mine').value=vol.value;$('mine').oninput?.()}
  vol.hidden=!window.spliceSound
@@ -70,11 +75,17 @@
    return false
   }
   const index=wristTarget(list,now,true)
-  if(index===null&&card.hidden&&!list.some(wristPose)&&now>=until)return false
+  const pose=list.some(wristPose)
+  if(index===null&&card.hidden&&!pose&&now>=until){
+   if(captured&&list.some(m=>pinchRatio(m)<.5))return true
+   captured=false
+   return false
+  }
+  captured=true
   if(seen.length){seen.forEach(dropMouse);seen=[];two=null;busy=false;show()}
   if(index===null){
    if(!card.hidden&&now-last>260)close()
-   if(list.some(wristPose))until=now+220
+   if(pose)until=now+220
    return true
   }
   until=now+460
@@ -82,15 +93,22 @@
   const m=list[index],p=toPage(m[0]),first=card.hidden
   card.hidden=false
   const clamp=(n,max)=>Math.max(4,Math.min(max-4,n))
-  card.style.left=clamp(p.x-card.offsetWidth/2,innerWidth-card.offsetWidth)+'px'
-  card.style.top=clamp(p.y-card.offsetHeight*.75,innerHeight-card.offsetHeight)+'px'
+  // Ignore small tremors and catch up quickly on larger wrist movements.
+  if(first)anchor=p
+  const distance=Math.hypot(p.x-anchor.x,p.y-anchor.y)
+  const gain=1-Math.exp(-Math.max(0,now-last)/(distance>36?32:115))
+  if(distance>3&&!drag){
+   anchor.x+=(p.x-anchor.x)*gain
+   anchor.y+=(p.y-anchor.y)*gain
+  }
+  card.style.left=clamp(anchor.x-card.offsetWidth/2,innerWidth-card.offsetWidth)+'px'
+  card.style.top=clamp(anchor.y-card.offsetHeight*.75,innerHeight-card.offsetHeight)+'px'
   if(first){vol.value=$('mine').value;send('state')}
   last=now
   const other=list[1-index]
   get('.aim')?.classList.remove('aim')
   if(handed!==2||!other){held=true;return true}
-  const dist=(a,b)=>Math.hypot(other[a].x-other[b].x,other[a].y-other[b].y)
-  const gap=dist(4,8)/Math.max(.01,dist(5,17))
+  const gap=pinchRatio(other)
   const q=handCursor(toPage({x:(other[4].x+other[8].x)/2,y:(other[4].y+other[8].y)/2}))
   const button=document.elementFromPoint(q.x,q.y)?.closest('#wristCard button')
   button?.classList.add('aim')
