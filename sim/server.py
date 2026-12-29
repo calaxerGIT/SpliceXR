@@ -24,10 +24,16 @@ class Demand:
             now = time.monotonic()
             previous = self.requests.get(slot, (-1e9,))[0]
             self.requests[slot] = now, now - previous
-            if foreground:
-                if now >= self.until.get(slot, -1e9) and slot in self.events:
-                    self.events[slot].set()
-                self.until[slot] = now + 1.25  # survives several long polls from another viewer
+        if foreground:
+            self.hold(slot)
+
+    def hold(self, slot):
+        """Somebody watches this screen closely. Video uses this alone, as it asks for no pictures."""
+        with self.lock:
+            now = time.monotonic()
+            if now >= self.until.get(slot, -1e9) and slot in self.events:
+                self.events[slot].set()
+            self.until[slot] = now + 1.25  # survives several long polls from another viewer
 
     def get(self, slot, default):
         with self.lock:

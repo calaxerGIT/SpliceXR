@@ -412,7 +412,7 @@ async function taken(s,res,vid){ // draws the picture unless a newer one is alre
  const num=Number(res.headers.get('Frame')),t=performance.now(),blob=await res.blob(),took=performance.now()-t
  s.slow=(s.slow||0)*.9+took*.1;s.bytes=(s.bytes||0)+blob.size
  // A faster lane can win during either download or decode.
- const stale=()=>s.paused||shade||s.gone||vid!==s.vid||num&&num<=s.num
+ const stale=()=>s.paused||shade||s.gone||s.film||vid!==s.vid||num&&num<=s.num
  if(stale())return false
  const pic=await createImageBitmap(blob)
  if(stale()){pic.close();return false}
@@ -420,7 +420,7 @@ async function taken(s,res,vid){ // draws the picture unless a newer one is alre
  const all=performance.now()-t;s.load=(s.load||all)*.9+all*.1;return pic}
 async function lane(s,i,q){ // one more request on its way, for as long as the picture keeps moving
  s.lanes=(s.lanes||0)+1;const c=new AbortController();s.extra.add(c)
- try{while(!s.gone&&!s.paused&&!shade&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
+ try{while(!s.gone&&!s.paused&&!shade&&!s.film&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
   const vid=s.vid,t=setTimeout(()=>c.abort(),6000),began=performance.now()
   try{const res=await fetch('/frame/'+i,{...flowing(s,q,s.pinVisible),signal:c.signal});trip(s,res,began)
    if(res.status===304)continue
@@ -442,6 +442,7 @@ async function follow(s,i){
   const q=front?s.swift||light?'swift':'full':'preview',flows=front&&s.flow!==false
   let wait=0
   if(s.paused||shade){mode=tag='';await sleep(60000);continue}
+  if(s.film){mode=tag='';await sleep(1000);continue} // it plays as video
   if(document.hidden){await sleep(500);continue}
   if(q!==mode){mode=s.mode=q;tag='';anew(s)}
   if(flows&&!still)while((s.lanes||0)<lanes(s)-1)lane(s,i,q)
@@ -457,7 +458,7 @@ async function follow(s,i){
    else if(s.pop&&res.status===404){if(!s.gone)unpop(s);return}
    else{if(res.ok&&!s.side&&i>0&&!s.n0&&!s.none){s.none=true;s.syncSwitch();if(S[cur]===s)select(0);if(fit&&!solo)seeAll(true)}
     s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
-  }catch{tag='';if(vid===s.vid)anew(s);if(s.paused||shade||s.gone)continue;s.off=true;frame(s,null);wait=1500}
+  }catch{tag='';if(vid===s.vid)anew(s);if(s.paused||shade||s.gone||s.film)continue;s.off=true;frame(s,null);wait=1500}
   finally{clearTimeout(timeout);s.request=null}
   // Measure from request start. Slow links never build a queue of frames.
   const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
@@ -590,7 +591,8 @@ function setShade(on){
   for(const s of new Set([...S,...pops.values(),discord])){if(!s)continue;s.request?.abort();s.extra?.forEach(c=>c.abort())
    if(s.live){s.live.close?.();s.live=null}if(s.g)s.g.clearRect(0,0,s.g.canvas.width,s.g.canvas.height)}
   big.getContext('2d').clearRect(0,0,big.width,big.height)
- }else for(const s of new Set([...S,...pops.values(),discord]))if(s){if(s.g)draw(s);s.wake?.()}}
+ }else for(const s of new Set([...S,...pops.values(),discord]))if(s){if(s.g)draw(s);s.wake?.()}
+ filmTick()}
 $('unshade').onclick=()=>setShade(false)
 // Layouts: which screens are on, where they stand and which apps are out. Kept on this phone only.
 const PLANS=['Productivity','Music','Entertainment','Travel','Focus'],GROUP={YouTube:'youtube',Ableton:'ableton',Discord:'discord'}
@@ -1786,6 +1788,50 @@ async function watchPhone(){
    drawn=v.hands;trace();$('spot').hidden=!v.spot;if(v.spot){$('spot').style.transform=`translate(${+v.spot[0][0]}px,${+v.spot[0][1]}px)`;$('spot').className=v.spot[1]==='down'?'down':''}
   }catch{root.classList.add('lost')}
   await new Promise(f=>setTimeout(f,root.classList.contains('lost')?700:50))}}
+// ---- Video: the opened screen as H.264 over WebRTC, if the PC offers it. JPEG runs until it really plays, and again
+// within 2 s whenever it does not. While it plays s.film is on, s.live is the video element, and no JPEG is asked for.
+const film=window.spliceVideo&&window.spliceControl&&!window.spliceWatch&&window.RTCPeerConnection&&HTMLVideoElement.prototype.requestVideoFrameCallback
+ ?{v:document.createElement('video'),id:(Math.random().toString(36).slice(2)+'000000').slice(0,12),s:null,pc:null,at:0,next:0,fails:0,last:Promise.resolve()}:null
+function filmSay(what){ // one at a time, so that a stop never overtakes the start after it
+ return film.last=film.last.catch(()=>{}).then(async()=>{const r=await fetch('/video',{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify({viewer:film.id,...what}),signal:AbortSignal.timeout(6000)});if(!r.ok)throw Error(r.status);return r.json()})}
+async function filmStart(s){
+ const v=film.v,pc=new RTCPeerConnection({iceServers:[]}),mine=()=>film.pc===pc
+ Object.assign(film,{s,pc,at:performance.now(),began:0,bytes:0})
+ try{
+  const r=pc.addTransceiver('video',{direction:'recvonly'}).receiver
+  if('jitterBufferTarget'in r)r.jitterBufferTarget=0;if('playoutDelayHint'in r)r.playoutDelayHint=0 // show each picture at once
+  pc.ontrack=e=>{if(mine()){v.srcObject=new MediaStream([e.track]);v.play().catch(()=>{if(mine())filmEnd(true)})}}
+  pc.onconnectionstatechange=()=>{if(mine()&&pc.connectionState==='failed')filmEnd(true)}
+  await pc.setLocalDescription(await pc.createOffer())
+  if(pc.iceGatheringState!=='complete')await new Promise(f=>{pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')f()};setTimeout(f,700)})
+  if(!mine())return
+  const a=await filmSay({slot:s.pop?s.slot:s===discord?5:S.indexOf(s),sdp:pc.localDescription.sdp})
+  if(mine())await pc.setRemoteDescription({type:'answer',sdp:a.sdp})
+ }catch{if(mine())filmEnd(true)}}
+function filmEnd(bad){
+ const{s,pc,v}=film,now=performance.now();film.s=film.pc=null
+ if(s.live===v){s.live=null // keep its last picture until the next JPEG
+  if(!shade&&!hid(s)&&!s.gone){const c=document.createElement('canvas');c.width=v.width;c.height=v.height;c.getContext('2d').drawImage(v,0,0);s.live=c;if(s===S[cur]&&solo)paint();else drawRoomFrame(s)}}
+ v.srcObject=null;pc.close();s.film=false;s.moved=-1e9;s.wake?.();filmSay({stop:true}).catch(()=>{})
+ film.fails=bad?(film.began&&now-film.began>30000?1:film.fails+1):0;film.next=now+(bad?Math.min(120000,2500*2**film.fails):200)}
+function filmTick(){
+ if(!film)return
+ const now=performance.now(),s=S[cur],want=solo&&!shade&&!document.hidden&&!hid(s)&&!s.gone&&s.live?s:null
+ if(film.s&&film.s!==want)filmEnd()
+ else if(film.s&&now-film.at>(s.film?1500:7000))filmEnd(true) // even a still screen sends a picture about twice a second
+ else if(film.s?.film&&$('stats').hidden===false)film.pc.getStats().then(l=>l.forEach(x=>{if(x.type==='inbound-rtp'&&s.film){s.bytes=(s.bytes||0)+Math.max(0,x.bytesReceived-film.bytes);film.bytes=x.bytesReceived}})).catch(()=>{})
+ if(!film.s&&want&&now>film.next)filmStart(want)}
+if(film){
+ const v=film.v;v.muted=v.playsInline=v.autoplay=true;v.setAttribute('playsinline','');v.setAttribute('aria-hidden','true')
+ // Behind the opened screen's canvas, which draws it. Safari does not play a video it thinks nobody can see.
+ v.style.cssText='position:absolute;inset:0;width:100%;height:100%;opacity:.01;z-index:-1;pointer-events:none';$('solo').append(v)
+ const shown=()=>{v.requestVideoFrameCallback(shown);const s=film.s
+  if(!s||s!==S[cur]||!solo||shade||hid(s)||s.gone||!v.srcObject||v.readyState<2||!v.videoWidth)return
+  film.at=performance.now();film.began||=film.at;v.width=v.videoWidth;v.height=v.videoHeight
+  if(!s.film){s.film=true;s.request?.abort();s.extra?.forEach(c=>c.abort())}
+  s.off=false;s.count=(s.count||0)+1;painted=null;frame(s,v)}
+ v.requestVideoFrameCallback(shown);setInterval(filmTick,250);document.addEventListener('visibilitychange',filmTick)}
+// ---- end of video ----
 window.claude?.hot?.snapshot(()=>({cur,yaw,pitch,fov,byLook,fit,zoom,s:S.map(s=>[s.text,s.sent,s.y,s.p])}))
 const start=d=>{if(d?.s){d.s.forEach((a,i)=>{S[i].text=a[0];S[i].sent=a[1];if(a.length>2){[,,S[i].y,S[i].p]=a;place(S[i])}});({yaw,pitch,fov}=d);zoom=d.zoom||1;mode(d.byLook)}fit=d?.fit??true;view();select(d?.cur??1);if(fit)seeAll(true);requestAnimationFrame(tick)}
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{})

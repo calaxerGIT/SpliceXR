@@ -219,3 +219,29 @@ On December 28, 2026 the owner's PC logged its first real viewing. Taking a pict
 
 Since then the PC takes pictures of a screen only as often as somebody asks for it. A screen nobody sees gets about two a second, just enough to keep it alive. The selected one may use the time this frees, up to 45 a second. How much that helps on the real PC is not measured yet. The log now also has a line from the phone: pictures drawn, and the reply and load times it measured itself.
 
+## Video (prototype, off by default)
+
+The opened screen can come as H.264 over WebRTC instead of separate JPEGs. Every other screen stays JPEG, and so does the opened one until its video really plays and whenever it stops: the phone notices a stuck video within about 2 seconds, goes back to JPEG and tries again later, each time waiting longer. Without the steps below nothing changes.
+
+**This opens a network port.** Everything else in Splice XR listens on 127.0.0.1 only. Video is UDP, which Tailscale Serve cannot carry, so while a phone plays video the PC has one more socket per viewer:
+
+- UDP, on this PC's own Tailscale address (100.64.0.0/10, or fd7a:115c:a1e0::/48) and never on 0.0.0.0, the local network or a public address. Windows picks the port. It is closed when the screen is closed or hidden, 6 seconds after the phone falls silent, or after 8 seconds without a connection.
+- Without a Tailscale address there is no video. No STUN or TURN server is used, other addresses in the phone's offer are dropped, and `rtc.py` checks the sockets that were really opened before it answers.
+- Other devices that Tailscale lets reach this PC can send packets to that port. They need the one-time password of that session, which only goes to the phone over the HTTPS link, and the pictures are encrypted (DTLS-SRTP).
+- `POST /video` has the checks `/mouse` has: the owner's Tailscale account, origin and token. So it needs **control**. At most two viewers at once.
+
+To try it, on the PC in `senders`:
+
+1. `.venv\Scripts\python.exe -m pip install --require-hashes --only-binary=:all: -r requirements-video.txt` (about 35 MB; Python 3.13, 64-bit).
+2. `start-phone.bat --video`, then choose **control**. The window says whether video is on, on which address, and which encoder each video uses.
+
+| File | Purpose |
+| --- | --- |
+| `splicesend/video.py` | H.264 encoder: NVIDIA, AMD, Intel, another through Windows, or the processor. Each is tried with real pictures first |
+| `splicesend/rtc.py` | Sessions, the socket, what is accepted from the phone |
+| `room/index.html` | One marked block, "Video" |
+| `tools/check_video.py`, `tools/check_encoders.py` | End to end in Chrome, `--bench` compares with JPEG; which encoders work on a PC |
+
+Pictures are dropped before encoding and never after, since each H.264 picture builds on the last one. There are no B-frames, the encoder's buffer holds one picture, and key pictures are made at the start and when the phone lost something. These methods come from [Vibepollo](https://github.com/Nonary/Vibepollo) (GPLv3).
+
+**Checked:** Chrome on Linux over 127.0.0.1 with the processor's encoder. **Not checked:** iPhone Safari, a real Tailscale link or Windows Firewall, any graphics card's encoder.
