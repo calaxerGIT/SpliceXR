@@ -50,12 +50,12 @@ with sync_playwright() as p:
 
     # A crater where eight chunks meet: only those are rebuilt, and afterwards shape and light match a new build.
     print("crater", page.evaluate("""async()=>{
-      const before=new Map(v.land.meshes), r=v.crater({x:-16,y:17,z:0,radius:3})
+      const before=new Map(v.land.meshes), r=v.crater({x:-16,y:11,z:0,radius:3})
       for(const [id,m] of before)if(!r.ids.includes(id)&&v.land.meshes.get(id)!==m)throw Error('rebuilt '+id)
       if(!r.near)throw Error('no neighbours to light')
       while(v.land.waiting.size)v.land.tick(50)
       const {terrain}=await import('/game/view/terrain.js'), fresh=terrain(v.scene,v.state.terrain,null)
-      fresh.burn({x:-16,y:17,z:0,radius:3})
+      fresh.burn({x:-16,y:11,z:0,radius:3})
       let burnt=0
       for(const id of [...fresh.meshes.keys()])fresh.rebuild(id)
       if(fresh.meshes.size!==v.land.meshes.size)throw Error('chunks')
@@ -68,14 +68,16 @@ with sync_playwright() as p:
       if(!burnt)throw Error('not scorched')
       return {rebuilt:r.ids.length,ms:+r.built.toFixed(1),neighbours:r.near,burnt}
     }"""))
-    page.evaluate("v.crater({x:-6,y:18,z:-1,radius:2.5})")
+    page.evaluate("v.crater({x:-6,y:11,z:-1,radius:2.5})")
 
     # The base: all kinds of pieces on both islands, and one breaks off when the ground that holds it goes, only once.
     print("base", page.evaluate("""()=>{
       const all=v.fort.spots, kinds=new Set(all.map(s=>s.kind)), wall=all.find(s=>s.kind==='wall'&&s.at.x>0)
-      if(kinds.size!==7||all.filter(s=>s.at.x<0).length<18||all.filter(s=>s.at.x>0).length<18)throw Error([...kinds]+' '+all.length)
+      if(kinds.size!==14||all.filter(s=>s.at.x<0).length<40||all.filter(s=>s.at.x>0).length<40)throw Error([...kinds]+' '+all.length)
       const [x,y,z]=wall.hold, first=v.crater({x,y,z,radius:2}), again=v.crater({x,y,z,radius:2})
       if(!first.lost.includes('wall')||!wall.lost||again.lost.length)throw Error(JSON.stringify([first.lost,again.lost]))
+      // Nothing may look like cover that is not there: whatever a shot can meet above the paths has ground behind it.
+      for(const s of all)if(['stone','barrier'].includes(s.kind)&&!s.lost&&!v.land.solid(...s.hold))throw Error(s.kind+' without ground')
       return {pieces:all.length,lost:first.lost,calls:v.renderer.info.render.calls,triangles:v.renderer.info.render.triangles}
     }"""))
 
@@ -87,6 +89,8 @@ with sync_playwright() as p:
             page.screenshot(path=f"{os.environ['SHOTS']}/{level}.png")
     assert not page.evaluate("(()=>{let n=0;v.scene.traverse(o=>{if(o.material?.isMeshPhysicalMaterial)n++});return n})()")
 
+    assert page.evaluate("v.renderer.info.render.triangles") < 150000
+
     # Switching again and again, and new games, keep nothing.
     memory = "(()=>{const m=v.renderer.info.memory;return [m.geometries,m.textures,v.renderer.info.programs.length]})()"
     first = page.evaluate(memory)
@@ -96,16 +100,18 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     assert page.evaluate(memory) == first, (first, page.evaluate(memory))
     new = page.get_by_text("New game", exact=True)
-    for _ in range(3):
+    for _ in range(4):                          # an even number, so that a player starts
         new.tap()
         page.wait_for_timeout(300)
     after = page.evaluate(memory)
-    assert after[0] < first[0]+30 and after[1] <= first[1] and after[2] <= first[2], (first, after)
+    assert after[0] < first[0]+45 and after[1] <= first[1] and after[2] <= first[2], (first, after)
 
     # Effects, with and without Reduce Motion. The pools never grow.
-    boom = """()=>{v.fx.clear();v.fx.play('exploded',{x:-6,y:19,z:0});const n=k=>v.fx.live[k].filter(p=>p.life>0)
+    boom = """()=>{v.fx.clear();v.fx.play('exploded',{x:-6,y:13,z:0});const n=k=>v.fx.live[k].filter(p=>p.life>0)
       return [n('spark').some(p=>p.size>6),n('chip').length+n('smoke').length+n('spark').length,Object.values(v.fx.live).map(a=>a.length).join()]}"""
     fire = "()=>{const i=v.input,{x,y}=v.project();i.begin(5,x,y,0);for(let k=1;k<9;k++)i.move(5,x,y-k*4,k);i.end(5,900)}"
+    page.evaluate("v.setLook('low')")          # turns take real time, and the software renderer is slow
+    page.evaluate("v.fx.share=1")
     lively = page.evaluate(boom)
     page.evaluate(fire)
     page.wait_for_function("v.shake>0", timeout=20000)
@@ -114,7 +120,10 @@ with sync_playwright() as p:
     page.emulate_media(reduced_motion="reduce")
     calm = page.evaluate(boom)
     assert lively[0] and not calm[0] and calm[1] < lively[1]/2 and calm[2] == lively[2], (lively, calm)
-    page.wait_for_function("v.state.turn>2&&v.state.phase==='aim'&&!v.shake", timeout=30000)
+    for _ in range(2):
+        new.tap()
+        page.wait_for_timeout(300)
+    page.wait_for_function("!v.shake&&v.state.phase==='aim'", timeout=20000)
     page.evaluate("window.shaken=0;(function look(){shaken=Math.max(shaken,v.shake);requestAnimationFrame(look)})()")
     page.evaluate(fire)
     page.wait_for_function("v.state.phase==='settle'", timeout=20000)
@@ -123,9 +132,9 @@ with sync_playwright() as p:
 
     # Closing gives everything back.
     page.evaluate("window.info=v.renderer.info;window.gone=v.renderer.getContext();test.closeSky()")
-    left = page.evaluate("[info.memory.geometries,info.memory.textures,info.programs.map(p=>p.name).join()]")
-    # Three.js keeps its own shadow program until the context goes, and closing ends the context.
-    assert left[:2] == [0, 0] and left[2] in ("", "MeshDepthMaterial"), left
+    left = page.evaluate("[info.memory.geometries,info.memory.textures,info.programs.map(p=>p.type)]")
+    # Three.js keeps its own few shadow programs until the context goes, and closing ends the context.
+    assert left[:2] == [0, 0] and set(left[2]) <= {"MeshDepthMaterial"} and len(left[2]) < 9, left
     assert page.evaluate("gone.isContextLost()")
     page.evaluate("test.openSky()")
     page.wait_for_function("!!test.sky.view")

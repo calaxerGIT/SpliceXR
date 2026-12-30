@@ -1,7 +1,7 @@
 // How units walk, climb, fall and land.
 import {groundBelow, inside, outward} from "./terrain.js"
 import {atan2} from "./math.js"
-import {BODY, DT, FALL, GRAVITY, WALK} from "./settings.js"
+import {BODY, DT, FALL, GRAVITY, JET, WALK} from "./settings.js"
 
 const R = BODY.radius, LIFT = .6, STEP_UP = .1, HOP = .3
 const headroom = (t, x, y, z) => inside(t, x, y+.9, z) <= 0 && inside(t, x, y+1.4, z) <= 0
@@ -55,13 +55,15 @@ export function fall(t, u) {
 /** Leaves the ground for real when a turn ends during a hop or a climb. */
 export function letGo(t, u) {
   const g = groundBelow(t, u.x, u.z, u.y+.1, .4)
-  if (g === null) drop(u, 0, -(u.hop || 0), 0)
+  u.falling = false                             // so that a fall counts from here
+  if (g === null || u.y-g > .05) drop(u, 0, -(u.hop || 0), 0)
   u.hop = 0
 }
 
 /** One step of the active unit's own movement. Returns whether it moved. */
 export function walk(game, u) {
   const t = game.terrain, x = u.x, y = u.y, z = u.z
+  if (game.jet) { jet(game, u); return true }
   if (game.climb) climb(game, u)
   else if (game.target) stride(game, u)
   if (!game.climb && (u.hop || u.x !== x || u.z !== z)) {   // follow the ground, or hop down to it
@@ -73,7 +75,21 @@ export function walk(game, u) {
   return u.x !== x || u.y !== y || u.z !== z
 }
 
+function jet(game, u) {
+  let go = JET.speed*DT
+  u.falling = true
+  while (go > 0 && game.jet.length) {
+    const p = game.jet[0], dx = p.x-u.x, dy = p.y-u.y, dz = p.z-u.z, far = Math.sqrt(dx*dx + dy*dy + dz*dz)
+    if (dx*dx + dz*dz > .01) u.yaw = atan2(dx, dz)
+    if (far <= go) { u.x = p.x; u.y = p.y; u.z = p.z; game.jet.shift(); go -= far; continue }
+    u.x += dx/far*go; u.y += dy/far*go; u.z += dz/far*go
+    go = 0
+  }
+  if (!game.jet.length) { game.jet = null; rest(game.terrain, u) }
+}
+
 function stride(game, u) {
+  while (game.route?.length && (game.target.x-u.x)**2 + (game.target.z-u.z)**2 < .0001) game.target = game.route.shift()
   const t = game.terrain, dx = game.target.x-u.x, dz = game.target.z-u.z, far = Math.sqrt(dx*dx + dz*dz)
   const go = Math.min(far, WALK.speed*DT, game.walkLeft)
   if (go < .001) { game.target = null; return }

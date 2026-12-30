@@ -1,9 +1,9 @@
-// The voxel density grid: building islands, cutting holes, asking what is solid, and packing for snapshots.
+// The voxel density grid: building the map, cutting holes, asking what is solid, and packing for snapshots.
 // Density is round(127.5 + 127.5 * metres inside), limited to one metre each way.
-import {clamp} from "./math.js"
-import {ISLANDS, ISLAND} from "./settings.js"
+import {atan2, clamp, cos, sin} from "./math.js"
+import {MAP} from "./settings.js"
 
-const NX = 128, NY = 64, NZ = 64, V = .5, OX = -32, OY = 0, OZ = -16, CHUNK = 16, CX = NX/CHUNK, CY = NY/CHUNK, CZ = NZ/CHUNK, RIM = 2.5
+const NX = 128, NY = 64, NZ = 64, V = .5, OX = -32, OY = 0, OZ = -16, CHUNK = 16, CX = NX/CHUNK, CY = NY/CHUNK, CZ = NZ/CHUNK
 const level = metres => Math.round(127.5 + 127.5*clamp(metres, -1, 1))
 
 export const emptyTerrain = () => ({nx: NX, ny: NY, nz: NZ, voxel: V, origin: {x: OX, y: OY, z: OZ}, chunk: CHUNK, cx: CX, cy: CY, cz: CZ,
@@ -23,20 +23,97 @@ function noise(seed) {                   // smooth value noise, -1 to 1
   }
 }
 
-export function buildIslands(seed) {
-  const t = emptyTerrain(), n = noise(seed | 0), {radius, depth} = ISLAND
-  for (const c of ISLANDS) for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) {
-    const x = OX+i*V, z = OZ+k*V, dx = x-c.x, dz = z-c.z
-    const r = Math.sqrt(dx*dx + dz*dz)/(radius*(1 + .1*n(x/6, 50, z/6)))
-    if (r > 1.25) continue
-    const top = c.y + 1.3*n(x/7, 0, z/7) + .4*n(x/3, 9, z/3)
-    const bottom = c.y-RIM - (depth-RIM)*(1-r*r), edge = (1-r)*radius     // a cliff all round, not a thin brim
+const blend = p => { p = clamp(p, 0, 1); return p*p*(3-2*p) }
+const luck = (seed, k) => clamp(noise(seed | 0)(k*7+.5, 400, .5)*1.4, -1, 1)
+
+/** Where everything on a map stands, from its seed alone. One side is described with u away from the middle, and the other
+    is its mirror image. Lists are in world metres, for the page: {paths: [[x, y, z], …], road, arches, blocks, rocks}. */
+export function layout(seed) {
+  const at = k => luck(seed, k), flip = at(1) < 0 ? -1 : 1, g = MAP.ground+.3*at(2), m = MAP.middle+.4*at(3), top = MAP.upper+.4*at(4), low = MAP.valley+.2*at(5)
+  const pipe = 16.5+2*at(6), arch = {u: 12+at(7), v: 1.5, y: g, radius: 3.1, turn: .12*at(8)}
+  const decks = [                          // a flat top on a line from (u, v) to (u2, v2)
+    {u: 12, v: 0, u2: 21, v2: 0, r: 7.1, h: g}, {u: 13, v: 11.3, u2: 24, v2: 11.3+.5*at(9), r: 3.1, h: low}, {u: 13, v: -12, u2: 19, v2: -12, r: 2.6, h: low+.3},
+    {u: 25.6, v: -.5+at(10), u2: 26, v2: -.5+at(10), r: 4.4, h: m}, {u: 26.6, v: -9.2, u2: 26.6, v2: -9.2, r: 3.7, h: top}]
+  const ways = [                           // sloping paths, open to the sky
+    [[13, low, 11.2], [8.2, low+.9, 10], [5.6, g-1.7, 6], [7.5, g, 2.2]], [[13, low+.3, -11.8], [8, low+1.3, -10], [5.8, g-1.5, -6], [8, g, -2.4]],
+    [[18, g, 3.4], [23.4, g+1.2, 5.4], [28, m-.5, 3.6], [27, m, 1]], [[25, m, -2], [21, m+1.4, -5.6], [22.2, top-.7, -9.6], [25.6, top, -9.8]]]
+  const flat = [[[7.5, g, 2.2], [12, g, 1.5], [18, g, 3.4]], [[8, g, -2.4], [12, g, 1.5]], [[13, low, 11.2], [pipe, low, 11], [24, low, 11.4]], [[13, low+.3, -11.8], [pipe, low+.3, -11.6]], [[27, m, 1], [25, m, -2]]]
+  const blocks = [[10.6+.8*at(11), g, -3.9, .5], [20.4, g, -2.6+at(12), 1.2], [21.6, low, 12.9, .1], [27.9, m, -1.8, 1.4], [27.6, top, -8, .9]]
+  const rocks = [[4+.6*at(13), low+1.5, 11, 1.9], [15+3*at(14), top+1.6, -12.4, 2.3]]
+  const world = side => ([u, y, v]) => [side*u, y, v*flip], both = list => [-1, 1].flatMap(side => list.map(p => world(side)(p)))
+  return {seed, flip, low, decks, ways, pipe, arch, bridge: [7.5, g, 2.2],
+    paths: [...[-1, 1].flatMap(side => [...ways, ...flat].map(p => p.map(world(side)))), [[-7.5, g, 2.2*flip], [0, g+.2, 0], [7.5, g, 2.2*flip]]],
+    road: {u: pipe, y: low, half: 1.9, z: 7.6},
+    arches: [-1, 1].map(side => ({x: side*arch.u, y: g, z: arch.v*flip, radius: arch.radius})),
+    blocks: [-1, 1].flatMap(side => blocks.map(([u, y, v, turn]) => ({x: side*u, y, z: v*flip, turn: side*flip*turn}))),
+    rocks: both(rocks.map(([u, y, v]) => [u, y, v]))
+      .map(([x, y, z], n) => ({x, y, z, radius: rocks[n%2][3]})), centre: {x: 0, y: g+.2, z: 0, radius: 2.3}}
+}
+
+/** One map: two mirrored islands of open terraces joined by winding paths, a road tunnel under the main terrace, a stone arch,
+    a thin bridge over the middle, low blocks that hide nobody, and floating rocks that only a jet pack reaches. */
+export function buildMap(seed) {
+  const t = emptyTerrain(), n = noise(seed | 0), plan = t.plan = layout(seed), {flip, decks, ways, pipe, low} = plan
+  const near = (u, v, a, b) => {           // distance to a line in plan, and how far along it
+    const du = b[0]-a[0], dv = b[2]-a[2], s = clamp(((u-a[0])*du + (v-a[2])*dv)/(du*du + dv*dv || 1), 0, 1)
+    return [Math.sqrt((u-a[0]-du*s)**2 + (v-a[2]-dv*s)**2), s]
+  }
+  const arch = plan.arches[1], slab = (y, top, thick, side) => Math.min(top-y, y-top+thick, side)
+  const [bu, by, bv] = plan.bridge
+  for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) {
+    const x = OX+i*V, z = OZ+k*V, u = Math.abs(x), v = z*flip, hill = .16*n(x/4, 90, z/4)
+    const edge = .8*n(x/3.4, 70, z/3.4) + .35*n(x/1.3, 40, z/1.3)
+    const solids = [], slopes = []
+    let shore = -9, path = 9
+    for (const d of decks) {
+      const [far] = near(u, v, [d.u, 0, d.v], [d.u2, 0, d.v2]), side = d.r-far+edge
+      shore = Math.max(shore, side)
+      if (side > -1.6) solids.push([d.h+hill, side])
+    }
+    for (const w of ways) {                // the nearest part of each path decides its height
+      let best = 9, h = 0
+      for (let p = 0; p+1 < w.length; p++) {
+        const [far, s] = near(u, v, w[p], w[p+1])
+        if (far < best) { best = far; h = w[p][1]+(w[p+1][1]-w[p][1])*s }
+      }
+      path = Math.min(path, best)
+      shore = Math.max(shore, 1.9-best+edge*.5)
+      if (best < 3.4) slopes.push([h, best])
+    }
+    const under = low-2.5-3.3*blend(shore/7)+.9*Math.abs(n(x/2.2, 20, z/2.2))
+    const [across, along] = near(u, v, [0, 0, 0], [bu, 0, bv]), deck = by+.2*(1-along)
+    const hu = u-arch.x, hv = v-1.5, tunnel = Math.abs(u-pipe)
+    const skin = solids.some(s => Math.abs(s[1]) < 1.7) || slopes.some(s => Math.abs(1.9-s[1]) < 1.7)
+    const rocks = [plan.centre, ...plan.rocks].map(o => [o, Math.sqrt((x-o.x)**2 + (z-o.z)**2)]).filter(([o, far]) => far < o.radius+2)
+    if (shore < -2 && across > 3 && !rocks.length) continue
     for (let j = 0; j < NY; j++) {
-      const y = OY+j*V
-      if (y > top+1.5 || y < bottom-4) continue
-      const inside = Math.min((top-y)*.9, (y-bottom + n(x/3, y/3, z/3))*.5, edge*.9 + .5*n(x/3, y/3, z/3))
-      const at = i + NX*(j + NY*k), d = level(inside)
-      if (d > t.data[at]) t.data[at] = d
+      const y = OY+j*V, crag = skin && y < 20 ? .45*n(x/1.7, y/2.3, z/1.7) : 0
+      let d = -1
+      for (const [h, side] of solids) d = Math.max(d, Math.min(h-y, side+crag+.1*(h-y)))
+      for (const [h, far] of slopes) d = Math.max(d, Math.min(h-y, 1.9-far+edge*.5+crag))
+      for (const [h, far] of slopes) if (y > h-.6) d = Math.min(d, Math.max(h-y, far-1.6, y-h-9))      // nothing overhangs a path
+      d = Math.min(d, y-under)
+      if (tunnel < 3.4 && Math.abs(v) < 10.5) {                   // a round roof over a flat road
+        const rise = Math.max(0, y-low-1.7)
+        d = Math.min(d, Math.max(Math.sqrt(tunnel*tunnel + rise*rise)-1.95, low+.15-y))
+      }
+      if (Math.abs(hu) < 2.5) {
+        const up = Math.max(-1.5, y-by+.3), ring = Math.sqrt(hv*hv + up*up)
+        if (up > -1) d = Math.max(d, Math.min(.75-Math.abs(ring-arch.radius-.55), .85-Math.abs(hu)))
+      }
+      d = Math.max(d, slab(y, deck+hill*.5, 1.05, 1-across+edge*.25))
+      for (const [o, far] of rocks) {
+        d = Math.max(d, Math.min(o.y+hill-y, o.radius-far+edge*.6, (y-o.y+o.radius*1.5-1.1*far*far/o.radius)*.7))
+      }
+      t.data[i + NX*(j + NY*k)] = level(d)
+    }
+    for (const b of plan.blocks) {         // 0.9 m high: chest and head stay in the open
+      if (Math.abs(b.x-x) > 2 || Math.abs(b.z-z) > 2) continue
+      const c = cos(b.turn), s = sin(b.turn), side = Math.min(.8-Math.abs((x-b.x)*c-(z-b.z)*s), .5-Math.abs((x-b.x)*s+(z-b.z)*c))
+      for (let j = 0; j < NY; j++) {
+        const y = OY+j*V, at = i + NX*(j + NY*k), d = Math.min(b.y+.85-y, y-b.y+1, side)
+        t.data[at] = Math.max(t.data[at], level(d))
+      }
     }
   }
   return t

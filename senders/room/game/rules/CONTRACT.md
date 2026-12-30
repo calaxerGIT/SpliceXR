@@ -6,7 +6,6 @@ ChatGPT owns graphics, hand input and page integration.
 
 ```js
 import { createGame, command, step, preview, snapshot, restore } from "./game/rules/index.js"
-// fake.js has the same names: a small stand-in with flat islands and no computer opponent.
 ```
 
 `phone.py` on every current branch serves only `/`, `/hands/*` and fixed paths. Integration must add a
@@ -26,7 +25,6 @@ Skins belong to the page. The rules know nothing about them, and these lines kee
 - A unit's model must fit the body above (1.6 m tall, 0.4 m radius), because that is what shots hit.
 - A skin is a choice on one phone. It is not in commands, events or snapshots, so two players may use different skins
   in one game, and a skin can change in the middle of a game.
-- `LABELS` from `index.js` holds warfare words for now. It goes away once the page has skin packs.
 - All designs, names, art and sounds must be original: no real armies, makers or insignia, and nothing from other games.
 
 ## Units and axes
@@ -52,13 +50,14 @@ Skins belong to the page. The rules know nothing about them, and these lines kee
 The team that starts has an advantage, so let the other one start a rematch.
 
 A team with `computer: true` plays by itself inside `step`. The page sends nothing for it.
-`level` is how well it aims: `easy`, `normal` (unless given) or `hard`. The stand-in ignores `first` and `level`.
+`level` is how well it aims: `easy`, `normal` (unless given) or `hard`.
 
 ## Commands
 
 | Command | Meaning |
 | --- | --- |
-| `{type: "walk", id, x, z}` | Walk straight towards this place. A new walk replaces the old one. To stop, walk to where the unit is |
+| `{type: "walk", id, x, y, z}` | Walk to this place on whichever level `y` is, finding the way over ramps and through tunnels. Without `y`: walk straight towards it. A new walk replaces the old one. To stop, walk to where the unit is |
+| `{type: "jet", id, x, y, z}` | Fly to this place. Each unit has 3 flights for the whole game, each up to 18 m along its path. The turn goes on |
 | `{type: "weapon", id, name}` | `rocket`, `grenade` or `digger`. Remembered per unit |
 | `{type: "fire", id, yaw, pitch, power}` | Fires the chosen weapon. `power` 0 to 1, `pitch` -π/2 to π/2. Ends walking |
 | `{type: "endTurn", id}` | Gives up the rest of the turn |
@@ -66,7 +65,8 @@ A team with `computer: true` plays by itself inside `step`. The page sends nothi
 `id` is the unit's id and must be the active unit. `preview` takes the same fields as `fire`.
 
 Reasons: `bad-command`, `unknown-unit`, `game-over`, `not-your-turn`, `computer-turn`, `wrong-phase`,
-`falling`, `unknown-weapon`, `no-walk-left`.
+`falling`, `unknown-weapon`, `no-walk-left`, `no-route` (not reachable on foot), and for the jet pack `no-fuel`,
+`too-far`, `blocked` (ground or a unit is in the way), `no-footing` (nothing to stand on there).
 
 A walk stops at the target, at walls, at other units, when the metres run out, and before any drop of
 more than 3 m. Walking therefore never kills. Units climb ledges up to 1.2 m by themselves; while they climb
@@ -89,6 +89,7 @@ Results of a command arrive with the next `step`. The first `step` returns the f
 | --- | --- |
 | `turnStarted` | `id, team, turn, wind: {x, z}, seconds, walk` |
 | `moved` | `kind: "unit", id, x, y, z, yaw, falling` or `kind: "shot", id, weapon, x, y, z` |
+| `jet` | `id, x, y, z` (where it will land), `left` (flights) |
 | `fired` | `id, shot, weapon, x, y, z, vx, vy, vz` |
 | `exploded` | `shot, weapon, x, y, z, radius` (blast radius) |
 | `terrainChanged` | `chunks: [index, …], carve: {x, y, z, radius}` |
@@ -107,10 +108,11 @@ Read these at any time and never write them. Everything else on `game` is privat
 game.tick, game.turn, game.active (unit id), game.winner (undefined until over)
 game.phase      "aim" | "shot" | "settle" | "over"    commands work only in "aim"
 game.ticksLeft  of the 45 s turn; counts down only in "aim"
-game.walkLeft   metres
+game.walkLeft   metres, 12 a turn
+game.jet        what is left of a flight, or null
 game.wind       {x, z}, a push in m/s². Changes every turn
 game.teams[i]   {name, computer, level}
-game.units[i]   {id, team, x, y, z, yaw, health, alive, weapon, falling}    ids a1 a2 b1 b2
+game.units[i]   {id, team, x, y, z, yaw, health, alive, weapon, jets, falling}    ids a1 a2 b1 b2
 game.shots[i]   {id, weapon, x, y, z, vx, vy, vz}
 game.terrain    below
 ```
@@ -132,6 +134,13 @@ terrain.cx, cy, cz    8, 4, 4 chunks. Chunk index = a + cx * (b + cy * c)
   neighbour. `terrainChanged` also lists a chunk when only its shared layer, or the one sample around it used
   for normals, changed. Rebuild exactly the listed chunks.
 - `terrain.data` is changed in place. Build all 128 chunks after `createGame` and after `restore`.
+- The map is two mirrored islands of open terraces: a low ledge with a road tunnel (about 6.6 m), main ground (11.4), a
+  middle terrace (15) and a summit (19), joined by sloping paths, with a thin bridge over the gap. About 93% of standing room
+  is reachable on foot; the rest, such as the floating rocks, needs the jet pack. Blocks are 0.9 m high, so nobody can hide
+  behind them: only the inside of a tunnel gives full cover, and it can be blown open.
+- `terrain.plan` says where things stand on the untouched map, for decoration: `paths` (lists of `[x, y, z]`), `road`
+  `{u, y, half, z}` (tunnels at `x = ±u`, along z from `-z` to `z`), `arches` and `blocks` `{x, y, z, …}`. It never changes.
+- Walking goes round other units where there is room.
 - Terrain never falls. Cut-off pieces keep floating.
 - Units below `y = 0` are lost.
 

@@ -1,6 +1,7 @@
 // A simple computer opponent. It tries a few shots each step so no single step is slow, keeps the best, adds a
 // small error and fires. Its thinking lives on the game, so a snapshot can be taken in the middle of it.
 import {reach, trace} from "./shots.js"
+import {flight} from "./paths.js"
 import {atan2, clamp, random} from "./math.js"
 import {LEVELS, WEAPONS} from "./settings.js"
 
@@ -9,8 +10,8 @@ const GRID = ARMS.length*PITCHES.length*POWERS.length*TURNS.length, REFINE = 60
 
 /** The next command for a computer team, or null while it thinks or walks. */
 export function think(game, me) {
-  const b = game.bot ??= {tried: 0, best: null, walked: false}
-  if (game.target || game.climb || me.falling) return null
+  const b = game.bot ??= {tried: 0, best: null, walked: false, looked: 0}
+  if (game.target || game.climb || game.jet || me.falling) return null
   const foes = game.units.filter(u => u.alive && u.team !== me.team)
   const far = u => (u.x-me.x)**2 + (u.z-me.z)**2
   const foe = foes.reduce((a, u) => far(u) < far(a) ? u : a)
@@ -25,7 +26,17 @@ export function think(game, me) {
   const {score, fire} = b.best
   if (score < 5 && !b.walked && game.walkLeft > 2) {   // nothing hits from here, so look from somewhere else
     Object.assign(b, {tried: 0, best: null, walked: true})
-    return {type: "walk", id: me.id, x: me.x + (random(game)-.5)*10, z: me.z + (random(game)-.5)*10}
+    return {type: "walk", id: me.id, x: me.x + (random(game)-.5)*16, z: me.z + (random(game)-.5)*16}
+  }
+  if (score < 5 && me.jets > 0 && b.looked < 60) {     // still nothing: a flight to somewhere higher or nearer
+    for (let n = 0; n < 3; n++) {
+      b.looked++
+      const x = me.x+(random(game)-.5)*24, y = me.y-3+random(game)*12, z = me.z+(random(game)-.5)*24
+      if (!flight(game, me, {x, y, z}).path) continue
+      Object.assign(b, {tried: 0, best: null, looked: 99})
+      return {type: "jet", id: me.id, x, y, z}
+    }
+    return null
   }
   if (score < -40) return {type: "endTurn", id: me.id}
   if (me.weapon !== fire.weapon) return {type: "weapon", id: me.id, name: fire.weapon}

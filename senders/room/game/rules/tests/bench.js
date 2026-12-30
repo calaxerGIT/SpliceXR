@@ -1,7 +1,7 @@
 // node tests/bench.js. Times on this computer, not on a phone.
 import {performance} from "node:perf_hooks"
 import {createGame, command, step, snapshot, restore, preview} from "../index.js"
-import {buildIslands, carve} from "../terrain.js"
+import {buildMap, carve} from "../terrain.js"
 import {WEAPONS} from "../settings.js"
 
 const show = (name, list) => {
@@ -36,7 +36,7 @@ show("step, walking", walks)
 show("step, computer thinking", kinds.thinking)
 show("step, shot or falling", kinds["shot or falling"])
 show("step that changes the ground", dig)
-const biggest = Math.max(...Object.values(WEAPONS).map(w => w.crater)), fresh = Array.from({length: 200}, (_, i) => buildIslands(i))
+const biggest = Math.max(...Object.values(WEAPONS).map(w => w.crater)), maps = Array.from({length: 10}, (_, i) => buildMap(i)), fresh = Array.from({length: 200}, (_, i) => ({...maps[i%10], data: maps[i%10].data.slice()}))
 show(`largest crater alone (${biggest} m)`, many(200, i => carve(fresh[i], i%2 ? 15 : -15, 15, 0, biggest)))
 const game = createGame({seed: 2, teams: [{name: "One"}, {name: "Two"}]}), data = snapshot(game)
 show("preview, long rocket", many(500, i => preview(game, {id: "a1", yaw: 1.5+i/5000, pitch: .9, power: 1})))

@@ -1,14 +1,16 @@
 // 2030 warfare: a training range on bright floating islands, seen through a tactical display. Looks, words and sounds only, all original.
 import * as T from '../../three.module.min.js'
-import {bumps,detail,meld,paint} from '../../shapes.js'
+import {bumps,detail,loft,meld,paint,soft} from '../../shapes.js'
 
 const TEAM=[{main:0x2450e6,light:0x38dcff,css:'#6cc4ff'},{main:0xf04e23,light:0xffb52e,css:'#ff8a5c'}]
 const ARMOUR=0x4a5560, DARK=0x1d252d, STEEL=0x8b98a3, AMBER=0xffb52e
 const box=(...a)=>new T.BoxGeometry(...a), tube=(...a)=>new T.CylinderGeometry(...a), ball=(r,...a)=>new T.SphereGeometry(r,...a)
 // Roughness, metalness and glow by colour. Everything else is matt cloth and plastic.
-const PLATE=0x74787f, BLACK=0x1f2226, VEST=0x55503f, STRAP=0x35342b, CAMO=[0x3f4436,0x2a2d28,0x5c5a48,0x34382d], GLOVE=0x18191b
-const CONCRETE=0xa9adab, WORN=0x868b8b, HAZARD=0xf2a81d, LAMP=0x8ff0ff
-const FINISH={[CONCRETE]:[.88,0,0],[WORN]:[.92,0,0],[HAZARD]:[.6,0,0],[LAMP]:[.4,0,1.6],[STEEL]:[.32,1,0],[AMBER]:[.5,0,.9],[TEAM[0].light]:[.5,0,1.5],[PLATE]:[.38,1,0],[ARMOUR]:[.55,0,0],[DARK]:[.7,0,0]}
+const PLATE=0x7b7f86, BLACK=0x24272b, VEST=0x5d5746, STRAP=0x3b392f, CAMO=0x4a4d3a, WOOL=0x202226, GLOVE=0x1a1c1f, LEAF=0x5f9a2a, LEAF2=0x7db63a, BARK=0x5a4330
+const CONCRETE=0xa2a5a3, WORN=0x858a8a, HAZARD=0xf2a81d, LAMP=0x5fe6ff
+const FINISH={[CONCRETE]:[.88,0,0],[WORN]:[.92,0,0],[HAZARD]:[.6,0,0],[LAMP]:[.4,0,1.8],[STEEL]:[.32,1,0],[AMBER]:[.5,0,.9],[TEAM[0].light]:[.5,0,1.5],[PLATE]:[.4,1,0],
+  [ARMOUR]:[.55,0,0],[DARK]:[.7,0,0],[CAMO]:[.7,0,-1],[VEST]:[.7,0,-2],[STRAP]:[.7,0,-2],[WOOL]:[.7,0,-2],[BLACK]:[.55,0,0],[GLOVE]:[.6,0,0],[LEAF]:[.7,0,0],[LEAF2]:[.7,0,0],[BARK]:[.7,0,0],
+  [TEAM[0].main]:[.5,0,0],[TEAM[1].main]:[.5,0,0]}
 
 const words={
   teams:['Blue Force','Red Force'],
@@ -22,6 +24,9 @@ const words={
   wins:name=>name+' wins the exercise',
   draw:'Exercise drawn',
   pass:name=>'Pass the phone to '+name,
+  jet:'Jet pack',
+  jetReady:'Tap where to fly',
+  refused:{'no-route':'Out of reach on foot. Try the jet pack','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there'},
   causes:{blast:'Hit',fall:'Hard landing',lost:'Signal lost'}
 }
 
@@ -52,7 +57,7 @@ const css=`
 #sky .mark u{display:block;height:7px;margin-top:2px;padding:1px;border:1px solid var(--team);border-width:1px 2px;background:#0b1a26b0;text-decoration:none}
 #sky .mark u::before{content:"";display:block;height:100%;width:var(--health);background:var(--team)}
 #sky .mark.now{color:#fff}
-#sky .mark em{position:absolute;left:0;right:0;bottom:100%;color:#ffd27a;font-size:15px;font-style:normal}
+#sky .mark em{position:absolute;left:-20px;right:-20px;bottom:100%;color:#ffd27a;font-size:15px;font-style:normal}
 #sky .scan{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 #sky .scan b{position:absolute;top:27%;left:50%;transform:translateX(-50%);padding:8px 22px;white-space:nowrap;border:solid var(--team);border-width:1px 0;background:#0b1a26e6;color:var(--team);font:700 19px ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;animation:show 1.5s both}
 #sky .scan::before{content:"";position:absolute;inset:0 auto 0 0;width:26%;background:linear-gradient(90deg,transparent,var(--team));opacity:.3;animation:sweep .8s ease-in both}
@@ -86,7 +91,7 @@ function backdrop(scene, renderer) {
   cast.lookAt(middle)
   cast.updateMatrixWorld()
   const fit={left:0,right:0,top:0,bottom:0,near:99,far:0}
-  for (const x of [-28,28]) for (const y of [8,22]) for (const z of [-13,13]) {
+  for (const x of [-30,30]) for (const y of [4,22]) for (const z of [-14,14]) {
     box.set(x,y,z).applyMatrix4(cast.matrixWorldInverse.copy(cast.matrixWorld).invert())
     fit.left=Math.min(fit.left,box.x); fit.right=Math.max(fit.right,box.x)
     fit.bottom=Math.min(fit.bottom,box.y); fit.top=Math.max(fit.top,box.y)
@@ -115,10 +120,10 @@ function backdrop(scene, renderer) {
   scene.add(dome)
   // Clouds: one puffy shape drawn many times in a single call, unlit, drifting round the islands.
   const puff=meld([[0,0,0,1],[1.1,-.15,.2,.75],[-1.15,-.1,-.1,.8],[.45,.5,-.2,.7],[-.5,.4,.3,.62],[2,-.35,0,.45],[-2,-.3,.1,.5]].map(([x,y,z,r])=>
-    [new T.IcosahedronGeometry(r,2),0xffffff,[x,y*.7,z],[0,0,0],[1,.72,.85]]),null).geometry
+    [new T.IcosahedronGeometry(r,1),0xffffff,[x,y*.7,z],[0,0,0],[1,.72,.85]]),null).geometry
   const shade=puff.attributes.color, top=new T.Color(0xffffff), base=new T.Color(0xa9cfe8), mixed=new T.Color()
   for (let i=0;i<shade.count;i++) mixed.lerpColors(base,top,T.MathUtils.smoothstep(puff.attributes.position.getY(i),-.6,.45)).toArray(shade.array,i*3)
-  const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93,toneMapped:false}),26)
+  const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93,toneMapped:false}),20)
   const ring=new T.Group(), m=new T.Matrix4(), q=new T.Quaternion(), up=new T.Vector3(0,1,0)
   for (let i=0;i<clouds.count;i++) {
     const a=i*2.39996, below=i%3===0, r=below ? 30+i*2 : 78+(i*37%30), size=below ? 5+i%4 : 4+(i*13%6)
@@ -160,42 +165,41 @@ function ground() {
     material.onBeforeCompile=s=>{
       if (pbr) s.uniforms.detail={value:textures.detail}
       if (level==='high') s.uniforms.bumps={value:textures.bumps}
-      s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth,ao,burn;varying vec3 baked;varying vec3 at;varying vec3 up;')
-        .replace('#include <begin_vertex>','#include <begin_vertex>\nbaked=vec3(depth,ao,burn);at=position;up=normal;')
+      s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth,ao,burn;attribute vec3 way;varying vec3 baked;varying vec3 trod;varying vec3 at;varying vec3 up;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nbaked=vec3(depth,ao,burn);trod=way;at=position;up=normal;')
       s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
         ${pbr ? '#define PBR\nuniform sampler2DArray detail;' : ''}
         ${level==='high' ? '#define BUMPS\nuniform sampler2DArray bumps;' : ''}
-        varying vec3 baked;varying vec3 at;varying vec3 up;float open,worn,layer,paved;vec3 side;
+        varying vec3 baked;varying vec3 trod;varying vec3 at;varying vec3 up;float open,worn,layer,paved;vec3 side;
         float dots(vec3 p){return fract(sin(dot(floor(p),vec3(12.99,78.23,37.72)))*43758.55);}
         float wave(vec3 p){return sin(p.x*1.3+sin(p.z*.9)*1.4)*.5+sin(p.z*1.7+p.x*.6)*.5;}
         vec4 three(sampler2DArray t,float n,float s){return texture(t,vec3(at.zy*s,n))*side.x+texture(t,vec3(at.xz*s,n))*side.y+texture(t,vec3(at.xy*s,n))*side.z;}`)
         .replace('#include <color_fragment>',`
-        float w=wave(at),d=baked.x+w*.12;
+        float w=wave(at),d=baked.x+w*.12,b=trod.x+w*.16+.1*wave(at*3.1);
         vec3 turf=mix(vec3(.12,.36,.06),vec3(.34,.55,.09),smoothstep(-.5,.9,wave(at*.55+3.)));
         vec3 soil=vec3(.34,.17,.075),clay=vec3(.60,.33,.14),sand=vec3(.74,.55,.29),slab=vec3(.52,.56,.60),rock=vec3(.36,.35,.43);
-        vec3 c=mix(soil,clay,step(.95,d));
-        c=mix(c,sand,step(1.65,d));
-        c=mix(c,slab,step(2.05,d));
-        c=mix(c,rock,step(2.95,d));
-        c=mix(c,vec3(.47,.45,.53),step(5.,d)*step(d,5.35));
+        vec3 c=mix(soil,clay,step(.95,b));
+        c=mix(c,sand,step(1.65,b));
+        c=mix(c,slab,step(2.05,b));
+        c=mix(c,rock,step(2.95,b));
+        c=mix(c,vec3(.47,.45,.53),step(5.,b)*step(b,5.35)+step(7.,b)*step(b,7.2));
         float grass=smoothstep(.42,.28,d)*smoothstep(.15,.5,up.y);
         c=mix(c,turf,grass);
-        // Foundations: an eight-sided pad and a road in the turf of each island, with grass creeping over the edges.
-        vec2 q=vec2(abs(at.x)-15.,at.z);float pad=max(max(abs(q.x),abs(q.y)),(abs(q.x)+abs(q.y))*.7071)-3.6;
-        float road=max(abs(q.y+sin(q.x*.35)*.5)-.95,abs(q.x)-10.2);
-        float slabs=smoothstep(.12,-.12,min(pad,road)+.35*wave(at*2.3)+.18*wave(at*7.))*step(d,.5)*smoothstep(.4,.7,up.y);
-        if(slabs>0.){
-          vec3 stone=vec3(.56,.58,.57)*(1.-.3*step(.47,max(abs(fract(q.x/1.8)-.5),abs(fract(q.y/1.8)-.5))));
-          float line=step(abs(pad+.55),.09)+step(abs(length(q)-1.5),.09)*step(.25,abs(fract(atan(q.y,q.x)*.6366)-.5));
-          stone=mix(stone,vec3(.95,.62,.08),min(1.,line)*step(pad,0.)*.85);
-          float dash=step(0.,pad)*step(abs(q.y+sin(q.x*.35)*.5),.07)*step(.5,fract(q.x*.6));
-          stone=mix(stone,vec3(.9),dash*.8);
-          c=mix(c,stone,slabs);grass*=1.-slabs;}
+        // Paths: broken flagstones that grass creeps over. Tunnels: a cast lining and a marked road.
+        float even=step(d,.6)*smoothstep(.45,.75,up.y),trail=smoothstep(1.02,.78,trod.y+.2*wave(at*2.1)+.1*wave(at*6.3))*even;
+        vec2 f=at.xz*.95+vec2(wave(at*.8),wave(at.zyx*.9))*.35;vec2 cell=floor(f+vec2(0.,.5*mod(floor(f.x),2.)));vec2 e2=abs(fract(f+vec2(0.,.5*mod(floor(f.x),2.)))-.5);
+        vec3 flag=vec3(.60,.54,.42)*(.82+.3*fract(sin(dot(cell,vec2(12.9,78.2)))*437.5))*(1.-.38*smoothstep(.43,.48,max(e2.x,e2.y)));
+        c=mix(c,flag,trail);grass*=1.-trail;
+        float side2=abs(trod.z),lined=step(side2,2.75)*step(abs(at.z),8.2),drive=step(side2,1.55)*step(abs(at.z),10.)*even;
+        if(lined>0.&&d>.35&&grass<.5&&trod.y>1.2){c=vec3(.40,.42,.42)*(1.-.35*step(.47,abs(fract(at.z/1.2)-.5)));}
+        if(drive>0.){c=vec3(.33,.345,.35)*(1.-.3*step(.475,abs(fract(at.z/1.6)-.5)));
+          c=mix(c,vec3(.95,.60,.07),step(abs(side2-1.22),.06)*step(.28,fract(at.z*.55)));grass=0.;}
+        float slabs=max(trail*.75,max(drive,lined*step(.35,d)));
         paved=slabs;
-        if(d>2.05&&d<2.95){float along=abs(up.x)>abs(up.z)?at.z:at.x;
+        if(b>2.05&&b<2.95&&lined<.5){float along=abs(up.x)>abs(up.z)?at.z:at.x;
           c*=1.-.45*step(abs(fract(along/3.)-.5),.012);
-          vec2 r=vec2(fract(along/.75)-.5,(d-2.5)/.75);if(length(r)<.075)c=vec3(.26,.11,.05);}
-        layer=grass>.5?0.:d<2.05?1.:2.;open=baked.y;
+          vec2 r=vec2(fract(along/.75)-.5,(b-2.5)/.75);if(length(r)<.075)c=vec3(.26,.11,.05);}
+        layer=grass>.5?0.:b<2.05?1.:2.;open=baked.y;
         side=pow(abs(up),vec3(4.));side/=side.x+side.y+side.z;
         float burnt=baked.z;
         #ifdef PBR
@@ -228,59 +232,116 @@ function ground() {
   }
 }
 
-// The base the islands were built round: wall sections, buttresses, scaffolds and blast doors set into the cliffs, and
-// foundation columns below. They are looks only, so they stay outside the walkable ground and stand out 0.4 m at most
-// where shots land. Each piece holds on to a point inside the ground and breaks off when that is gone.
+// The base the islands were built round, and what grows on it. All of it is looks only: cliff pieces stay below the edge, stones
+// and barriers wrap ground of the same size that shots really hit, and leaves stop nothing. Each piece holds on to a point
+// inside the ground and breaks off when that is gone.
 function pieces() {
-  const rail=(x,y0,y1,z)=>[box(.07,y1-y0,.07),STEEL,[x,(y0+y1)/2,z]]
-  const wall=[[box(2.95,2.7,1.5),CONCRETE,[0,-1.75,-.42]],[box(3,.22,1.6),WORN,[0,-.42,-.4]],[box(3,.3,1.62),WORN,[0,-3.05,-.4]],
-    [box(.05,2.3,.02),DARK,[-.72,-1.7,.335]],[box(.05,2.3,.02),DARK,[.72,-1.7,.335]],[box(2.9,.05,.02),DARK,[0,-1.75,.336]],
-    ...[-1.1,-.36,.36,1.1].flatMap(x=>[-1.1,-2.4].map(y=>[tube(.05,.05,.03,6),DARK,[x,y,.335],[Math.PI/2,0,0]]))]
-  const stripes=[-1.2,-.8,-.4,0,.4,.8,1.2].map(x=>[box(.2,.16,.03),HAZARD,[x,-.72,.34],[0,0,-.5]])
+  const rail=(x,y0,y1,z)=>[box(.07,y1-y0,.07),STEEL,[x,(y0+y1)/2,z]], flat=[Math.PI/2,0,0]
+  const wall=[[soft(2.95,2.7,1.5,.09),CONCRETE,[0,-1.75,-.42]],[soft(3.05,.24,1.64,.05),WORN,[0,-.44,-.4]],[soft(3.05,.32,1.66,.05),WORN,[0,-3.05,-.4]],
+    [box(.05,2.3,.02),DARK,[-.72,-1.7,.33]],[box(.05,2.3,.02),DARK,[.72,-1.7,.33]],[box(2.8,.05,.02),DARK,[0,-1.75,.33]],
+    ...[-1.1,-.36,.36,1.1].flatMap(x=>[-1.1,-2.4].map(y=>[tube(.05,.05,.03,8),DARK,[x,y,.33],flat]))]
+  const stripes=[-1.2,-.8,-.4,0,.4,.8,1.2].map(x=>[box(.2,.16,.03),HAZARD,[x,-.74,.33],[0,0,-.5]])
+  const half=(n,radius,make)=>Array.from({length:n},(_,i)=>{const a=(i+.5)/n*Math.PI;return make(Math.cos(a)*radius,Math.sin(a)*radius,a)}).flat()
+  const leaves=(r,fine)=>{                            // a lump of leaves: every corner of a ball pushed in or out, with hard facets
+    const g=new T.IcosahedronGeometry(r,fine), p=g.attributes.position
+    for (let i=0;i<p.count;i++) {
+      const x=p.getX(i)/r, y=p.getY(i)/r, z=p.getZ(i)/r, h=Math.sin(Math.round(x*50)*12.9+Math.round(y*50)*78.2+Math.round(z*50)*37.7)*43758.5, k=.84+.3*(h-Math.floor(h))
+      p.setXYZ(i,x*r*k,y*r*k,z*r*k)
+    }
+    g.computeVertexNormals()
+    return g
+  }
+  const crown=(size,x,y,r,fine=2)=>[leaves(r,fine),size%3 ? LEAF : LEAF2,[x,y,size%2 ? r*.35 : -r*.4],[size,size*2,0],[1,.8,1]]
   return {
     wall:[...wall,...stripes],
-    vent:[...wall,[box(1.1,.8,.08),DARK,[0,-1.25,.35]],...[0,1,2,3].map(i=>[box(1,.06,.12),STEEL,[0,-.98-i*.18,.37],[.5,0,0]]),
-      [tube(.09,.09,2.5,8),STEEL,[-1.2,-1.8,.4]],[tube(.09,.09,2.5,8),STEEL,[-.98,-1.8,.4]],[box(.5,.1,.14),DARK,[-1.09,-1,.42]],[box(.5,.1,.14),DARK,[-1.09,-2.5,.42]],[box(.7,.06,.04),LAMP,[.75,-2.5,.36]]],
-    door:[...wall,[box(1.9,2,.14),DARK,[0,-1.85,.33]],[box(.84,1.84,.12),ARMOUR,[-.44,-1.85,.38]],[box(.84,1.84,.12),ARMOUR,[.44,-1.85,.38]],
-      [box(.84,.14,.03),HAZARD,[-.44,-1.5,.45]],[box(.84,.14,.03),HAZARD,[.44,-1.5,.45]],[box(1.5,.08,.06),LAMP,[0,-.76,.4]],[box(2.2,.12,.55),WORN,[0,-2.92,.5]]],
-    rib:[[box(.55,3.1,1.7),CONCRETE,[0,-1.95,-.35]],[box(.62,.24,1.8),WORN,[0,-.4,-.32]],[box(.5,1.5,.9),WORN,[0,-3.6,-.35],[-.5,0,0]],[box(.12,.5,.03),LAMP,[0,-1.2,.52]]],
+    vent:[...wall,[soft(1.1,.8,.1,.03),DARK,[0,-1.25,.34]],...[0,1,2,3].map(i=>[box(1,.06,.12),STEEL,[0,-.98-i*.18,.37],[.5,0,0]]),[box(.7,.07,.04),LAMP,[.75,-2.5,.34]]],
+    door:[...wall,[soft(1.9,2,.16,.04),DARK,[0,-1.85,.32]],[soft(.84,1.84,.12,.03),ARMOUR,[-.44,-1.85,.38]],[soft(.84,1.84,.12,.03),ARMOUR,[.44,-1.85,.38]],
+      [box(.8,.14,.03),HAZARD,[-.44,-1.5,.44]],[box(.8,.14,.03),HAZARD,[.44,-1.5,.44]],[box(1.5,.08,.06),LAMP,[0,-.78,.38]]],
+    rib:[[soft(.6,3.1,1.7,.08),CONCRETE,[0,-1.95,-.35]],[soft(.7,.26,1.8,.05),WORN,[0,-.42,-.32]],[soft(.54,1.5,.9,.08),WORN,[0,-3.6,-.35],[-.5,0,0]],[box(.12,.5,.03),LAMP,[0,-1.2,.51]]],
+    lamp:[[soft(1.7,1.5,1.3,.1,1.15),CONCRETE,[0,-1.5,-.45]],[soft(1.1,.24,.08,.03),DARK,[0,-1.5,.2]],[box(.94,.13,.04),LAMP,[0,-1.5,.245]]],
+    // a corner block with heavy cables that sag to the next anchor
+    cable:[[soft(1.5,1.1,1.5,.08),CONCRETE,[0,-.95,-.3]],[soft(.36,.42,.12,.03),PLATE,[0,-.9,.46]],[tube(.05,.05,.08,8),DARK,[0,-.9,.53],flat],
+      ...[0,1,2].map(i=>[new T.TorusGeometry(1.05+i*.13,.055,8,18,Math.PI),BLACK,[1.05+i*.05,-1.15-i*.08,.38-i*.1],[Math.PI,0,0],[1,1.25,1]]),[soft(.7,.6,1.1,.06),WORN,[2.15,-1.15,-.15]]],
     scaffold:[...[-1.2,0,1.2].flatMap(x=>[rail(x,-4.6,-.5,.35),rail(x,-4.6,-.5,1.25)]),
       ...[-1.5,-2.9,-4.3].flatMap(y=>[[box(2.6,.07,1.05),ARMOUR,[0,y,.8]],[box(2.6,.05,.05),STEEL,[0,y+.8,1.25]],[box(2.6,.05,.05),HAZARD,[0,y+.42,1.25]]]),
       ...[-1.2,0,1.2].flatMap(x=>[-1.4,-2.8].map(y=>[box(.06,.06,1.6),STEEL,[x,y,.1]])),
-      [box(.05,1.85,.05),STEEL,[-.6,-2.2,1.27],[0,0,.7]],[box(.05,1.85,.05),STEEL,[.6,-3.6,1.27],[0,0,-.7]],
-      ...[-1.75,-2.05,-2.35,-2.65].map(y=>[box(.34,.04,.04),STEEL,[1.02,y,.42]]),[box(.4,.34,.4),HAZARD,[-.8,-2.68,.75]],[box(.14,.14,.14),LAMP,[1.2,-.45,1.25]]],
-    column:[[tube(.62,.8,1.4,8),CONCRETE,[0,.2,0]],[tube(.5,.62,2.6,8),CONCRETE,[0,-1.6,0]],[tube(.68,.68,.22,8),STEEL,[0,-.55,0]],[tube(.6,.6,.2,8),STEEL,[0,-2.3,0]],
-      [tube(.36,.5,.5,8),DARK,[0,-3.1,0]],[tube(.24,.3,.14,8),LAMP,[0,-3.4,0]],[box(.12,2.4,.12),STEEL,[.66,-1.4,0]],[box(.12,2.4,.12),STEEL,[-.66,-1.4,0]]],
-    mast:[[box(.9,.8,1.1),CONCRETE,[0,-.55,-.1]],[tube(.05,.09,3.4,6),STEEL,[0,1.3,.2]],[box(.9,.05,.05),STEEL,[0,2.3,.2]],[box(.6,.05,.05),STEEL,[0,2.7,.2]],
-      [tube(.42,.12,.2,12),ARMOUR,[0,1.7,.42],[1.2,0,0]],[ball(.07,8,6),AMBER,[0,3.03,.2]]]
+      [box(.05,1.85,.05),STEEL,[-.6,-2.2,1.27],[0,0,.7]],[box(.05,1.85,.05),STEEL,[.6,-3.6,1.27],[0,0,-.7]],[soft(.4,.34,.4,.04),HAZARD,[-.8,-2.68,.75]]],
+    column:[[tube(.62,.8,1.4,12),CONCRETE,[0,.2,0]],[tube(.5,.62,2.2,12),CONCRETE,[0,-1.4,0]],[tube(.68,.68,.22,12),STEEL,[0,-.55,0]],[tube(.36,.5,.5,12),DARK,[0,-2.7,0]],[tube(.24,.3,.14,12),LAMP,[0,-3,0]]],
+    // the stone arch, block by block, round the real arch in the ground
+    stone:[[soft(1.95,1.72,1.4,.13),CONCRETE,[0,0,0]],[soft(1.5,1.2,1.44,.1),WORN,[.12,.1,0]]],
+    barrier:[[soft(1.95,1,1.3,.09,.82),CONCRETE,[0,.44,0]],[box(1.2,.05,.012),WORN,[0,.62,.535],[-.12,0,0]],[box(1.2,.05,.012),WORN,[0,.62,-.535],[.12,0,0]]],
+    portal:[...half(11,2.35,(x,y,a)=>[[soft(.8,.62,1,.05),CONCRETE,[x,y+1.7,-.2],[0,0,a]]]),...[-1,1].map(s=>[soft(.8,1.9,1,.05),CONCRETE,[s*2.35,.8,-.2]]),
+      ...half(16,1.99,(x,y,a)=>[[box(.05,.4,.3),DARK,[x,y+1.7,-.6],[0,0,a]]]),...[-1,1].map(s=>[box(.12,.34,.05),AMBER,[s*2.35,1.3,.32]])],
+    brace:[...half(12,1.92,(x,y,a)=>[[box(.12,.52,.22),STEEL,[x,y+1.7,0],[0,0,a]]]),...[-1,1].map(s=>[box(.12,1.6,.22),STEEL,[s*1.92,.9,0]]),
+      ...[.9,2.24].map(a=>[box(.06,.16,.8),AMBER,[Math.cos(a)*1.84,1.7+Math.sin(a)*1.84,.5],[0,0,a]])],
+    tree:[[loft([[1.15,.05,.05,.08],[.8,.07,.07,.02],[.4,.09,.09,-.03],[0,.15,.15],[-.2,.2,.2]],.04,8),BARK,[0,0,0]],[loft([[.4,.03,.03,.34],[.2,.04,.04,.16],[0,.06,.06]],0,6),BARK,[0,.72,0]],
+      crown(1,.1,1.55,.5),crown(2,-.3,1.35,.4),crown(3,.45,1.3,.38),crown(4,.05,1.9,.36),crown(5,-.15,1.4,.42),crown(6,.28,1.65,.36)],
+    bush:[crown(1,0,.2,.27,1),crown(2,.2,.14,.21,1),crown(3,-.19,.12,.2,1),crown(4,.04,.3,.18,1)]
   }
 }
 // Which piece stands at each of the 24 places round an island. Open earth in between.
-const RING=['wall','door','wall','rib',,'scaffold',,'rib','vent','wall','rib',,,'scaffold','rib','wall','vent','rib',,,'mast','rib','wall',]
-function base(scene, solid) {
-  const hull=paint(), shapes=pieces(), kinds={}, spots=[], up=new T.Vector3(0,1,0), hidden=new T.Matrix4().makeScale(0,0,0)
-  const top=(x,z)=>{for (let y=31;y>1;y-=.1) if (solid(x,y,z)) return y;return null}
-  const add=(kind,x,y,z,turn,hold)=>{
-    if (solid(...hold)) spots.push({kind,hold,at:new T.Vector3(x,y,z),matrix:new T.Matrix4().compose(new T.Vector3(x,y,z),new T.Quaternion().setFromAxisAngle(up,turn),new T.Vector3(1,1,1))})
+const RING=['wall','cable',,'rib','lamp',,'scaffold',,'rib','door','wall',,'lamp','cable',,'vent','rib',,'lamp',,'scaffold','rib','lamp',,]
+function base(scene, solid, plan) {
+  const hull=paint(), shapes=pieces(), kinds={}, spots=[], hidden=new T.Matrix4().makeScale(0,0,0)
+  const top=(x,z,from=31)=>{for (let y=from;y>1;y-=.1) if (solid(x,y,z)) return y;return null}
+  const add=(kind,x,y,z,[a,b,c],hold,size=1)=>{
+    if (solid(...hold)) spots.push({kind,hold,at:new T.Vector3(x,y,z),matrix:new T.Matrix4().compose(new T.Vector3(x,y,z),new T.Quaternion().setFromEuler(new T.Euler(a,b,c,'YXZ')),new T.Vector3(size,size,size))})
   }
-  for (const side of [-1,1]) {
-    let sx=0, sz=0, n=0                         // the middle of the ground on this side
-    for (let x=2;x<31;x+=1.5) for (let z=-15;z<16;z+=1.5) if (top(side*x,z)!==null) { sx+=side*x; sz+=z; n++ }
-    if (!n) continue
-    const cx=sx/n, cz=sz/n
+  let n=plan?.seed|0
+  const luck=()=>{n=Math.imul(n^n>>>15,1|n)+0x6d2b79f5|0;return ((n^n>>>14)>>>0)/4294967296}
+  if (plan) {
+    const {road}=plan
+    for (const {x,y,z,turn} of plan.blocks) add('barrier',x,y,z,[0,turn,0],[x,y+.3,z])
+    for (const {x,y,z,radius} of plan.arches) for (let i=0;i<9;i++) {
+      const a=(i+.5)/9*Math.PI, r=radius+.55, dy=y-.3+Math.sin(a)*r, dz=z+Math.cos(a)*r
+      add('stone',x,dy,dz,[Math.PI/2-a+(luck()-.5)*.08,(luck()-.5)*.07,0],[x,dy,dz])
+    }
+    for (const side of [-1,1]) {
+      const x=side*road.u, face=[]
+      for (const way of [-1,1]) {            // the mouth is where the cliff beside the road begins
+        let z=11
+        while (z>4 && !(solid(x-2.6,road.y+2,way*z) && solid(x+2.6,road.y+2,way*z) && solid(x,road.y+4.3,way*z))) z-=.1
+        face.push(way*z)
+        add('portal',x,road.y+.1,way*z,[0,way>0 ? 0 : Math.PI,0],[x,road.y+4.3,way*(z-.6)])
+      }
+      for (let z=face[0]+2.2;z<face[1]-1.4;z+=2.4) add('brace',x,road.y+.1,z,[0,0,0],[x,road.y+4.2,z])
+    }
+    // Trees and bushes stand clear of the paths, the blocks and each other.
+    const taken=[...plan.blocks.map(b=>[b.x,b.z]),...plan.arches.flatMap(a=>[[a.x,a.z-3.5],[a.x,a.z+3.5]])], count={tree:0,bush:0}
+    for (let i=0;i<900 && count.tree+count.bush<27;i++) {
+      const x=(luck()*2-1)*30, z=(luck()*2-1)*15, kind=count.tree<6 ? 'tree' : 'bush', y=top(x,z), room=kind==='tree' ? 1.7 : .8
+      if (y===null || taken.some(([a,b])=>Math.hypot(a-x,b-z)<room+(kind==='tree' ? 2.2 : .4))) continue
+      if ([[room*.5,0],[-room*.5,0],[0,room*.5],[0,-room*.5]].some(([a,b])=>{const g=top(x+a,z+b);return g===null || Math.abs(g-y)>.45})) continue
+      if (plan.paths.some(p=>p.slice(1).some((b,k)=>{const a=p[k], ex=b[0]-a[0], ez=b[2]-a[2], t=T.MathUtils.clamp(((x-a[0])*ex+(z-a[2])*ez)/(ex*ex+ez*ez||1),0,1);return Math.hypot(x-a[0]-ex*t,z-a[2]-ez*t)<room+.4}))) continue
+      if (kind==='tree' && count.tree && taken.filter(p=>p[2] && p[0]*x>0).length>3) continue
+      taken.push([x,z,kind==='tree'])
+      count[kind]++
+      add(kind,x,y-.03,z,[0,luck()*6.3,0],[x,y-.4,z],kind==='tree' ? .72+luck()*.34 : .8+luck()*.6)
+    }
+  }
+  if (plan) for (const side of [-1,1]) for (const way of [-1,1]) {      // the base shows in the long cliffs beside the tunnel
+    for (const [off,kind] of way*plan.flip>0 ? [[-8.2,'lamp'],[-5.6,'cable'],[4.4,'wall'],[7.2,'rib']] : [[-6.4,'rib'],[-4.2,'vent'],[4.2,'door'],[6.6,'cable']]) {
+      const x=side*(plan.road.u+off), y=plan.road.y+3.9
+      let z=12
+      while (z>3 && !(solid(x,y-1.6,way*z) && solid(x,y-1.6,way*(z-.5)))) z-=.1
+      const lip=z>3 && top(x,way*(z-1.6))
+      if (lip && lip>plan.road.y+3) add(kind,x,lip,way*z,[0,way>0 ? 0 : Math.PI,0],[x,lip-1.5,way*(z-.7)])
+    }
+  }
+  for (const side of [-1,1]) {                // pieces in the outer cliffs, and columns below
+    const cx=side*18
     for (let i=0;i<24;i++) {
       if (!RING[i]) continue
-      const a=(i+.5)/24*Math.PI*2, dx=Math.cos(a)*side, dz=Math.sin(a), edge=y=>{for (let r=15;r>5;r-=.1) if (solid(cx+dx*r,y,cz+dz*r)) return r;return null}
-      let r=edge(17), lip=r && top(cx+dx*(r-.7),cz+dz*(r-.7))
-      if (lip===null || !r) continue
-      r=edge(lip-1.4)
-      if (!r) continue
-      add(RING[i],cx+dx*r,lip,cz+dz*r,Math.atan2(dx,dz),[cx+dx*(r-.9),lip-1.5,cz+dz*(r-.9)])
+      const a=(i+.5)/24*Math.PI*2, dx=Math.cos(a)*side, dz=Math.sin(a)
+      let r=17, lip=null
+      for (;r>4;r-=.1) if ((lip=top(cx+dx*r,dz*r))!==null) break
+      lip=top(cx+dx*(r-.7),dz*(r-.7))
+      if (lip===null || Math.abs(cx+dx*r)<8) continue
+      for (r+=1;r>3 && !solid(cx+dx*r,lip-1.4,dz*r);) r-=.1
+      add(RING[i],cx+dx*r,lip,dz*r,[0,Math.atan2(dx,dz),0],[cx+dx*(r-.7),lip-1.5,dz*(r-.7)])
     }
-    for (const [r,a] of [[0,0],[5.4,.4],[5.6,1.9],[5.2,3.3],[5.7,4.6]]) {
-      const x=cx+Math.cos(a)*r, z=cz+Math.sin(a)*r
-      for (let y=1;y<20;y+=.1) if (solid(x,y,z)) { add('column',x,y,z,a,[x,y+.8,z]); break }
-    }
+    for (const [x,z] of [[cx,1],[cx+side*5,-6],[cx+side*5,6],[cx-side*5,-7],[cx-side*5,7]])
+      for (let y=.5;y<12;y+=.1) if (solid(x,y,z)) { add('column',x,y,z,[0,0,0],[x,y+.8,z]); break }
   }
   for (const kind in shapes) {
     const mine=spots.filter(s=>s.kind===kind), model=meld(shapes[kind],hull,FINISH), many=new T.InstancedMesh(model.geometry,hull,Math.max(1,mine.length))
@@ -309,56 +370,91 @@ function base(scene, solid) {
   }
 }
 
-// An operator: camouflage, load vest, padded helmet with a lit visor, armour plates in the team colour, a slab of a pack
-// and a shoulder launcher. 1.6 m tall and 0.4 m to each side, the size that shots hit.
+// An operator with a real figure: camouflage cloth with folds, load vest, padded helmet with a lit visor, armour plates in the
+// team colour, a slab of a jet pack and a shoulder launcher. 1.6 m tall and 0.4 m to each side, the size that shots hit.
 function operator(team) {
-  const {main,light}=TEAM[team], root=new T.Group(), cloth=paint(light,.28), lean=[Math.PI/2,0,0]
-  const limb=(top,bottom,length)=>new T.CylinderGeometry(top,bottom,length,8,4), pouch=(x,y,z,w=.1,h=.14)=>[box(w,h,.07),VEST,[x,y,z]]
+  const {main,light}=TEAM[team], root=new T.Group(), cloth=paint(light,.22), lean=[Math.PI/2,0,0]
+  const pouch=(x,y,z,w=.085,h=.13,turn=0)=>[[soft(w,h,.06,.018),VEST,[x,y,z],[0,turn,0]],[soft(w*1.04,h*.36,.066,.014),STRAP,[x,y+h*.33,z],[0,turn,0]]]
+  const buckle=(x,y,z,s=.03)=>[soft(s,s*.8,.014,.005),PLATE,[x,y,z]]
   const body=meld([
-    [limb(.2,.17,.46),BLACK,[0,1.03,0],[0,0,0],[1,1,.72]],
-    [box(.38,.36,.29),VEST,[0,1.05,0]],[box(.2,.13,.04),STRAP,[0,1.14,.16]],[box(.13,.05,.02),VEST,[0,1.15,.185]],
-    [box(.07,.2,.33),STRAP,[-.13,1.21,0]],[box(.07,.2,.33),STRAP,[.13,1.21,0]],
-    pouch(-.11,.97,.17),pouch(0,.97,.18),pouch(.11,.97,.17),[box(.06,.05,.06),BLACK,[-.11,1.05,.175]],[box(.06,.05,.06),BLACK,[0,1.05,.185]],[box(.06,.05,.06),BLACK,[.11,1.05,.175]],
-    [box(.06,.14,.05),BLACK,[.17,1.13,.16]],[tube(.008,.008,.24,4),BLACK,[.185,1.3,.16]],
-    [box(.4,.075,.3),STRAP,[0,.83,0]],[box(.07,.06,.03),PLATE,[0,.83,.155]],pouch(-.2,.8,.06,.09,.13),pouch(.2,.8,.06,.09,.13),pouch(-.13,.81,-.16),pouch(.13,.81,-.16),
-    [limb(.18,.19,.13),CAMO,[0,.76,0],[0,0,0],[1,1,.78]],
-    [box(.23,.48,.1),PLATE,[0,1.08,-.215]],[box(.17,.54,.08),PLATE,[0,1.08,-.215]],[box(.11,.035,.02),BLACK,[0,1.24,-.268]],[box(.11,.035,.02),BLACK,[0,.92,-.268]],[box(.03,.18,.015),light,[0,1.08,-.268]],
-    [limb(.095,.12,.12),BLACK,[0,1.3,0]],
-    [ball(.135,12,9),BLACK,[0,1.43,.005],[0,0,0],[1,1.02,1.08]],[ball(.155,14,7,0,Math.PI*2,0,Math.PI*.52),STRAP,[0,1.445,-.012],[-.1,0,0],[1,.98,1.12]],
-    [box(.075,.022,.31),main,[0,1.588,-.02]],[box(.075,.11,.02),main,[0,1.53,-.18],[.45,0,0]],
-    [box(.29,.028,.05),STRAP,[0,1.475,.135]],[box(.07,.06,.05),PLATE,[0,1.52,.165]],
-    [box(.225,.075,.05),GLOVE,[0,1.435,.125]],[box(.19,.02,.02),light,[0,1.44,.152]],[box(.12,.07,.06),BLACK,[0,1.36,.115],[.3,0,0]],
-    ...[-1,1].flatMap(x=>[[tube(.055,.055,.05,8),STRAP,[x*.155,1.42,-.01],[0,0,Math.PI/2]],[tube(.025,.025,.03,8),light,[x*.165,1.485,.06],[0,0,Math.PI/2]]])
+    // trunk, neck and hips
+    [loft([[1.33,.07,.07],[1.275,.1,.085,0,-.01],[1.235,.165,.1,0,-.012],[1.17,.19,.118,0,-.008],[1.05,.178,.12],[.93,.152,.108],[.84,.155,.11],[.76,.168,.12],[.69,.15,.112]],.012,16),CAMO,[0,0,0]],
+    [loft([[1.37,.078,.082,0,.008],[1.335,.092,.094,0,.004],[1.295,.1,.098],[1.26,.09,.085]],.05,12),WOOL,[0,0,0]],
+    // vest: front and back plates, shoulder straps, ladder of webbing
+    [soft(.29,.33,.09,.04,.88),VEST,[0,1.055,.098]],[soft(.3,.34,.08,.035,.92),VEST,[0,1.06,-.1]],[soft(.06,.2,.2,.03),VEST,[-.158,.99,0]],[soft(.06,.2,.2,.03),VEST,[.158,.99,0]],
+    ...[-1,1].map(s=>[loft([[.13,.034,.014],[.05,.036,.02],[-.06,.036,.018],[-.13,.034,.014]],0,10),STRAP,[s*.105,1.245,.005],[Math.PI/2,0,s*.12]]),
+    [soft(.17,.075,.02,.008),STRAP,[0,1.165,.142]],[soft(.12,.045,.012,.005),BLACK,[0,1.165,.154]],...[1.0,.955,.91].map(y=>[soft(.275,.014,.012,.004),STRAP,[0,y,.142]]),
+    ...pouch(-.092,.985,.162,.082,.15,-.12),...pouch(0,.985,.168,.082,.15),...pouch(.092,.985,.162,.082,.15,.12),
+    ...[-.092,0,.092].map(x=>[soft(.05,.05,.03,.008),BLACK,[x,1.065,.16]]),
+    // radio with its aerial and cord
+    [soft(.055,.12,.045,.012),BLACK,[.155,1.1,.13],[0,.3,0]],[tube(.006,.006,.2,6),BLACK,[.17,1.25,.125]],[tube(.012,.012,.03,8),PLATE,[.17,1.165,.125]],
+    // belt, pouches, buckles
+    [loft([[.825,.168,.123],[.8,.172,.127],[.775,.17,.125]],0,14,1),STRAP,[0,0,0]],[soft(.07,.05,.02,.008),PLATE,[0,.8,.132]],
+    ...pouch(-.165,.765,.06,.075,.12,-1),...pouch(.165,.765,.06,.075,.12,1),...pouch(-.09,.77,-.135,.09,.11,Math.PI),...pouch(.09,.77,-.135,.09,.11,Math.PI),buckle(-.1,.8,.12),buckle(.1,.8,.12),
+    // jet pack
+    [soft(.2,.44,.085,.03),PLATE,[0,1.07,-.19]],[soft(.145,.5,.06,.026),PLATE,[0,1.07,-.215]],[soft(.085,.05,.02,.01),BLACK,[0,1.23,-.243]],[soft(.085,.05,.02,.01),BLACK,[0,.91,-.243]],
+    [soft(.018,.2,.012,.005),light,[0,1.07,-.247]],...[-1,1].map(s=>[tube(.028,.042,.07,8),GLOVE,[s*.062,.825,-.2]]),
+    // head: balaclava, helmet with rails, ear cups, visor and mask
+    [new T.SphereGeometry(.102,10,8),WOOL,[0,1.43,.004],[0,0,0],[.95,1.12,1.06]],
+    [new T.SphereGeometry(.128,20,8,0,Math.PI*2,0,Math.PI*.53),STRAP,[0,1.455,-.006],[-.09,0,0],[.96,1.04,1.1]],
+    [new T.SphereGeometry(.1305,5,8,-.24+Math.PI/2*3,.48,0,Math.PI*.5),main,[0,1.456,-.006],[-.09,0,0],[.96,1.045,1.1]],
+    [new T.SphereGeometry(.1305,5,8,-.24+Math.PI/2,.48,0,Math.PI*.5),main,[0,1.456,-.006],[-.09,0,0],[.96,1.045,1.1]],
+    [new T.TorusGeometry(.125,.008,5,20),BLACK,[0,1.447,-.004],[Math.PI/2-.09,0,0],[.965,1.1,1]],
+    [soft(.055,.05,.028,.008),PLATE,[0,1.53,.118],[-.5,0,0]],[soft(.03,.032,.04,.008),BLACK,[0,1.528,.138],[-.4,0,0]],
+    [loft([[.028,.092,.05],[0,.099,.058],[-.03,.09,.052]],0,14),GLOVE,[0,1.435,.058]],[soft(.135,.011,.012,.005),light,[0,1.437,.113]],
+    [loft([[.035,.066,.05],[0,.064,.056],[-.035,.045,.04]],0,10),BLACK,[0,1.375,.062]],...[-1,1].map(s=>[tube(.016,.018,.024,8),PLATE,[s*.034,1.366,.105],[Math.PI/2,0,s*.4]]),
+    ...[-1,1].flatMap(s=>[[loft([[.045,.02,.032],[.02,.027,.043],[-.02,.027,.043],[-.05,.02,.03]],0,12),BLACK,[s*.112,1.42,-.004]],[soft(.012,.02,.13,.005),PLATE,[s*.126,1.482,-.005]],[tube(.013,.015,.028,8),PLATE,[s*.132,1.485,.052],lean],[tube(.009,.009,.03,8),light,[s*.132,1.485,.054],lean]]),
+    [loft([[.05,.006,.006,.02],[0,.006,.006,0,.03],[-.03,.008,.008,-.05,.045]],0,6),BLACK,[.108,1.39,.03]]
   ],cloth,FINISH)
   const legs=[-1,1].map(side=>{
     const leg=meld([
-      [limb(.105,.085,.36),CAMO,[0,-.15,0]],[limb(.085,.065,.3),CAMO,[0,-.47,-.005]],[box(.06,.16,.14),VEST,[side*.095,-.17,0]],[box(.2,.03,.19),STRAP,[0,-.24,0]],
-      [box(.14,.15,.06),PLATE,[0,-.33,.08],[-.12,0,0]],[box(.08,.018,.02),light,[0,-.3,.113]],[box(.12,.15,.045),PLATE,[0,-.49,.075],[.1,0,0]],[box(.17,.03,.17),STRAP,[0,-.42,0]],
-      [limb(.072,.082,.14),GLOVE,[0,-.65,-.01]],[box(.145,.085,.27),GLOVE,[0,-.715,.045]],[box(.155,.03,.285),BLACK,[0,-.76,.045]]
+      [loft([[.02,.085,.095],[-.06,.094,.102],[-.17,.088,.094,0,.004],[-.28,.072,.078,0,.01],[-.35,.064,.07,0,.012],[-.43,.068,.078,0,-.004],[-.53,.064,.073,0,-.01],[-.6,.054,.06],[-.64,.056,.06]],.03,12),CAMO,[0,0,0]],
+      [soft(.055,.15,.12,.02),VEST,[side*.092,-.15,0]],[soft(.06,.055,.125,.014),STRAP,[side*.093,-.095,0]],
+      ...[-.235,-.395,-.55].map(y=>[loft([[.014,.079,.086],[-.014,.077,.084]],0,12,1),STRAP,[0,y,y<-.5 ? -.008 : .008],[0,0,0],y<-.3 ? [.88,1,.92] : [1,1,1]]),
+      [soft(.115,.135,.05,.022,1.1),PLATE,[0,-.325,.082],[-.1,0,0]],[soft(.085,.075,.03,.014),PLATE,[0,-.33,.108],[-.1,0,0]],[soft(.055,.012,.012,.004),light,[0,-.283,.113]],
+      [soft(.09,.14,.04,.02,1.25),PLATE,[0,-.47,.072],[.08,0,0]],[tube(.022,.022,.016,8),PLATE,[side*.077,-.33,.03],[0,0,Math.PI/2]],[tube(.012,.012,.02,8),light,[side*.078,-.33,.03],[0,0,Math.PI/2]],
+      [loft([[-.59,.06,.064],[-.64,.06,.066],[-.7,.058,.075,0,.008],[-.74,.06,.1,0,.03]],.015,14),GLOVE,[0,0,0]],[soft(.112,.075,.25,.036),GLOVE,[0,-.735,.045]],[soft(.122,.03,.265,.012),BLACK,[0,-.768,.045]],
+      ...[0,1,2,3].map(i=>[soft(.05,.007,.01,.003),STRAP,[0,-.63-i*.022,.07+i*.008]])
     ],cloth,FINISH)
-    leg.position.set(side*.115,.775,0)
+    leg.position.set(side*.09,.783,0)
+    leg.rotation.z=side*.05
     root.add(leg)
     return leg
   })
   // Both arms hold the launcher, so they turn with it.
-  const arm=(from,to,a,b)=>{const p=new T.Vector3(...from), q=new T.Vector3(...to), d=q.clone().sub(p), turn=new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,-1,0),d.clone().normalize()))
-    return {at:p.add(q).multiplyScalar(.5).toArray(),turn:[turn.x,turn.y,turn.z],shape:limb(a,b,d.length())}}
-  const right=[arm([-.02,-.03,0],[-.08,-.25,.1],.07,.06),arm([-.08,-.25,.1],[.0,-.1,.27],.055,.045)], left=[arm([.5,-.03,0],[.52,-.24,.13],.07,.06),arm([.52,-.24,.13],[.12,-.09,.4],.055,.045)]
+  const limb=(from,to,rings,colour,folds)=>{
+    const p=new T.Vector3(...from), d=new T.Vector3(...to).sub(p), turn=new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,-1,0),d.clone().normalize()))
+    return [loft(rings.map(([t,r,q=r])=>[-t*d.length(),r,q]),folds,12),colour,from,[turn.x,turn.y,turn.z]]
+  }
+  const plate=(from,to,t,out,shape,colour=main)=>{       // armour on the outside of a limb
+    const p=new T.Vector3(...from), d=new T.Vector3(...to).sub(p), y=d.clone().normalize().negate(), z=new T.Vector3(...out), x=new T.Vector3().crossVectors(y,z).normalize()
+    z.crossVectors(x,y).normalize()
+    const turn=new T.Euler().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z)), at=p.addScaledVector(d,t).addScaledVector(z,.058)
+    return [shape,colour,at.toArray(),[turn.x,turn.y,turn.z]]
+  }
+  const upper=[[-.12,.03],[0,.066],[.3,.07],[.7,.056],[1.05,.05]], lower=[[-.08,.046],[.15,.056],[.55,.05],[1,.036]]
+  const hand=(at,turn)=>[[soft(.062,.075,.05,.022),GLOVE,at,turn],...[0,1,2,3].map(i=>[soft(.017,.05,.028,.008),GLOVE,[at[0]-.024+i*.016,at[1]+.03,at[2]+.026],turn])]
+  const r0=[.045,-.035,0], r1=[-.045,-.225,.09], r2=[.05,-.09,.27], l0=[.435,-.035,0], l1=[.455,-.215,.15], l2=[.105,-.075,.42]
   const launcher=meld([
-    [tube(.075,.075,.8,12),PLATE,[0,.06,.1],lean],[tube(.1,.09,.13,12),GLOVE,[0,.06,.5],lean],[tube(.079,.079,.05,12),AMBER,[0,.06,.38],lean],[tube(.095,.075,.13,12),STRAP,[0,.06,-.28],lean],
-    [box(.05,.08,.16),BLACK,[.07,.15,.08]],[box(.03,.03,.02),light,[.07,.16,.165]],[box(.04,.12,.05),BLACK,[0,-.05,.27]],[box(.04,.1,.05),BLACK,[.03,-.05,.4]],
-    ...[...right,...left].map((a,i)=>[a.shape,i%2 ? BLACK : CAMO,a.at,a.turn]),
-    [box(.075,.09,.1),GLOVE,[0,-.08,.28]],[box(.09,.08,.1),GLOVE,[.09,-.06,.41]],
-    [box(.13,.17,.2),main,[-.04,-.02,-.01],[0,0,-.35]],[box(.13,.17,.2),main,[.53,-.02,-.01],[0,0,.35]],[box(.09,.03,.21),PLATE,[-.03,.07,-.01],[0,0,-.35]],[box(.09,.03,.21),PLATE,[.52,.07,-.01],[0,0,.35]],
-    [box(.1,.07,.16),main,[-.085,-.17,.2],[-1,0,0]],[box(.07,.1,.17),main,[.37,-.2,.28],[0,-.95,0]]
+    [tube(.062,.062,.78,16),PLATE,[.02,.085,.08],lean],[tube(.082,.07,.1,16),GLOVE,[.02,.085,.49],lean],[tube(.064,.064,.012,16),BLACK,[.02,.085,.545],lean],[tube(.066,.066,.045,16),AMBER,[.02,.085,.37],lean],
+    [tube(.084,.062,.13,16),STRAP,[.02,.085,-.31],lean],[tube(.068,.068,.14,16),BLACK,[.02,.085,-.05],lean],[tube(.068,.068,.03,16),BLACK,[.02,.085,.24],lean],
+    [soft(.042,.075,.15,.014),BLACK,[.085,.14,.1]],[tube(.024,.024,.13,8),BLACK,[.085,.185,.1],lean],[tube(.018,.018,.006,8),light,[.085,.185,.167],lean],
+    [soft(.03,.1,.045,.012),BLACK,[.03,-.02,.27],[.25,0,0]],[soft(.03,.09,.04,.012),BLACK,[.07,-.01,.42]],
+    limb(r0,r1,upper,CAMO,.03),limb(r1,r2,lower,CAMO,.03),limb(l0,l1,upper,CAMO,.03),limb(l1,l2,lower,CAMO,.03),
+    ...hand([.045,-.075,.28],[-.3,0,0]),...hand([.085,-.06,.425],[-.2,.5,0]),
+    // team plates: shoulders in two leaves, forearms
+    [soft(.1,.125,.155,.04,.8),main,[.015,-.03,0],[0,0,-.3]],[soft(.085,.07,.14,.028),main,[-.012,-.1,.018],[-.3,0,-.15]],[soft(.1,.125,.155,.04,.8),main,[.465,-.03,0],[0,0,.3]],[soft(.085,.07,.14,.028),main,[.492,-.1,.022],[-.35,0,.15]],
+    buckle(.0,-.02,.08,.018),buckle(.48,-.02,.08,.018),
+    plate(r1,r2,.42,[-1,-.5,0],soft(.075,.15,.026,.012,1.12)),plate(l1,l2,.42,[.6,-.7,.5],soft(.075,.19,.026,.012,1.12)),
+    [new T.SphereGeometry(.05,10,7),STRAP,r1,[0,0,0],[1,1,1]],[new T.SphereGeometry(.05,10,7),STRAP,l1]
   ],cloth,FINISH)
-  launcher.position.set(-.24,1.21,.02)
+  launcher.position.set(-.24,1.235,-.005)
   root.add(body,launcher)
   root.traverse(o=>{o.castShadow=o.receiveShadow=!!o.isMesh})
   return {root,pose(stride,pitch) {
     legs[0].rotation.x=Math.sin(stride)*.6
     legs[1].rotation.x=-Math.sin(stride)*.6
-    body.position.y=Math.abs(Math.sin(stride))*.025
+    body.position.y=Math.abs(Math.sin(stride))*.02
     launcher.rotation.x=-pitch*.8
   }}
 }
@@ -384,6 +480,7 @@ function shots() {
 const DUST=[0x6b4a2e,0x8a6840,0x4b3424], FIRE=[0xfff2b0,0xffc040,0xff7a20], CYAN=[0x9df2ff,0x4fd0f0]
 const SMOKE=[0xdfe7ea,0xb9c4c9,0x98a4aa], SOOT=[0x5a5654,0x7d776f,0x3f3c3b]
 const effects={
+  jet:{bursts:[{kind:'spark',count:3,colours:[0xfff2b0,0x8fe6ff],speed:.5,up:-3,size:.17,life:.35,drag:2},{count:1,colours:[0xb9c4c9],speed:.4,up:-2,size:.25,life:.5,drag:2,grow:1.5}]},
   fired:{bursts:[{kind:'spark',count:1,colours:[0xffd070],speed:0,size:2.6,life:.16,flash:true},{kind:'spark',count:16,colours:FIRE,speed:5,size:.22,life:.3,drag:3},{count:10,colours:SMOKE,speed:1.2,up:.6,size:.6,life:.9,drag:2,grow:1.6}]},
   rocket:{glow:{colour:0xff9a30,size:1.7},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.4,size:.34,life:.3},{count:1,colours:SMOKE,speed:.3,size:.4,life:.9,drag:1,grow:2}]},
   grenade:{glow:{colour:0x49d8ff,size:1.3},bursts:[{kind:'spark',count:1,colours:CYAN,speed:.1,size:.26,life:.4}]},
@@ -397,6 +494,7 @@ const effects={
   turnStarted:{ring:{colour:0xffffff,from:.3,to:2.2,life:.7}}
 }
 const sounds={
+  jet:[{noise:1,from:500,to:1500,time:1.6,gain:.35}],
   fired:[{noise:1,from:2600,to:250,time:.35,gain:.7},{tone:'triangle',from:190,to:55,time:.28,gain:.7}],
   exploded:[{noise:1,from:1800,to:45,time:1.1,gain:1},{from:105,to:28,time:.75,gain:1}],
   dig:[{noise:1,from:700,to:160,time:.22,gain:.5},{tone:'sawtooth',from:95,to:62,time:.2,gain:.22}],

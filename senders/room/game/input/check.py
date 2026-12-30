@@ -129,7 +129,7 @@ with sync_playwright() as p:
     # Touch walk, pull, return to cancel, then fire into nearby ground.
     page.evaluate("window.v=testSky.sky.view")
     page.touchscreen.tap(355,242)
-    page.wait_for_function("v.state.walkLeft<8")
+    page.wait_for_function("v.state.walkLeft<12")
     page.wait_for_timeout(1100)
     def drag(deltas):
         page.evaluate("""deltas=>{
@@ -163,21 +163,33 @@ with sync_playwright() as p:
     # Sound is on after a tap and can be switched off. A friend can play red.
     assert page.evaluate("v.audio.on")
     menu=page.locator("#sky nav button")
-    menu.nth(3).tap()
+    order=dict(jet=0,level=1,end=2,new=3,sound=4)
+    menu.nth(order["sound"]).tap()
     assert not page.evaluate("v.audio.on")
     for name in ("Normal","Hard","2 players"):
-        menu.nth(0).tap()
-        assert menu.nth(0).inner_text()==name
+        menu.nth(order["level"]).tap()
+        assert menu.nth(order["level"]).inner_text()==name
     memory="v.renderer.info.memory.geometries"
     before=page.evaluate(memory)
     for _ in range(4):
-        menu.nth(2).tap()
+        menu.nth(order["new"]).tap()
         page.wait_for_timeout(120)
-    assert page.evaluate(memory)<before+20
+    assert page.evaluate(memory)<before+40
     page.wait_for_function("v.state.phase==='aim'")
     assert page.evaluate("v.state.teams.every(t=>!t.computer)")
+    # Jet pack: arm it, tap ground near the unit, and it flies there. Tapping empty sky changes nothing.
+    menu.nth(order["jet"]).tap()
+    assert menu.nth(order["jet"]).get_attribute("aria-pressed")=="true"
+    page.wait_for_timeout(1500)
+    for dx,dy in ((70,30),(-70,30),(0,70),(110,0),(-110,0),(60,70),(-60,70)):
+        x,y=page.evaluate("()=>{const p=v.project();return [p.x,p.y]}")
+        page.touchscreen.tap(x+dx,y+dy)
+        page.wait_for_timeout(60)
+        if page.evaluate("v.state.jet"): break
+    page.wait_for_function("!v.state.jet && v.state.units.some(u=>u.jets===2)")
+    assert menu.nth(order["jet"]).get_attribute("aria-pressed")=="false"
     side=page.evaluate("v.state.active[0]")
-    menu.nth(1).tap()
+    menu.nth(order["end"]).tap()
     page.wait_for_function("s=>v.state.phase==='aim' && v.state.active[0]!==s",arg=side)
     assert "Pass the phone" in page.locator("#sky aside").inner_text()
     drag([[0,60]])

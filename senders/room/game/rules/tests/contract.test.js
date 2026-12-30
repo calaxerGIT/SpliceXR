@@ -1,19 +1,12 @@
-// What CONTRACT.md promises, checked against the stand-in and, once it exists, the real rules.
+// What CONTRACT.md promises, checked against the rules.
 import test from "node:test"
 import assert from "node:assert/strict"
-import {existsSync, readFileSync} from "node:fs"
+import {createGame, command, step, preview, snapshot, restore} from "../index.js"
 
 const FIELDS = {turnStarted: ["id", "team", "turn", "wind", "seconds", "walk"], fired: ["id", "shot", "weapon", "x", "y", "z", "vx", "vy", "vz"],
   exploded: ["shot", "weapon", "x", "y", "z", "radius"], terrainChanged: ["chunks", "carve"], damaged: ["id", "amount", "health", "cause"],
-  died: ["id", "cause"], gameOver: ["winner"]}
-const files = ["fake.js", "index.js"].filter(f => existsSync(new URL("../" + f, import.meta.url)))
-
-test("the stand-in needs no other file", () => {
-  assert.ok(!/from "/.test(readFileSync(new URL("../fake.js", import.meta.url), "utf8")))
-})
-
-for (const file of files) test(`contract: ${file}`, async () => {
-  const {createGame, command, step, preview, snapshot, restore} = await import("../" + file)
+  died: ["id", "cause"], jet: ["id", "x", "y", "z", "left"], gameOver: ["winner"]}
+test("the contract", () => {
   const game = createGame({seed: 7, teams: [{name: "One"}, {name: "Two"}]})
   assert.deepEqual(game.units.map(u => [u.id, u.team, u.health, u.alive]), [["a1", 0, 100, true], ["a2", 0, 100, true], ["b1", 1, 100, true], ["b2", 1, 100, true]])
   const t = game.terrain
@@ -32,6 +25,10 @@ for (const file of files) test(`contract: ${file}`, async () => {
   assert.deepEqual(command(game, {type: "walk", id: "a1", x: game.units[0].x+1, z: game.units[0].z}), {ok: true, reason: ""})
   run(60)
   assert.ok(seen.get("moved"))
+  const {x, y, z} = game.units[0], places = [2, -2, 3, -3].flatMap(a => [{x: x+a, y, z}, {x, y, z: z+a}])
+  assert.ok(places.some(p => command(game, {type: "jet", id: "a1", ...p}).ok))
+  run(120)
+  assert.equal(seen.get("jet"), 1)
   assert.equal(command(game, {type: "weapon", id: "a1", name: "rocket"}).ok, true)
   const fire = {type: "fire", id: "a1", yaw: 0, pitch: 1.5, power: .3}, before = JSON.stringify(snapshot(game))
   const path = preview(game, fire)

@@ -40,7 +40,7 @@ export async function mount(root, room) {
     parent.append(e)
     return e
   }
-  let fort=skin.base?.(scene,land.solid)
+  let fort=skin.base?.(scene,land.solid,state.terrain.plan)
   const shade=new T.CircleGeometry(.46,20).rotateX(-Math.PI/2)
   const shadeMaterial=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.2,depthWrite:false})
   const actors=state.units.map(u=>{
@@ -72,7 +72,7 @@ export async function mount(root, room) {
   line.frustumCulled=false
   let range=0
   scene.add(line,ring,goal)
-  let yaw=0, desired=0, tilt=.31, aim, lastTurn=-1, puff=0
+  let yaw=0, desired=0, tilt=.31, aim, lastTurn=-1, puff=0, boom=1
   const focus=new T.Vector3(), offset=new T.Vector3(), target=new T.Vector3()
   const ray=new T.Raycaster(), point=new T.Vector3()
   const get=s=>root.querySelector(s)
@@ -106,6 +106,17 @@ export async function mount(root, room) {
     menu.append(button)
     return button
   }
+  let armed=false
+  const jet=option(words.jet,()=>{
+    if (input.frozen() || !playable()) return
+    armed=!armed && unit().jets>0
+    room.message(armed ? words.jetReady : words.refused[unit().jets>0 ? '' : 'no-fuel'] || '')
+  })
+  function go({x,y,z}) {                   // a tapped place: walk there, or fly when the jet pack is armed
+    const result=send({type:armed ? 'jet' : 'walk',x,y,z})
+    if (result?.ok) armed=false
+    else if (words.refused[result?.reason]) room.message(words.refused[result.reason])
+  }
   const difficulty=option('Easy',()=>{
     if (input.frozen()) return
     level=modes[(modes.indexOf(level)+1)%modes.length]
@@ -125,7 +136,7 @@ export async function mount(root, room) {
     first=1-first
     state=create()
     land=terrain(scene,state.terrain,ground.level(tier))
-    fort=skin.base?.(scene,land.solid)
+    fort=skin.base?.(scene,land.solid,state.terrain.plan)
     backdrop.level(tier)
     lastTurn=-1
     accumulator=0
@@ -186,7 +197,7 @@ export async function mount(root, room) {
       tilt=T.MathUtils.clamp(tilt+dy,.16,1.25)
     },
     fire:aim=>send(fire(aim)),
-    walk:({x,z})=>send({type:'walk',x,z})
+    walk:go
   })
   canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId)
@@ -301,6 +312,7 @@ export async function mount(root, room) {
     const initial=lastTurn===-1
     if (lastTurn!==state.turn) {
       input.cancel()
+      armed=false
       impact=null
       lastTurn=state.turn
       const enemy=state.units.find(u=>u.alive && u.team!==unit().team)
@@ -309,6 +321,10 @@ export async function mount(root, room) {
     }
     const disabled=!playable()
     if (endTurn.disabled!==disabled) endTurn.disabled=disabled
+    if (jet.disabled!==disabled) jet.disabled=disabled
+    const jets=words.jet+' '+unit().jets
+    if (jet.textContent!==jets) jet.textContent=jets
+    if (jet.getAttribute('aria-pressed')!==String(armed)) jet.setAttribute('aria-pressed',armed)
     ring.visible=playable()
     ring.position.copy(actor().root.position).y+=.08
     for (const [name,model] of Object.entries(shots)) {
@@ -320,6 +336,10 @@ export async function mount(root, room) {
       if (name==='digger') model.rotateZ(now*.01)
     }
     puff+=dt
+    if (state.jet && puff>.03) {
+      puff=0
+      fx.play('jet',{x:unit().x-Math.sin(unit().yaw)*.3,y:unit().y+.8,z:unit().z-Math.cos(unit().yaw)*.3})
+    }
     if (shot && puff>.03) { puff=0; fx.play(shot.weapon,shot) }
     if (input.frozen()) desired=yaw
     if (!input.frozen()) {
@@ -331,7 +351,11 @@ export async function mount(root, room) {
       if (!reduced.matches && (shot || impact && state.phase!=='over')) target.copy(shot || impact)
       focus.lerp(target,blend)
       offset.setFromSphericalCoords(10,Math.PI/2-tilt,yaw)
-      camera.position.copy(focus).add(offset)
+      // Come closer when a roof or a wall is between the camera and what it follows.
+      let free=1
+      for (let s=.12;s<=1;s+=.04) if (land.solid(focus.x+offset.x*s,focus.y+offset.y*s,focus.z+offset.z*s)) { free=Math.max(.2,s-.17); break }
+      boom=free<boom ? free : boom+(free-boom)*blend
+      camera.position.copy(focus).addScaledVector(offset,boom)
       camera.lookAt(focus)
       shake=Math.max(0,shake-dt)
       if (shake) {

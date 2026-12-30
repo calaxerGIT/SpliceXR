@@ -1,14 +1,13 @@
 // Sky Lobbers rules. The interface is in CONTRACT.md. No DOM, graphics or network code belongs here.
-import {buildIslands, carve, emptyTerrain, groundBelow, pack, unpack} from "./terrain.js"
+import {buildMap, carve, emptyTerrain, inside, layout, pack, unpack} from "./terrain.js"
 import {drop, fall, letGo, supported, walk} from "./bodies.js"
 import {fly, launch, reach, trace} from "./shots.js"
 import {cos, random, sin} from "./math.js"
 import {think} from "./bot.js"
-import {BODY, DT, HEALTH, ISLANDS, LEVELS, PAUSE, TURN_TICKS, WALK, WEAPONS, WIND} from "./settings.js"
+import {flight, footing, route} from "./paths.js"
+import {BODY, DT, HEALTH, JET, LEVELS, MAP, PAUSE, TURN_TICKS, WALK, WEAPONS, WIND} from "./settings.js"
 
-export {LABELS} from "./settings.js"
-
-const VERSION = 1, SETTLE_LIMIT = 20*60
+const VERSION = 2, SETTLE_LIMIT = 20*60
 const say = (game, type, more) => { game.pending.push({type, tick: game.tick, ...more}) }
 const find = (game, id) => game.units.find(u => u.id === id)
 const real = (...v) => v.every(n => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 1e6)
@@ -20,19 +19,30 @@ export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}], fi
   if (first !== 0 && first !== 1) throw new Error("first must be 0 or 1")
   const game = {version: VERSION, seed, rng: seed | 0, tick: 0, turn: 0, phase: "aim", active: null, ticksLeft: 0, walkLeft: 0, quiet: 0, settling: 0,
     wind: {x: 0, z: 0}, teams: teams.map((t, i) => ({name: String(t.name ?? `Team ${i+1}`), computer: t.computer === true, level: t.level ?? "normal"})),
-    units: [], shots: [], shotCount: 0, target: null, climb: null, bot: null, last: [-1, -1], pending: [], terrain: null}
-  game.terrain = buildIslands(Math.floor(random(game)*2**31))
-  for (const team of [0, 1]) {
-    const c = ISLANDS[team], a = random(game)*2*Math.PI
-    for (const n of [0, 1]) {
-      const r = 3.5+random(game)*2.5, angle = a + n*Math.PI, x = c.x+sin(angle)*r, z = c.z+cos(angle)*r
-      const y = groundBelow(game.terrain, x, z, 30, 30)
-      game.units.push({id: "ab"[team]+(n+1), team, x, y, z, yaw: team ? -Math.PI/2 : Math.PI/2, health: HEALTH, alive: true, weapon: "rocket",
-        falling: false, vx: 0, vy: 0, vz: 0, peak: y, still: 0, hop: 0})
-    }
+    units: [], shots: [], shotCount: 0, target: null, route: null, climb: null, jet: null, bot: null, last: [-1, -1], pending: [], terrain: null}
+  game.land = Math.floor(random(game)*2**31)       // the seed of the map alone
+  game.terrain = buildMap(game.land)
+  const tiers = random(game) < .5 ? [MAP.ground, MAP.middle] : [MAP.ground, MAP.upper]     // the same heights for both teams
+  for (const team of [0, 1]) for (const n of [0, 1]) {
+    const {x, y, z} = place(game, team ? 1 : -1, tiers[n])
+    game.units.push({id: "ab"[team]+(n+1), team, x, y, z, yaw: team ? -Math.PI/2 : Math.PI/2, health: HEALTH, alive: true, weapon: "rocket", jets: JET.flights,
+      falling: false, vx: 0, vy: 0, vz: 0, peak: y, still: 0, hop: 0})
   }
   begin(game, first)
   return game
+}
+
+function place(game, side, height) {           // level ground with room around it, away from the others
+  const t = game.terrain
+  for (let n = 0; ; n++) {
+    const x = side*(9+random(game)*17), z = (random(game)-.5)*22, y = footing(t, x, height+.6, z), ease = n/400
+    if (y === null || Math.abs(y-height) > 1.3+ease) continue
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => {
+      const g = footing(t, x+a, y, z+b)
+      return g === null || Math.abs(g-y) > .7+ease || inside(t, x+a*.7, y+1, z+b*.7) > 0
+    })) continue
+    if (game.units.every(u => (u.x-x)**2 + (u.z-z)**2 > (5-Math.min(3, ease))**2)) return {x, y, z}
+  }
 }
 
 function begin(game, team) {
@@ -43,19 +53,20 @@ function begin(game, team) {
   }
   const angle = random(game)*2*Math.PI, push = random(game)*WIND
   Object.assign(game, {active: mine[game.last[team]].id, turn: game.turn+1, phase: "aim", ticksLeft: TURN_TICKS, walkLeft: WALK.metres,
-    wind: {x: sin(angle)*push, z: cos(angle)*push}, target: null, climb: null, bot: null, quiet: 0, settling: 0})
+    wind: {x: sin(angle)*push, z: cos(angle)*push}, target: null, route: null, climb: null, jet: null, bot: null, quiet: 0, settling: 0})
   say(game, "turnStarted", {id: game.active, team, turn: game.turn, wind: {...game.wind}, seconds: TURN_TICKS*DT, walk: WALK.metres})
 }
 
 function refuse(game, cmd, inner) {            // the reason a command is not allowed, or ""
-  if (!cmd || typeof cmd !== "object" || !["walk", "weapon", "fire", "endTurn"].includes(cmd.type)) return "bad-command"
+  if (!cmd || typeof cmd !== "object" || !["walk", "jet", "weapon", "fire", "endTurn"].includes(cmd.type)) return "bad-command"
   const u = find(game, cmd.id)
   if (!u) return "unknown-unit"
   if (game.phase === "over") return "game-over"
   if (cmd.id !== game.active) return "not-your-turn"
   if (game.teams[u.team].computer && !inner) return "computer-turn"
   if (game.phase !== "aim") return "wrong-phase"
-  if (cmd.type === "walk") return !real(cmd.x, cmd.z) ? "bad-command" : game.walkLeft <= 0 ? "no-walk-left" : u.falling ? "falling" : ""
+  if (cmd.type === "jet") return !real(cmd.x, cmd.y, cmd.z) ? "bad-command" : u.falling ? "falling" : u.jets <= 0 ? "no-fuel" : ""
+  if (cmd.type === "walk") return !real(cmd.x, cmd.z) || cmd.y !== undefined && !real(cmd.y) ? "bad-command" : game.walkLeft <= 0 ? "no-walk-left" : u.falling ? "falling" : ""
   if (cmd.type === "weapon") return typeof cmd.name === "string" && Object.hasOwn(WEAPONS, cmd.name) ? "" : "unknown-weapon"
   if (cmd.type === "fire") {
     if (!real(cmd.yaw, cmd.pitch, cmd.power) || cmd.power < 0 || cmd.power > 1 || Math.abs(cmd.pitch) > Math.PI/2) return "bad-command"
@@ -70,7 +81,19 @@ function obey(game, cmd, inner) {
   const reason = refuse(game, cmd, inner)
   if (reason) return {ok: false, reason}
   const u = find(game, cmd.id)
-  if (cmd.type === "walk") game.target = {x: cmd.x, z: cmd.z}
+  if (cmd.type === "walk") {
+    const way = cmd.y === undefined ? [{x: cmd.x, z: cmd.z}] : route(game.terrain, u, cmd, game.units)
+    if (!way) return {ok: false, reason: "no-route"}
+    game.target = way.shift()
+    game.route = way
+  } else if (cmd.type === "jet") {
+    const {path, reason} = flight(game, u, cmd), end = path?.at(-1)
+    if (reason) return {ok: false, reason}
+    Object.assign(game, {target: null, route: null, climb: null, jet: path})
+    u.jets--
+    u.falling = true
+    say(game, "jet", {id: u.id, x: end.x, y: end.y, z: end.z, left: u.jets})
+  }
   else if (cmd.type === "weapon") u.weapon = cmd.name
   else if (cmd.type === "endTurn") leaveAim(game, "settle")
   else {
@@ -84,7 +107,7 @@ function obey(game, cmd, inner) {
 }
 
 function leaveAim(game, phase) {
-  Object.assign(game, {phase, target: null, climb: null, bot: null, quiet: 0})
+  Object.assign(game, {phase, target: null, route: null, climb: null, jet: null, bot: null, quiet: 0})
   letGo(game.terrain, find(game, game.active))
 }
 
@@ -216,9 +239,10 @@ export function snapshot(game) {
 }
 
 export function restore(data) {
-  if (!data || data.version !== VERSION || !Array.isArray(data.units) || !Array.isArray(data.shots) || !Array.isArray(data.pending))
+  if (!data || data.version !== VERSION || !Array.isArray(data.units) || !Array.isArray(data.shots) || !Array.isArray(data.pending) || !Number.isSafeInteger(data.land))
     throw new Error("Not a snapshot this version knows")
   const {density, ...rest} = data, terrain = emptyTerrain()
   unpack(density, terrain.data)
+  terrain.plan = layout(rest.land)
   return {...JSON.parse(JSON.stringify(rest)), terrain}
 }
