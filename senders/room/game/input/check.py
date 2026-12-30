@@ -34,7 +34,7 @@ with sync_playwright() as p:
             if path.endswith("/sky.js"):
                 # Stable terrain only in this fixture. Real games use fresh seeds.
                 body = body.replace("crypto.getRandomValues(new Uint32Array(1))[0]", "7")
-                body = body.replace("return {input,turn,dispose", "return {input,turn,project,state,land,get yaw(){return yaw},get aim(){return aim},dispose")
+                body = body.replace("return {input,turn,dispose", "return {input,turn,project,renderer,audio,get state(){return state},get land(){return land},get yaw(){return yaw},get aim(){return aim},dispose")
             r.fulfill(content_type="text/javascript",body=body)
         else:
             r.fulfill(status=404)
@@ -157,6 +157,31 @@ with sync_playwright() as p:
       [...before].every(([i,m])=>changed.includes(i) || v.land.meshes.get(i)===m)""")
     page.wait_for_function("v.state.turn>1")
     print(page.locator('#sky output').inner_text(), 'rebuilt',page.evaluate('changed.length'))
+    info=page.evaluate("({calls:v.renderer.info.render.calls,triangles:v.renderer.info.render.triangles})")
+    print(info)
+    assert info["calls"]<130 and info["triangles"]<150000,info
+    # Sound is on after a tap and can be switched off. A friend can play red.
+    assert page.evaluate("v.audio.on")
+    menu=page.locator("#sky nav button")
+    menu.nth(3).tap()
+    assert not page.evaluate("v.audio.on")
+    for name in ("Normal","Hard","2 players"):
+        menu.nth(0).tap()
+        assert menu.nth(0).inner_text()==name
+    memory="v.renderer.info.memory.geometries"
+    before=page.evaluate(memory)
+    for _ in range(4):
+        menu.nth(2).tap()
+        page.wait_for_timeout(120)
+    assert page.evaluate(memory)<before+20
+    page.wait_for_function("v.state.phase==='aim'")
+    assert page.evaluate("v.state.teams.every(t=>!t.computer)")
+    side=page.evaluate("v.state.active[0]")
+    menu.nth(1).tap()
+    page.wait_for_function("s=>v.state.phase==='aim' && v.state.active[0]!==s",arg=side)
+    assert "Pass the phone" in page.locator("#sky aside").inner_text()
+    drag([[0,60]])
+    page.wait_for_function("v.state.phase!=='aim'")
     page.set_viewport_size({"width":393,"height":852})
     page.wait_for_function("document.querySelector('#sky canvas').clientWidth===393")
     assert page.evaluate("""()=>[...document.querySelectorAll('#sky button,#sky output')].every(b=>{

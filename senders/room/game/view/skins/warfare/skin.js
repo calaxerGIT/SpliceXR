@@ -1,0 +1,197 @@
+// 2030 warfare: a training range drawn by a tactical simulator. Looks, words and sounds only, all original.
+import * as T from '../../three.module.min.js'
+import {meld} from '../../shapes.js'
+
+const TEAM=[{main:0x2f7fe0,light:0x7fd0ff,css:'#7fd0ff'},{main:0xd9482b,light:0xffa06a,css:'#ff9a70'}]
+const ARMOUR=0x4a5560, DARK=0x1d252d, STEEL=0x8b98a3, AMBER=0xffb52e
+const box=(...a)=>new T.BoxGeometry(...a), tube=(...a)=>new T.CylinderGeometry(...a), ball=(r,...a)=>new T.SphereGeometry(r,...a)
+const painted=()=>new T.MeshLambertMaterial({vertexColors:true})
+
+const words={
+  teams:['Blue Force','Red Force'],
+  weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',digger:'Breach Drone'},
+  wind:'Wind',
+  ready:'Pull the operator to aim',
+  waiting:'Opponent is planning',
+  flight:'Tracking shot',
+  settle:'Assessing',
+  locked:'Power locked',
+  wins:name=>name+' wins the exercise',
+  draw:'Exercise drawn',
+  pass:name=>'Pass the phone to '+name,
+  causes:{blast:'Hit',fall:'Hard landing',lost:'Signal lost'}
+}
+
+const icon=body=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+const icons={
+  rocket:icon('<path d="M20 4c-5 0-9 3-12 8l4 4c5-3 8-7 8-12zM8 12l-4 1 3-5h4M12 16l-1 4 5-3v-4M5 19l3-3"/>'),
+  grenade:icon('<circle cx="12" cy="13" r="7"/><path d="M5 13h14M12 6v14M9 3h6"/>'),
+  digger:icon('<path d="M3 12l8-5v10zM11 8h9v8h-9M6 10.500v3M8.500 9v6M13 19h7"/>')
+}
+
+const css=`
+#sky{background:#0c1a26;--cyan:#8fe6ff;--panel:#0b1a26d9;--edge:#8fe6ff66}
+#sky :is(header,footer,output,strong){background:none;border-radius:0;font-family:ui-monospace,Menlo,monospace}
+#sky button{border-radius:4px;background:var(--panel);border:1px solid var(--edge);color:#e8f8ff;font:600 12px ui-monospace,Menlo,monospace;letter-spacing:.02em}
+#sky button[aria-pressed=true]{background:#ffb52e;border-color:#ffe0a0;color:#101820}
+#sky footer button{height:52px;min-width:88px;display:grid;justify-items:center;align-content:center;gap:1px;padding:0 6px;font-size:10px}
+#sky footer svg{width:24px;height:24px;display:block}
+#sky :is(output,strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:4px;color:#e8f8ff}
+#sky aside:not(:empty){font-family:ui-monospace,Menlo,monospace}
+#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px)}
+#sky output{gap:8px}
+#sky output span:nth-child(2){color:inherit;font-size:inherit;line-height:inherit}
+#sky .dial{display:inline-grid;place-items:center;width:24px;height:24px;border:1px solid var(--cyan);border-radius:50%;color:#ffb52e;font-size:16px;line-height:1}
+#sky .clock{position:absolute;pointer-events:none;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 19px ui-monospace,Menlo,monospace;
+ background:radial-gradient(#0b1a26 60%,transparent 62%),conic-gradient(var(--now,#8fe6ff) var(--left,100%),#8fe6ff30 0)}
+#sky .clock.late{--now:#ff7a50;color:#ffb39a}
+#sky .mark{position:absolute;left:0;top:0;width:54px;margin:-30px 0 0 -27px;pointer-events:none;color:var(--team);font:700 11px ui-monospace,Menlo,monospace;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
+#sky .mark u{display:block;height:7px;margin-top:2px;padding:1px;border:1px solid var(--team);border-width:1px 2px;background:#0b1a26b0;text-decoration:none}
+#sky .mark u::before{content:"";display:block;height:100%;width:var(--health);background:var(--team)}
+#sky .mark.now{color:#fff}
+#sky .mark em{position:absolute;left:0;right:0;bottom:100%;color:#ffd27a;font-size:15px;font-style:normal}
+#sky .scan{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#sky .scan b{position:absolute;top:27%;left:50%;transform:translateX(-50%);padding:8px 22px;white-space:nowrap;border:solid var(--team);border-width:1px 0;background:#0b1a26e6;color:var(--team);font:700 19px ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;animation:show 1.5s both}
+#sky .scan::before{content:"";position:absolute;inset:0 auto 0 0;width:26%;background:linear-gradient(90deg,transparent,var(--team));opacity:.3;animation:sweep .8s ease-in both}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(500%)}}
+@keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
+@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}}
+@media(max-width:410px){#sky footer button{min-width:80px;font-size:9px;padding:0 4px}#sky output{gap:5px}}
+`
+
+function backdrop(scene) {
+  scene.background=new T.Color(0x16303f)
+  scene.fog=new T.Fog(0x2b5263,45,120)
+  const sun=new T.DirectionalLight(0xfff0d8,2.6)
+  sun.position.set(-7,11,6)
+  scene.add(sun,new T.HemisphereLight(0xd4ecff,0x4c4038,1.7))
+  const dome=new T.Mesh(ball(110,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
+    vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:`varying vec3 d;void main(){vec3 n=normalize(d);float h=n.y;
+      vec3 c=mix(vec3(.045,.13,.18),vec3(.008,.022,.04),smoothstep(0.,.7,abs(h)));
+      vec2 g=vec2(atan(n.x,n.z)*7.639,asin(clamp(h,-1.,1.))*7.639);vec2 l=abs(fract(g-.5)-.5)/max(fwidth(g),vec2(.0001));
+      c+=vec3(.03,.10,.13)*(1.-min(min(l.x,l.y),1.))*smoothstep(.95,.3,abs(h));gl_FragColor=vec4(c,1.);
+      #include <colorspace_fragment>
+    }`}))
+  dome.renderOrder=-1
+  scene.add(dome)
+  const grid=new T.GridHelper(160,40,0x49b7d6,0x2c6d84)     // the floor of the simulator: below it the signal is lost
+  grid.material.transparent=true
+  grid.material.opacity=.45
+  scene.add(grid)
+  return camera=>dome.position.copy(camera.position)
+}
+
+// Turf, soil, clay, a cast concrete slab with steel ends, then rock. Craters cut into whichever layer they reach.
+function ground() {
+  const material=new T.MeshLambertMaterial()
+  material.onBeforeCompile=s=>{
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth;varying float deep;varying vec3 at;varying vec3 up;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\ndeep=depth;at=position;up=normal;')
+    s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
+      varying float deep;varying vec3 at;varying vec3 up;
+      float dots(vec3 p){return fract(sin(dot(floor(p),vec3(12.99,78.23,37.72)))*43758.55);}
+      float wave(vec3 p){return sin(p.x*1.3+sin(p.z*.9)*1.4)*.5+sin(p.z*1.7+p.x*.6)*.5;}`)
+      .replace('#include <color_fragment>',`
+      float w=wave(at),d=deep+w*.12,grain=dots(at*7.);
+      vec3 turf=mix(vec3(.17,.24,.08),vec3(.30,.31,.13),smoothstep(-.5,.9,wave(at*.55+3.)));
+      vec3 soil=vec3(.24,.13,.065),clay=vec3(.47,.27,.12),sand=vec3(.55,.42,.23),slab=vec3(.40,.43,.44),rock=vec3(.13,.13,.15);
+      vec3 c=mix(soil,clay,step(.95,d));
+      c=mix(c,sand,step(1.65,d));
+      c=mix(c,slab,step(2.05,d));
+      c=mix(c,rock,step(2.95,d));
+      c=mix(c,vec3(.20,.19,.20),step(5.,d)*step(d,5.35));
+      c=mix(c,turf,smoothstep(.42,.28,d)*smoothstep(.15,.5,up.y));
+      if(d>2.05&&d<2.95){float along=abs(up.x)>abs(up.z)?at.z:at.x;
+        c*=1.-.45*step(abs(fract(along/3.)-.5),.012);
+        vec2 r=vec2(fract(along/.75)-.5,(d-2.5)/.75);if(length(r)<.075)c=vec3(.26,.11,.05);}
+      c*=.93+.14*grain;
+      vec2 g=at.xz/4.;vec2 l=abs(fract(g-.5)-.5)/max(fwidth(g),vec2(.0001));
+      c+=vec3(.05,.22,.27)*(1.-min(min(l.x,l.y),1.))*step(d,.35)*step(.5,up.y);
+      diffuseColor.rgb=c;`)
+  }
+  return material
+}
+
+// A range operator: broad hood with one lamp set to the side, padded coat, field radio, shoulder launcher.
+function operator(team) {
+  const {main,light}=TEAM[team], root=new T.Group(), cloth=painted()
+  const body=meld([
+    [box(.50,.50,.34),ARMOUR,[0,.90,0]],
+    [box(.56,.17,.40),main,[0,1.09,0]],
+    [box(.30,.22,.05),main,[.05,.86,.185]],
+    [box(.13,.07,.03),light,[-.13,1.0,.20]],
+    [box(.46,.12,.36),DARK,[0,.64,0]],
+    [box(.11,.13,.10),STEEL,[.17,.64,.19]],[box(.11,.13,.10),STEEL,[-.02,.64,.19]],
+    [box(.36,.40,.18),DARK,[0,.93,-.25]],
+    [box(.28,.07,.02),light,[0,1.0,-.35]],[box(.28,.07,.02),light,[0,.86,-.35]],
+    [tube(.012,.012,.46,5),STEEL,[.15,1.34,-.28]],[ball(.03,6,5),AMBER,[.15,1.575,-.28]],
+    [tube(.15,.25,.23,8),main,[0,1.35,.0]],
+    [tube(.27,.27,.04,8),DARK,[0,1.24,.01]],
+    [box(.27,.10,.10),DARK,[0,1.31,.16]],
+    [tube(.05,.05,.06,10),light,[.07,1.32,.22],[Math.PI/2,0,0]],
+    [box(.14,.38,.17),ARMOUR,[.33,.90,.05],[-.25,0,.08]],[box(.15,.12,.18),main,[.33,1.02,.02],[0,0,.08]],
+    [box(.13,.13,.15),DARK,[.33,.70,.13]],
+  ],cloth)
+  const legs=[-1,1].map(side=>{
+    const leg=meld([[box(.18,.44,.21),ARMOUR,[0,-.22,0]],[box(.19,.13,.07),main,[0,-.27,.12]],[box(.21,.14,.31),DARK,[0,-.53,.04]]],cloth)
+    leg.position.set(side*.135,.60,0)
+    root.add(leg)
+    return leg
+  })
+  const launcher=meld([
+    [tube(.085,.085,.74,10),STEEL,[0,0,.06],[Math.PI/2,0,0]],[tube(.11,.11,.10,10),DARK,[0,0,.42],[Math.PI/2,0,0]],
+    [tube(.105,.09,.12,10),main,[0,0,-.27],[Math.PI/2,0,0]],[box(.05,.09,.14),DARK,[0,.12,.05]],[box(.03,.04,.02),light,[0,.12,.13]],
+    [box(.13,.32,.15),ARMOUR,[-.01,-.17,.02],[-.5,0,0]]
+  ],cloth)
+  launcher.position.set(-.31,1.17,.02)
+  root.add(body,launcher)
+  return {root,pose(stride,pitch) {
+    legs[0].rotation.x=Math.sin(stride)*.65
+    legs[1].rotation.x=-Math.sin(stride)*.65
+    body.position.y=Math.abs(Math.sin(stride))*.03
+    launcher.rotation.x=-pitch
+  }}
+}
+
+function shots() {
+  const paint=painted()
+  const ring=y=>new T.TorusGeometry(.19,.025,5,18)
+  return {
+    rocket:meld([
+      [tube(.11,.11,.52,10),0x77806a,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.11,.24,10),STEEL,[0,0,.38],[Math.PI/2,0,0]],
+      [tube(.118,.118,.07,10),AMBER,[0,0,.12],[Math.PI/2,0,0]],
+      [box(.44,.02,.17),DARK,[0,0,-.22]],[box(.02,.44,.17),DARK,[0,0,-.22]],[tube(.07,.10,.10,8),DARK,[0,0,-.31],[Math.PI/2,0,0]]
+    ],paint),
+    grenade:meld([[new T.IcosahedronGeometry(.185,1),0x313b44,[0,0,0]],[ring(),0x6ff0ff,[0,0,0]],[ring(),0x6ff0ff,[0,0,0],[0,Math.PI/2,0]],[tube(.06,.06,.07,8),AMBER,[0,.19,0]]],paint),
+    digger:meld([
+      [box(.27,.20,.34),0xe0a21c,[0,.03,-.08]],[box(.28,.05,.10),DARK,[0,.08,-.02]],[box(.09,.13,.44),DARK,[.17,-.06,-.06]],[box(.09,.13,.44),DARK,[-.17,-.06,-.06]],
+      [new T.ConeGeometry(.17,.34,8),STEEL,[0,.02,.27],[Math.PI/2,0,0]],[tube(.175,.175,.05,8),DARK,[0,.02,.12],[Math.PI/2,0,0]]
+    ],paint)
+  }
+}
+
+const DUST=[0x6b4a2e,0x8a6840,0x4b3424], FIRE=[0xfff2b0,0xffc040,0xff7a20], CYAN=[0x9df2ff,0x4fd0f0]
+const effects={
+  fired:{bursts:[{count:14,colours:FIRE,speed:3,size:.14,life:.25,drag:3},{count:12,colours:[0xb9c4c9,0x8e9aa0],speed:1.2,up:.6,size:.35,life:.8,drag:2,grow:1.5}]},
+  rocket:{bursts:[{count:2,colours:[0xffc040,0xd5dde0,0xaab6bb],speed:.35,size:.16,life:.55,drag:1,grow:2}]},
+  grenade:{bursts:[{count:1,colours:CYAN,speed:.1,size:.11,life:.4}]},
+  digger:{bursts:[{count:1,colours:DUST,speed:.3,size:.12,life:.4,fall:3}]},
+  dig:{bursts:[{count:22,colours:DUST,speed:4,up:2,size:.24,life:.8,fall:9,drag:1}]},
+  exploded:{bursts:[{count:46,colours:FIRE,speed:9,size:.55,life:.45,drag:4,grow:1},{count:60,colours:DUST,speed:7,up:5,size:.26,life:1.3,fall:11,drag:.8},{count:26,colours:[0x4a4f52,0x6d6a64],speed:2.4,up:1.4,size:1.1,life:1.6,drag:1.4,grow:1.6}],ring:{colour:0xffd27a,from:.4,life:.5}},
+  damaged:{bursts:[{count:10,colours:[0xffe08a,0xffffff],speed:3,up:1,size:.09,life:.4,fall:6}]},
+  died:{bursts:[{count:46,colours:CYAN,speed:2,up:3,size:.13,life:1.1,drag:1}],ring:{colour:0x9df2ff,from:.2,to:1.6,life:.8}},
+  turnStarted:{ring:{colour:0x9df2ff,from:.3,to:2.2,life:.7}}
+}
+const sounds={
+  fired:[{noise:1,from:2600,to:250,time:.35,gain:.7},{tone:'triangle',from:190,to:55,time:.28,gain:.7}],
+  exploded:[{noise:1,from:1800,to:45,time:1.1,gain:1},{from:105,to:28,time:.75,gain:1}],
+  dig:[{noise:1,from:700,to:160,time:.22,gain:.5},{tone:'sawtooth',from:95,to:62,time:.2,gain:.22}],
+  damaged:[{tone:'square',from:520,to:330,time:.12,gain:.12}],
+  died:[{tone:'triangle',from:760,to:90,time:.7,gain:.35}],
+  turnStarted:[{from:660,to:660,time:.09,gain:.2},{from:990,to:990,time:.14,gain:.2,wait:.1}],
+  gameOver:[{from:440,to:440,time:.2,gain:.25},{from:660,to:660,time:.2,gain:.25,wait:.18},{from:880,to:880,time:.5,gain:.25,wait:.36}]
+}
+
+export default {words,icons,css,teams:TEAM,backdrop,ground,operator,shots,effects,sounds,aim:{line:0x8fe6ff,active:0xffb52e}}

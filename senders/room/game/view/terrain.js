@@ -1,16 +1,44 @@
 import * as T from './three.module.min.js'
 
-// Surface nets. Each sign-changing grid edge owns a quad joining the
-// four surrounding cells. Cache one interpolated vertex per cell, including
-// a one-cell apron so neighbouring meshes meet at identical positions.
-export function terrain(scene, grid) {
+// Surface nets. Each sign-changing grid edge owns a quad joining the four surrounding cells. Neighbouring
+// chunks compute the same vertices and normals from the shared samples, so no seams show.
+// Every vertex also carries its depth below the island's first surface, so a skin can paint layers.
+export function terrain(scene, grid, material) {
   const {chunk:n,cx,cy,cz,data,nx,ny,nz,origin,voxel}=grid
-  const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
   const meshes=new Map()
   const sample=(x,y,z)=>x<0||y<0||z<0||x>=nx||y>=ny||z>=nz ? 0 : data[x+nx*(y+ny*z)]
   const corners=Array.from({length:8},(_,i)=>[i&1,(i>>1)&1,i>>2])
   const edges=[]
   for (let i=0;i<8;i++) for (const bit of [1,2,4]) if (!(i&bit)) edges.push([i,i|bit])
+
+  // Height of the untouched ground in every column, in metres. Empty columns next to it borrow its height.
+  let tops=new Float32Array(nx*nz).fill(NaN)
+  for (let z=0;z<nz;z++) for (let x=0;x<nx;x++) for (let y=ny-2;y>=0;y--) {
+    const a=sample(x,y,z), b=sample(x,y+1,z)
+    if (a<=127) continue
+    tops[x+nx*z]=origin.y+voxel*(y+(a-127.5)/Math.max(1,a-b))
+    break
+  }
+  for (let pass=0;pass<4;pass++) {
+    const wider=tops.slice()
+    for (let z=1;z<nz-1;z++) for (let x=1;x<nx-1;x++) {
+      const i=x+nx*z
+      if (!Number.isNaN(tops[i])) continue
+      const near=[i-1,i+1,i-nx,i+nx].map(j=>tops[j]).filter(v=>!Number.isNaN(v))
+      if (near.length) wider[i]=near.reduce((a,b)=>a+b)/near.length
+    }
+    tops=wider
+  }
+  const top=(x,z)=>{
+    const v=tops[Math.max(0,Math.min(nx-1,Math.round(x)))+nx*Math.max(0,Math.min(nz-1,Math.round(z)))]
+    return Number.isNaN(v) ? 18 : v
+  }
+  function field(x,y,z) {
+    const i=Math.floor(x), j=Math.floor(y), k=Math.floor(z), u=x-i, v=y-j, w=z-k
+    const row=(b,c)=>sample(i,b,c)*(1-u)+sample(i+1,b,c)*u
+    return (row(j,k)*(1-v)+row(j+1,k)*v)*(1-w)+(row(j,k+1)*(1-v)+row(j+1,k+1)*v)*w
+  }
+
   function rebuild(id) {
     const old=meshes.get(id)
     if (old) {
@@ -19,9 +47,9 @@ export function terrain(scene, grid) {
       meshes.delete(id)
     }
     const x0=id%cx*n, y0=Math.floor(id/cx)%cy*n, z0=Math.floor(id/(cx*cy))*n
-    const vertices=[], indices=[], cache=new Map()
+    const vertices=[], normals=[], depths=[], indices=[], cache=new Map()
     function vertex(x,y,z) {
-      const key=x+(nx+2)*(y+(ny+2)*z)
+      const key=x+1+(nx+2)*(y+1+(ny+2)*(z+1))
       if (cache.has(key)) return cache.get(key)
       const v=corners.map(([a,b,c])=>sample(x+a,y+b,z+c))
       let u=0,w=0,h=0,count=0
@@ -33,8 +61,13 @@ export function terrain(scene, grid) {
         w+=corners[a][2]+f*(corners[b][2]-corners[a][2])
         count++
       }
+      const px=x+u/count, py=y+h/count, pz=z+w/count, e=.5
+      const gx=field(px-e,py,pz)-field(px+e,py,pz), gy=field(px,py-e,pz)-field(px,py+e,pz), gz=field(px,py,pz-e)-field(px,py,pz+e)
+      const l=Math.hypot(gx,gy,gz)||1
       const index=vertices.length/3
-      vertices.push(origin.x+voxel*(x+u/count),origin.y+voxel*(y+h/count),origin.z+voxel*(z+w/count))
+      vertices.push(origin.x+voxel*px,origin.y+voxel*py,origin.z+voxel*pz)
+      normals.push(gx/l,gy/l,gz/l)
+      depths.push(top(px,pz)-(origin.y+voxel*py))
       cache.set(key,index)
       return index
     }
@@ -54,18 +87,11 @@ export function terrain(scene, grid) {
     if (!indices.length) return
     const geometry=new T.BufferGeometry()
     geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+    geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
+    geometry.setAttribute('depth',new T.Float32BufferAttribute(depths,1))
     geometry.setIndex(indices)
-    geometry.computeVertexNormals()
-    const colors=[], color=new T.Color()
-    for (let i=0;i<vertices.length/3;i++) {
-      const up=geometry.attributes.normal.getY(i)
-      color.set(up>.65 ? 0x6678a4 : up>.25 ? 0x49507f : 0x4a345d)
-      const band=vertices[i*3+1]*3+vertices[i*3]*.5
-      color.multiplyScalar(.9+.13*Math.cos(band))
-      colors.push(color.r,color.g,color.b)
-    }
-    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
     const mesh=new T.Mesh(geometry,material)
+    mesh.matrixAutoUpdate=false
     scene.add(mesh)
     meshes.set(id,mesh)
   }
@@ -76,7 +102,6 @@ export function terrain(scene, grid) {
       mesh.geometry.dispose()
     }
     meshes.clear()
-    material.dispose()
   }
   return {rebuild,meshes,dispose}
 }

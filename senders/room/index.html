@@ -337,7 +337,7 @@ async function openSky(){
  try{
   const module=await import('/game/view/sky.js')
   if(session!==sky)return
-  session.view=module.mount(panel,{message:gameMessage,filter:(p,h,v,t)=>({
+  session.view=await module.mount(panel,{message:gameMessage,filter:(p,h,v,t)=>({
    h:toward(p?.h,h,p?.h.pos??h,t),
    v:toward(p?.v,v,p?.v.pos??v,t)
   })})

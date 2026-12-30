@@ -1,12 +1,21 @@
 import * as T from './three.module.min.js'
 import {controls} from '../input/pull.js'
-import {createGame,command,preview,step,LABELS} from '../rules/index.js'
+import {createGame,command,preview,step} from '../rules/index.js'
 import {terrain} from './terrain.js'
+import {effects} from './effects.js'
+import {sound} from './sound.js'
 
-export function mount(root, room) {
+// Every colour, word, model, effect and sound comes from the skin. Only the chosen one is loaded.
+const skins={warfare:()=>import('./skins/warfare/skin.js')}
+const modes=['easy','normal','hard','friend'], modeNames={easy:'Easy',normal:'Normal',hard:'Hard',friend:'2 players'}
+
+export async function mount(root, room) {
+  const skin=(await (Object.hasOwn(skins,room.skin) ? skins[room.skin] : skins.warfare)()).default
+  if (!root.isConnected) return null
+  const {words}=skin
   let first=0, level='easy'
   const create=()=>createGame({seed:crypto.getRandomValues(new Uint32Array(1))[0],first,
-    teams:[{name:'Blue'},{name:'Red',computer:true,level}]})
+    teams:[{name:words.teams[0]},level==='friend' ? {name:words.teams[1]} : {name:words.teams[1],computer:true,level}]})
   let state=create()
   const unit=()=>state.units.find(u=>u.id===state.active) || state.units[0]
   const playable=()=>state.phase==='aim' && !state.teams[unit().team].computer
@@ -17,89 +26,69 @@ export function mount(root, room) {
   const canvas = renderer.domElement
   root.prepend(canvas)
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(52,1,.1,120)
-  scene.background = new T.Color(0x090f2a)
-  scene.fog = new T.Fog(0x090f2a,26,85)
-  const sun = new T.DirectionalLight(0xffedd1,2)
-  sun.position.set(-6,10,4)
-  scene.add(sun,new T.HemisphereLight(0xe8efff,0x9974ce,2))
-  const stars=new T.BufferGeometry(), positions=[]
-  const direction=new T.Vector3()
-  for (let i=0;i<3000;i++) {
-    direction.randomDirection().multiplyScalar(95)
-    positions.push(direction.x,direction.y,direction.z)
+  const backdrop=skin.backdrop(scene), ground=skin.ground()
+  let land=terrain(scene,state.terrain,ground)
+  const style=document.createElement('style')
+  style.textContent=skin.css
+  root.append(style)
+  const element=(name,parent=root,tag='span')=>{
+    const e=document.createElement(tag)
+    e.className=name
+    parent.append(e)
+    return e
   }
-  stars.setAttribute('position',new T.Float32BufferAttribute(positions,3))
-  const sky=new T.Points(stars,new T.PointsMaterial({color:0xacc3ff,size:1.5,sizeAttenuation:false,fog:false}))
-  scene.add(sky)
-  const planet=new T.Mesh(new T.SphereGeometry(11,36,24),new T.MeshLambertMaterial({color:0x6555bb,fog:false}))
-  const belt=new T.Mesh(new T.RingGeometry(13,17,54),new T.MeshBasicMaterial({
-    color:0xdda6ff,transparent:true,opacity:.65,side:T.DoubleSide,fog:false
-  }))
-  belt.rotation.x=Math.PI*.43
-  belt.rotation.y=.32
-  planet.add(belt)
-  sky.add(planet)
-  planet.position.set(69,-3,24)
-  let land=terrain(scene,state.terrain)
-  function orb(radius,color) {
-    const obj=new T.Mesh(new T.SphereGeometry(radius,16,12),new T.MeshLambertMaterial({color}))
-    scene.add(obj)
-    return obj
-  }
+  const shade=new T.CircleGeometry(.46,20).rotateX(-Math.PI/2)
+  const shadeMaterial=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.32,depthWrite:false})
   const actors=state.units.map(u=>{
-    const body=orb(.51,u.team ? 0xf53d26 : 0x1752eb), visor=orb(.32,0x132548)
-    body.scale.set(.64,1.12,.64)
-    for (const side of [-1,1]) {
-      const boot=orb(.18,0x17233f)
-      body.add(boot)
-      boot.position.set(side*.23,-.53,.05)
-      const arm=orb(.16,u.team ? 0xff7652 : 0x55baff)
-      body.add(arm)
-      arm.position.set(side*.51,-.06,0)
-    }
-    const beacon=orb(.09,0xffdd68)
-    body.add(beacon)
-    beacon.position.y=.61
-    body.add(visor)
-    visor.position.set(0,.12,.39)
-    visor.scale.set(1,.65,.7)
-    return body
+    const model=skin.operator(u.team), shadow=new T.Mesh(shade,shadeMaterial), mark=element('mark',root,'div')
+    mark.style.setProperty('--team',skin.teams[u.team].css)
+    const name=element('',mark), bar=element('',mark,'u'), hurt=element('',mark,'em')
+    name.textContent=u.id.toUpperCase()
+    shadow.position.y=.05
+    model.root.add(shadow)
+    scene.add(model.root)
+    return {...model,shadow,mark,bar,hurt,stride:0,hurtFor:0}
   })
-  // A small pack and contrasting stripe make the back of each pilot visible.
-  for (const body of actors) {
-    const pack=new T.Mesh(new T.BoxGeometry(.48,.45,.25),new T.MeshLambertMaterial({color:0x243453}))
-    pack.position.set(0,-.07,-.44)
-    const stripe=new T.Mesh(new T.BoxGeometry(.34,.065,.03),new T.MeshBasicMaterial({color:0xffda78}))
-    stripe.position.set(0,.08,-.13)
-    pack.add(stripe)
-    body.add(pack)
-  }
-  const ring=new T.Mesh(new T.TorusGeometry(.72,.06,6,32),new T.MeshBasicMaterial({color:0xfff699}))
+  const ring=new T.Mesh(new T.TorusGeometry(.72,.045,6,32),new T.MeshBasicMaterial({color:skin.aim.active}))
   ring.rotation.x=Math.PI/2
-  const ball=orb(.22,0x17243d), blast=orb(1,0xffb127)
-  blast.material.transparent=true
+  const shots=skin.shots()
+  for (const model of Object.values(shots)) { model.visible=false; scene.add(model) }
+  const fx=effects(scene,skin.effects,()=>reduced.matches), audio=sound(skin.sounds)
+  const wake=()=>audio.wake()     // iPhones allow sound only from inside a finished tap
+  root.addEventListener('pointerup',wake)
+  root.addEventListener('click',wake)
   // The rules cap flight at 1800 steps and sample the preview every third step.
   // Reuse one GPU buffer while dragging instead of reallocating every hand frame.
   const path=new T.BufferGeometry()
   const points=new T.BufferAttribute(new Float32Array(3*604),3).setUsage(T.DynamicDrawUsage)
   path.setAttribute('position',points)
-  const line=new T.Line(path,new T.LineBasicMaterial({color:0x82ffff}))
+  const line=new T.Points(path,new T.PointsMaterial({color:skin.aim.line,size:5*Math.min(2,devicePixelRatio),sizeAttenuation:false}))
+  const goal=new T.Mesh(new T.RingGeometry(.5,.62,32).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:skin.aim.line,side:T.DoubleSide,depthTest:false}))
+  goal.visible=line.visible=false
   line.frustumCulled=false
   let range=0
-  scene.add(line,ring)
-  let yaw=0, desired=0, tilt=.31, aim, burst=0, lastTurn=-1
+  scene.add(line,ring,goal)
+  let yaw=0, desired=0, tilt=.31, aim, lastTurn=-1, puff=0
   const focus=new T.Vector3(), offset=new T.Vector3(), target=new T.Vector3()
   const ray=new T.Raycaster(), point=new T.Vector3()
   const get=s=>root.querySelector(s)
   const cursor=get('i'), status=get('output'), action=get('strong')
-  const arrow=document.createElement('span')
+  const health=element('',status), windName=element('',status), arrow=element('dial',status), clock=element('',status)
   arrow.textContent='→'
-  const health=document.createElement('span'), clock=document.createElement('span')
-  status.append(health,LABELS.wind,arrow,clock)
+  windName.textContent=words.wind
+  const timer=element('clock')
+  function announce(team) {
+    root.querySelector('.scan')?.remove()
+    const scan=element('scan',root,'div')
+    scan.style.setProperty('--team',skin.teams[team].css)
+    element('',scan,'b').textContent=state.teams[team].name
+    scan.lastChild.onanimationend=()=>scan.remove()
+  }
   const weapons=['rocket','grenade','digger'].map(name=>{
     const b=document.createElement('button')
     b.dataset.weapon=name
-    b.textContent=LABELS.weapons[name]
+    b.innerHTML=skin.icons[name]
+    b.append(words.weapons[name])
     b.onclick=()=>{if (!input.frozen()) send({type:'weapon',name})}
     get('footer').append(b)
     return b
@@ -115,8 +104,8 @@ export function mount(root, room) {
   }
   const difficulty=option('Easy',()=>{
     if (input.frozen()) return
-    level={easy:'normal',normal:'hard',hard:'easy'}[level]
-    difficulty.textContent=level[0].toUpperCase()+level.slice(1)
+    level=modes[(modes.indexOf(level)+1)%modes.length]
+    difficulty.textContent=modeNames[level]
     room.message('Next game · '+difficulty.textContent)
   })
   const endTurn=option('End turn',()=>{
@@ -130,16 +119,25 @@ export function mount(root, room) {
     land.dispose()
     first=1-first
     state=create()
-    land=terrain(scene,state.terrain)
+    land=terrain(scene,state.terrain,ground)
     lastTurn=-1
-    burst=accumulator=0
+    accumulator=0
+    impact=null
+    fx.clear()
+    actors.forEach(a=>{a.hurtFor=0})
     tilt=.31
     smooth=null
     room.message(difficulty.textContent+" · "+state.teams[first].name+" starts")
   })
-  const actor=()=>actors[state.units.indexOf(unit())]
+  const speaker=option('Sound on',()=>{
+    audio.set(!audio.on)
+    speaker.textContent=audio.on ? 'Sound on' : 'Sound off'
+  })
+  const actor=()=>actors[state.units.indexOf(state.phase==='over' && state.units.find(u=>u.alive) || unit())]
   function project() {
-    point.copy(actor().position).project(camera)
+    point.copy(actor().root.position)
+    point.y+=.8
+    point.project(camera)
     return {x:(point.x+1)*canvas.clientWidth/2,y:(1-point.y)*canvas.clientHeight/2}
   }
   const input=controls({
@@ -158,11 +156,13 @@ export function mount(root, room) {
     },
     preview(value) {
       aim=value
-      line.visible=!!aim
+      goal.visible=line.visible=!!aim
       if (!aim) return
       const arc=preview(state,fire(aim))
       const count=Math.min(points.count,arc.length)
       const last=arc.at(-1)
+      goal.visible=!!last && last.y>0
+      if (last) goal.position.copy(last).y+=.08
       range=last ? Math.hypot(last.x-unit().x,last.z-unit().z) : 0
       for (let i=0;i<count;i++) points.setXYZ(i,arc[i].x,arc[i].y,arc[i].z)
       path.setDrawRange(0,count)
@@ -195,6 +195,37 @@ export function mount(root, room) {
   }
   let quality=Math.min(1.25,devicePixelRatio)
   let accumulator=0, frame, width, height, frames=0, start=performance.now(), fps=0
+  function happened(event) {
+    const {type}=event, i=state.units.findIndex(u=>u.id===event.id), u=state.units[i]
+    if (type==='exploded') {
+      impact=new T.Vector3().copy(event)
+      skin.effects.exploded.ring.to=event.radius
+      fx.play(type,event)
+    }
+    if (type==='fired') {
+      const speed=Math.hypot(event.vx,event.vy,event.vz)||1
+      fx.play(type,{x:event.x+event.vx/speed*.7,y:event.y+event.vy/speed*.7,z:event.z+event.vz/speed*.7})
+    }
+    if (type==='terrainChanged' && state.shots[0]?.weapon==='digger') {
+      fx.play('dig',event.carve)
+      audio.play('dig')
+    }
+    if (type==='damaged') {
+      actors[i].hurt.textContent='−'+Math.round(event.amount)
+      actors[i].hurtFor=1.4
+      fx.play(type,{x:u.x,y:u.y+1,z:u.z})
+    }
+    if (type==='died') {
+      fx.play(type,{x:u.x,y:u.y+.8,z:u.z})
+      room.message(event.id.toUpperCase()+' · '+words.causes[event.cause])
+    }
+    if (type==='turnStarted') {
+      fx.play(type,{x:u.x,y:u.y+.1,z:u.z})
+      announce(event.team)
+      if (event.turn>1 && !state.teams.some(t=>t.computer)) room.message(words.pass(state.teams[event.team].name))
+    }
+    audio.play(type)
+  }
   function render(now) {
     const dt=Math.min(.1,(now-(previous??now))/1000)
     previous=now
@@ -205,19 +236,10 @@ export function mount(root, room) {
       accumulator-=1/60
       for (const event of step(state)) {
         if (event.type==='terrainChanged') for (const id of event.chunks) changed.add(id)
-        if (event.type==='exploded') {
-          impact=new T.Vector3().copy(event)
-          blast.position.copy(event)
-          blast.userData.radius=event.radius
-          burst=.45
-        }
+        happened(event)
       }
     }
     changed.forEach(land.rebuild)
-    burst=Math.max(0,burst-dt)
-    blast.visible=burst>0
-    blast.scale.setScalar((blast.userData.radius||1)*(reduced.matches ? .6 : 1-burst*2))
-    blast.material.opacity=burst*2
     if (width!==root.clientWidth || height!==root.clientHeight) {
       width=root.clientWidth
       height=root.clientHeight
@@ -227,9 +249,14 @@ export function mount(root, room) {
       camera.updateProjectionMatrix()
     }
     state.units.forEach((u,i)=>{
-      actors[i].visible=u.alive
-      actors[i].position.copy(u).y+=.8
-      actors[i].rotation.y=u.yaw
+      const a=actors[i], p=a.root.position, mine=aim && u.id===state.active
+      const moved=Math.hypot(u.x-p.x,u.z-p.z)
+      a.root.visible=u.alive
+      p.copy(u)
+      a.shadow.visible=!u.falling
+      a.stride=u.falling ? 1 : moved>.0005 && moved<1 ? (a.stride+moved*4.5)%(Math.PI*2) : moved<.0005 && !reduced.matches ? a.stride*Math.exp(-12*dt) : a.stride
+      a.root.rotation.y=mine ? aim.yaw : u.yaw
+      a.pose(a.stride,mine ? aim.pitch : 0)
     })
     const shot=state.shots[0]
     const initial=lastTurn===-1
@@ -244,23 +271,44 @@ export function mount(root, room) {
     const disabled=!playable()
     if (endTurn.disabled!==disabled) endTurn.disabled=disabled
     ring.visible=playable()
-    ring.position.copy(actor().position).y-=.65
-    ball.visible=!!shot
-    if (shot) ball.position.copy(shot)
+    ring.position.copy(actor().root.position).y+=.08
+    for (const [name,model] of Object.entries(shots)) {
+      model.visible=shot?.weapon===name
+      if (!model.visible) continue
+      model.position.copy(shot)
+      if (Math.hypot(shot.vx,shot.vy,shot.vz)>.5) model.lookAt(shot.x+shot.vx,shot.y+shot.vy,shot.z+shot.vz)
+      if (name==='grenade') model.rotateX(now*.012)
+      if (name==='digger') model.rotateZ(now*.01)
+    }
+    puff+=dt
+    if (shot && puff>.03) { puff=0; fx.play(shot.weapon,shot) }
     if (input.frozen()) desired=yaw
     if (!input.frozen()) {
       const blend=initial || reduced.matches ? 1 : 1-Math.exp(-6*dt)
       yaw+=Math.atan2(Math.sin(desired-yaw),Math.cos(desired-yaw))*blend
-      target.copy(actor().position)
+      target.copy(actor().root.position).y+=.8
       target.x-=Math.sin(yaw)*2.5
       target.z-=Math.cos(yaw)*2.5
-      if (!reduced.matches && (shot || impact)) target.copy(shot || impact)
+      if (!reduced.matches && (shot || impact && state.phase!=='over')) target.copy(shot || impact)
       focus.lerp(target,blend)
       offset.setFromSphericalCoords(10,Math.PI/2-tilt,yaw)
       camera.position.copy(focus).add(offset)
       camera.lookAt(focus)
     }
-    sky.position.copy(camera.position)
+    backdrop(camera)
+    fx.tick(dt,canvas.height)
+    state.units.forEach((u,i)=>{
+      const a=actors[i]
+      point.copy(a.root.position)
+      point.y+=1.85
+      point.project(camera)
+      const hidden=!u.alive || Math.abs(point.z)>1
+      if (a.mark.hidden!==hidden) a.mark.hidden=hidden
+      if (!hidden) a.mark.style.transform=`translate(${((point.x+1)*width/2).toFixed(1)}px,${((1-point.y)*height/2).toFixed(1)}px)`
+      if (a.shown!==u.health) a.bar.style.setProperty('--health',(a.shown=u.health)+'%')
+      a.mark.classList.toggle('now',u.id===state.active)
+      if (a.hurtFor>0 && (a.hurtFor-=dt)<=0) a.hurt.textContent=''
+    })
     renderer.render(scene,camera)
     frames++
     if (now-start>=1000) {
@@ -274,12 +322,18 @@ export function mount(root, room) {
     const wind=Math.hypot(state.wind.x,state.wind.z)
     const angle=Math.atan2(state.wind.z,state.wind.x)+yaw
     arrow.style.transform='rotate('+angle+'rad)'
-    const hp=team=>state.units.filter(u=>u.team===team).map(u=>u.health).join('·')
-    label(health,`Blue ${hp(0)} | Red ${hp(1)}`)
-    label(clock,`${wind.toFixed(1)} | ${Math.ceil(state.ticksLeft/60)}s · ${fps} fps`)
-    label(action,state.phase==='over' ? (state.winner==null?'Draw':state.teams[state.winner].name+' wins') :
-      aim ? `${input.powerLocked()?"Locked ":""}${Math.round(aim.power*100)}%  ·  ${Math.round(aim.pitch*180/Math.PI)}° · ${range.toFixed(1)} m` :
-      shot ? 'In flight' : state.teams[unit().team].name+(playable()?' • Pull the robot to aim':' • Waiting'))
+    const hp=team=>state.units.filter(u=>u.team===team).reduce((sum,u)=>sum+Math.ceil(u.health),0)
+    label(health,`${hp(0)} : ${hp(1)}`)
+    label(clock,`${wind.toFixed(1)} · ${fps} fps`)
+    const left=Math.ceil(state.ticksLeft/60)
+    if (timer.textContent!==String(left)) {
+      timer.textContent=left
+      timer.style.setProperty('--left',left/45*100+'%')
+      timer.classList.toggle('late',left<=10)
+    }
+    label(action,state.phase==='over' ? (state.winner==null?words.draw:words.wins(state.teams[state.winner].name)) :
+      aim ? `${input.powerLocked()?words.locked+" ":""}${Math.round(aim.power*100)}%  ·  ${Math.round(aim.pitch*180/Math.PI)}° · ${range.toFixed(1)} m` :
+      shot ? words.flight : state.phase!=='aim' ? words.settle : state.teams[unit().team].computer ? words.waiting : words.ready)
     weapons.forEach(b=>{
       const selected=b.dataset.weapon===unit().weapon
       if (b.getAttribute('aria-pressed')!==String(selected)) b.setAttribute('aria-pressed',selected)
@@ -290,6 +344,10 @@ export function mount(root, room) {
   return {input,turn,dispose(){
     cancelAnimationFrame(frame)
     land.dispose()
+    ground.dispose()
+    audio.dispose()
+    root.removeEventListener('pointerup',wake)
+    root.removeEventListener('click',wake)
     scene.traverse(o=>{
       o.geometry?.dispose()
       o.material?.dispose()
