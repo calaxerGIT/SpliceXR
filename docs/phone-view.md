@@ -184,6 +184,14 @@ All three are in the shortcuts row.
 
 To keep your own arrangement, tap **Save**, then a name. The ✕ beside a saved name brings the standard one back. A layout never starts a program: it says which ones are not open. Apps that are not part of it go back to the PC's desktop. Layouts are stored on the phone only.
 
+**Workspace spheres.** A sphere holds the same things as a layout, but no place in the room. Tap **Save**, then **New sphere**, to keep the screens that are out, their sizes and how they stand around each other. Then, in Layouts:
+
+- Drag a sphere into the room. Outlines show where each screen will land. Let go and they open around that spot, with the same angles between them.
+- Tap it to open it in the middle of the view. Tap again to put its screens away.
+- To change one, arrange the screens and choose it under **Save**. All screens that are on are saved. The ✕ there deletes it.
+
+Screens outside the sphere stay out. Near an edge the whole group moves over. Windows that are closed on the PC are named, not started. Spheres are stored on the phone only, under `splice-spheres`: per screen `y` and `p` in degrees from the group's middle, `k` for size, and its `w` and `h`. `node tools/check_spheres.cjs` checks the geometry.
+
 **Hide everything** (the crossed-out eye) covers all screens, stops loading them, lets go of the mouse and ignores your hands. The live view for friends goes dark too. It stays on after a reload, until you tap **Show my screens**. The PC keeps capturing its own monitors in its memory, but nothing is sent to the phone or the live view.
 
 **Speed** shows, for the selected screen, how many new pictures arrive each second, how much data that is, how long the PC's first answer takes without its waiting time (reply) and how long the picture then takes to download and unpack (load), then how fast the PC takes and packs them. A still screen correctly shows 0 pictures a second.
