@@ -336,4 +336,6 @@ To try it, on the PC in `senders`:
 
 Pictures are dropped before encoding and never after, since each H.264 picture builds on the last one. There are no B-frames, the encoder's buffer holds one picture, and key pictures are made at the start and when the phone lost something. These methods come from [Vibepollo](https://github.com/Nonary/Vibepollo) (GPLv3).
 
+**Delay and adapting:** the `streams` and `health` topics say for a screen that plays as video how old its pictures are when they are encoded, how long encoding and waiting to be sent take, the round trip, jitter and loss (RTCP), and which encoder is used (`splicesend/latency.py`). The viewer adds its jitter buffer, decoding, dropped pictures and rate through `streams/report` (`room/rtc-stats.js`). `basis` says which numbers are measured and which are estimates: the way to the phone is half the round trip. Loss, a growing round trip or a viewer that falls behind lower the bitrate and the pictures a second at once, and they rise slowly. With two viewers, the screen that is in use gives way last. An encoder that stops working while video plays is replaced by the next one.
+
 **Checked:** Chrome on Linux over 127.0.0.1 with the processor's encoder. **Not checked:** iPhone Safari, a real Tailscale link or Windows Firewall, any graphics card's encoder.

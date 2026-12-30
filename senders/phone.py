@@ -269,8 +269,8 @@ class Phone(Handler):
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
-        if self.path == "/halo/tracking.js":
-            return self.reply((ROOM / "tracking.js").read_bytes(), 200, "text/javascript")
+        if self.path in ("/halo/tracking.js", "/halo/rtc-stats.js"):
+            return self.reply((ROOM / self.path[6:]).read_bytes(), 200, "text/javascript")
         if self.path == "/speed":
             return self.reply(json.dumps(self.server.speed.now()).encode())
         if self.path.startswith("/hands/") and self.path[7:] in TYPES:

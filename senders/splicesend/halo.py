@@ -89,9 +89,12 @@ class Halo:
         self.catalog = catalog if catalog is not None else Catalog(self.store) if srv.apps else None
         # What is playing is part of the "sound" permission, like the wrist player.
         self.media = media if media is not None else Media(mixer=srv.mixer) if srv.music else None
-        self.health = Health(srv.speed.now, lambda: [s for source in srv.speed.sources for s in source()], machine)
+        self.health = Health(srv.speed.now, lambda: [s for source in srv.speed.sources for s in source()], machine,
+                             lambda: srv.video)
         self.assist = Assist(self.consent, lambda state: self.hub.publish("ai", state), self._look, self._act, self._alive)
         self.lease = Lease(lambda: srv.mouse and srv.mouse.release())
+        if srv.video:
+            srv.video.chosen = lambda: self.lease.state()["slot"]
         for topic, read, every in (("streams", self._streams, 1), ("health", self.health.read, 1), ("devices", self._devices, 2)):
             self.hub.source(topic, read, every)
         if srv.apps:
