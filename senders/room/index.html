@@ -878,14 +878,17 @@ async function usePlan(n){
  for(const k of Object.keys(L.at)){spots[k]=L.at[k]}
  if(L.tidy)spots={};keepSpots();spotsTall=L.tall?{...L.tall}:{};try{localStorage.setItem('splice-spots-tall',JSON.stringify(spotsTall))}catch{}
  if(L.out){
-  for(const s of [...pops.values()])if(!L.out.includes(s.n.replace(/ \d+$/,'')))await sendBack(s)
-  const want=L.out.filter(a=>![...pops.values()].some(s=>s.n===a))
+  const called=(s,a)=>s.n===a||s.n.replace(/ \d+$/,'')===a // two windows of one name are X and X 2, and stand twice in out
+  for(const s of [...pops.values()])if(!L.out.some(a=>called(s,a)))await sendBack(s)
+  const want=[...new Set(L.out)].flatMap(a=>Array(Math.max(0,L.out.filter(b=>b===a).length-[...pops.values()].filter(s=>called(s,a)).length)).fill(a))
   if(want.length&&window.spliceApps)try{
    const list=await appRequest('apps',null,me)
    for(const a of want){const w=list.find(w=>!w.out&&(GROUP[a]?w.group===GROUP[a]:!w.group&&shortName(w.title)===a||shortName(w.title)===a||w.browser&&pageName(w.title)===a))
     if(!w){missing.push(a);continue}
+    w.out=true
     const got=await appRequest('popout',w.id,me);if(me!==planning)return;popped(got,s=>{if(s.n===L.main)select(S.indexOf(s));if(fit)seeAll()})}
-  }catch(e){if(me!==planning)return;hint(e.message||'The PC did not answer');missing=missing.concat(want)}}
+  }catch(e){if(me!==planning)return;hint(e.message||'The PC did not answer');missing=missing.concat(want)}
+  missing=[...new Set(missing)]}
  if(me!==planning)return
  const on=new Set(L.on);if(L.main&&missing.includes(L.main))on.add('PC 1')
  if(![...on].some(n=>S.some(s=>s.n===n&&!s.none))&&!pops.size)on.add('PC 1')

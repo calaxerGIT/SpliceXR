@@ -229,6 +229,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as home:
         page.set_default_timeout(5000)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: logs.append(m.text))
+
+        def inside(route):       # the room's own parts, which the page keeps to itself
+            answer, mark = route.fetch(), "Halo.spaces={snapshot,planOf}"
+            assert mark in answer.text()
+            route.fulfill(response=answer, body=answer.text().replace(mark, "window.room={S,pops,popped,place,remember,select,usePlan,sendBack};" + mark))
+        page.route(pc.url + "/", inside)
         page.goto(pc.url)
         page.wait_for_function("Halo.link.live")
         return page
@@ -395,6 +401,30 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as home:
     until(lambda: page.evaluate(now) == first, f"not the same again: {page.evaluate(now)} {first}")
     assert pc.post("workspaces")["data"]["active"] == w["id"] and not page.evaluate("window.hacked")
     said("a space comes back exactly: places, sizes, what is on and which windows are out")
+
+    # Two windows of one name come back as two, each to its place. Focus keeps the second one
+    pc.apps.cards.append(dict(pc.apps.cards[2], id="w9"))
+    outs = "()=>[...room.pops.values()].map(s=>s.n).sort()"
+    for card in ("w2", "w9"):
+        page.evaluate("one=>room.popped(one)", pc.popouts.open(card))
+    until(lambda: page.evaluate("room.S.filter(s=>s.pop).length") == 3, "the twins are not in the room")
+    page.evaluate("()=>{for(const[n,at]of[['Notes',[-20,10,.7]],['Notes 2',[25,-12,1.1]]]){const s=room.S.find(s=>s.n===n);[s.y,s.p,s.k]=at;room.place(s);room.remember(s)}}")
+    twins = page.evaluate("()=>JSON.parse(JSON.stringify(Halo.spaces.snapshot()))")
+    pair = pc.post("workspaces/save", name="Twins", panels=twins["panels"], prefs=twins["prefs"])
+    assert pair["ok"], pair
+    page.evaluate("()=>{room.select(room.S.findIndex(s=>s.n==='Notes 2'));return room.usePlan('Focus')}")
+    assert page.evaluate(outs) == ["Notes 2"], page.evaluate(outs)
+    page.evaluate("async()=>{for(const s of [...room.pops.values()])await room.sendBack(s)}")
+    assert page.evaluate(outs) == [] and not pc.popouts.at
+    go(page, "Spaces")
+    space(page, "Twins")
+    until(lambda: page.evaluate("room.S.filter(s=>s.pop).map(s=>s.n).sort()") == ["Ableton", "Notes", "Notes 2"], page.evaluate(outs))
+    until(lambda: page.evaluate("['Notes','Notes 2'].map(n=>{const s=room.S.find(s=>s.n===n);return [s.y,s.p,s.k]})") == [[-20, 10, .7], [25, -12, 1.1]], "a twin is elsewhere")
+    said("two windows of one name come back as two, and Focus keeps the second")
+    pc.post("workspaces/delete", id=pair["data"]["id"])
+    go(page, "Spaces")
+    space(page, "Studio")
+    until(lambda: page.evaluate(outs) == ["Ableton"] and page.evaluate(now) == first, "Studio is not as it was")
 
     go(page, "Spaces")
     space(page, "Reading")

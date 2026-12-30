@@ -243,7 +243,7 @@ function planOf(w){
   const[x,up,z]=p.position,far=Math.hypot(x,up,z),b=p.ext?.base,a=p.size[0]/p.size[1]
   const base=Array.isArray(b)&&b[0]>0?b[0]:Math.min(560,(n===4||n===5?372:315)*a)
   L.at[name]=spotOf(far?[between(Math.atan2(x,-z)/rad,-75,75),between(Math.asin(up/far)/rad,-32,32),between(p.size[0]*METRE/base*(R/METRE/far),.4,3)]:[0,0,1])
-  if(p.visible){const short=name.replace(/ \d+$/,'');if(!pop)L.on.push(name);else if(!L.out.includes(short))L.out.push(short)}
+  if(p.visible){const short=name.replace(/ \d+$/,'');if(pop)L.out.push(short);else L.on.push(name)}
  }
  const page=w.prefs?.page||{},tall=page.tall&&typeof page.tall==='object'?page.tall:{}
  for(const[k,v]of Object.entries(tall))if(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))L.tall[k]=v
