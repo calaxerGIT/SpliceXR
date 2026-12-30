@@ -1,5 +1,6 @@
 import * as T from './three.module.min.js'
 import {glare} from './shapes.js'
+import {sun} from './light.js'
 
 // Pooled, instanced and unlit: at most three draw calls for all particles, one for all tracers, plus one for each ring. Nothing is
 // created during play. A skin says what each moment looks like.
@@ -17,11 +18,20 @@ export function effects(scene, table, calm, world) {
     g.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3))
     g.setIndex([0,1,2,0,2,3])
     for (const [name,array] of Object.entries(arrays)) g.setAttribute(name,new T.InstancedBufferAttribute(array,array.length/size).setUsage(T.DynamicDrawUsage))
-    const mesh=new T.Mesh(g,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:additive ? T.AdditiveBlending : T.NormalBlending,
-      vertexShader:`attribute vec3 spot,tint;attribute vec2 look;varying vec2 at;varying vec4 c;
-        void main(){at=position.xy;c=vec4(tint,look.y);vec4 p=modelViewMatrix*vec4(spot,1.);p.xy+=position.xy*look.x*.5;gl_Position=projectionMatrix*p;}`,
-      fragmentShader:`varying vec2 at;varying vec4 c;void main(){float d=length(at);if(d>1.)discard;
-        gl_FragColor=vec4(c.rgb,c.a*${additive ? 'pow(1.-d,1.6)' : 'smoothstep(1.,.35,d)*.8'});
+    const mesh=new T.Mesh(g,new T.ShaderMaterial({transparent:true,depthWrite:false,blending:additive ? T.AdditiveBlending : T.NormalBlending,uniforms:additive ? {} : {sunWay:sun.sunWay,sunTint:sun.sunTint,glareAt:glare.at,glareTint:glare.tint},
+      vertexShader:`attribute vec3 spot,tint;attribute vec2 look;varying vec2 at;varying vec4 c;${additive ? '' : 'uniform vec3 sunWay;varying vec4 lamp;varying vec3 where;'}
+        void main(){at=position.xy;${additive ? '' : 'where=spot;lamp=vec4((viewMatrix*vec4(sunWay,0.)).xyz,max(0.,dot(normalize(spot-cameraPosition),sunWay)));'}c=vec4(tint,look.y);vec4 p=modelViewMatrix*vec4(spot,1.);p.xy+=position.xy*look.x*.5;gl_Position=projectionMatrix*p;}`,
+      fragmentShader:additive ? `varying vec2 at;varying vec4 c;void main(){float d=length(at);if(d>1.)discard;
+        gl_FragColor=vec4(c.rgb,c.a*pow(1.-d,1.6));
+        #include <colorspace_fragment>
+      }` : `varying vec2 at;varying vec4 c,lamp;varying vec3 where;uniform vec3 sunTint,glareTint;uniform vec4 glareAt;
+        float r(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+        float v(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(r(i),r(i+vec2(1.,0.)),f.x),mix(r(i+vec2(0.,1.)),r(i+vec2(1.)),f.x),f.y);}
+        void main(){float d=length(at);if(d>1.)discard;      // a puff with a ragged edge, a lit side, and light through its thin parts
+        vec2 p=at*2.1+fract(where.xz*.13)*7.;float n=v(p)*.62+v(p*2.3)*.38,thick=smoothstep(1.,.2,d+(n-.5)*.75);
+        vec3 up=vec3(at,sqrt(max(0.,1.-d*d)));float side=dot(normalize(up+vec3(n-.5)),lamp.xyz)*.5+.5,k=max(0.,1.-distance(where,glareAt.xyz)/glareAt.w);
+        vec3 lit=c.rgb*(.3+1.15*side*side)+sunTint*c.rgb*pow(lamp.w,4.)*(1.-thick)*2.+c.rgb*glareTint*k*k;
+        gl_FragColor=vec4(lit,c.a*thick*.82);
         #include <colorspace_fragment>
       }`}))
     mesh.frustumCulled=false
@@ -42,7 +52,7 @@ export function effects(scene, table, calm, world) {
     }
   }
   function chips() {
-    const mesh=new T.InstancedMesh(new T.TetrahedronGeometry(.62),new T.MeshBasicMaterial({toneMapped:false}),POOL.chip)
+    const mesh=new T.InstancedMesh(new T.TetrahedronGeometry(.45),new T.MeshLambertMaterial({flatShading:true}),POOL.chip)
     const m=new T.Matrix4(), q=new T.Quaternion(), e=new T.Euler(), at=new T.Vector3(), size=new T.Vector3(), c=new T.Color()
     mesh.setColorAt(0,c)
     mesh.frustumCulled=false

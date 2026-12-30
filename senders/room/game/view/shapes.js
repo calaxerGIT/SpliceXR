@@ -1,4 +1,5 @@
 import * as T from './three.module.min.js'
+import {BEAMS,lightwork} from './light.js'
 
 // Joins simple shapes into one mesh with colours in its vertices, so a whole model costs one draw call.
 // parts: [geometry, colour, [x,y,z], [turn x,y,z]?, [scale x,y,z]?, bone?]
@@ -97,6 +98,26 @@ export function simpler(make,least=.05) {     // least: parts smaller than this 
   try { return make() } finally { coarse=0 }
 }
 
+/** Lets a model cast the shadow of a simpler one: both lie in one geometry, and each pass draws its own part. */
+export function castAs(mesh, plain) {
+  const g=mesh.geometry
+  if (!g.userData.parts) {
+    const own=g.attributes.position.count, from=g.index.count
+    for (const name in g.attributes) {
+      const a=g.attributes[name], b=plain.attributes[name], all=new a.array.constructor(a.array.length+b.array.length)
+      all.set(a.array)
+      all.set(b.array,a.array.length)
+      g.setAttribute(name,new T.BufferAttribute(all,a.itemSize,a.normalized))
+    }
+    g.setIndex([...g.index.array,...Array.from(plain.index.array,i=>i+own)])
+    g.userData.parts=[from,plain.index.count]
+    g.setDrawRange(0,from)
+  }
+  const [from,rest]=g.userData.parts
+  mesh.onBeforeShadow=()=>g.setDrawRange(from,rest)
+  mesh.onAfterShadow=()=>g.setDrawRange(0,from)
+}
+
 /** A box with rounded edges that light runs smoothly over. `top` makes it narrower upwards. */
 export function soft(w,h,d,r=.02,top=1) {
   if (coarse || r<.0115) return new T.BoxGeometry(w,h,d)  // too small to see the bend
@@ -157,11 +178,13 @@ export function paint(rim=0, strength=0) {
   material.onBeforeCompile=s=>{
     s.uniforms.rim=colour
     lamp(s.uniforms)
+    lightwork(s.uniforms)
     s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 finish;varying vec4 look;varying vec3 spot;varying float sky;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\nlook=finish;spot=position;{vec3 o=normal;\n#ifdef USE_INSTANCING\no=mat3(instanceMatrix)*o;\n#endif\nsky=normalize(mat3(modelMatrix)*o).y;}')
     s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
       ${GLARE}
-      uniform vec3 rim;varying vec4 look;varying vec3 spot;varying float sky;float grime,relief,rubbed;
+      ${BEAMS}
+      uniform vec3 rim;varying vec4 look;varying vec3 spot;varying float sky;float grime,relief,rubbed;vec3 diffuse0;
       float speck(vec3 p){return fract(sin(dot(p,vec3(12.99,78.23,37.72)))*43758.55);}
       float dirt(vec3 p){vec3 i=floor(p),f=fract(p);f*=f*(3.-2.*f);vec2 e=vec2(0.,1.);
         return mix(mix(mix(speck(i),speck(i+e.yxx),f.x),mix(speck(i+e.xyx),speck(i+e.yyx),f.x),f.y),mix(mix(speck(i+e.xxy),speck(i+e.yxy),f.x),mix(speck(i+e.xyy),speck(i+e.yyy),f.x),f.y),f.z);}`)
@@ -185,13 +208,20 @@ export function paint(rim=0, strength=0) {
           rubbed=smoothstep(22.,60.,bend)*smoothstep(.3,.62,fleck)*close*(1.-grime);
           diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.5+vec3(.085,.083,.08),rubbed*.75);
           relief=mix(.5,fleck,close*.35);diffuseColor.rgb*=.93+.14*fleck;}
-        diffuseColor.rgb*=.45+.55*look.w;}`)
+        diffuseColor.rgb*=.45+.55*look.w;}
+      diffuse0=diffuseColor.rgb;`)
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(mix(look.x,.95,grime*.6),.38,rubbed*.7);')
-      .replace('#include <metalnessmap_fragment>','float metalnessFactor=max(look.y*(1.-.5*grime),rubbed*.6);')
+      .replace('#include <metalnessmap_fragment>','float metalnessFactor=max(max(0.,look.y)*(1.-.5*grime),rubbed*.6);')
       .replace('#include <normal_fragment_maps>',`{vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition),r1=cross(py,normal),r2=cross(normal,px);float k=dot(px,r1);
         vec3 lean=sign(k)*(dFdx(relief)*r1+dFdy(relief)*r2)*.014;normal=normalize(abs(k)*normal-lean);}`)
       .replace('#include <aomap_fragment>','reflectedLight.indirectDiffuse*=look.w;reflectedLight.indirectSpecular*=look.w*look.w;')
-      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=rim*look.w*max(0.,sky*.5+.5)*pow(1.-saturate(dot(normal,normalize(vViewPosition))),4.)+vColor*max(0.,look.z)+diffuseColor.rgb*lit((vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition);')
+      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=rim*look.w*max(0.,sky*.5+.5)*pow(1.-saturate(dot(normal,normalize(vViewPosition))),4.)+vColor*max(0.,look.z)+through();')
+      .replace('void main() {',`vec3 through(){       // flashes, and sunlight that passes through leaves (metalness below zero) and a little through cloth
+        vec3 at=(vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition,c=diffuse0*lit(at);
+        float thin=look.y<-.5?1.:look.z<-.5?.22:0.;if(thin<=0.)return c;
+        vec3 eye=normalize(at-cameraPosition),n=normalize((vec4(normalize(vNormal),0.)*viewMatrix).xyz);float back=max(0.,dot(eye,sunWay)),behind=max(0.,.25-dot(n,sunWay))*.8;
+        return c+diffuse0*vec3(1.25,1.15,.55)*sunTint*thin*look.w*(behind*.7+pow(back,3.)*1.6)*sunny(at+sunWay*.35);}
+      void main() {`)
   }
   return material
 }

@@ -1,10 +1,11 @@
 // What lies far away: three rows of ridges in the haze, radar stations on them, and dust in the air. They stand still in the world
 // while the sky travels with the camera, so near and far slide past each other. All of it is unlit and small: a few draw calls.
 import * as T from '../../three.module.min.js'
+import {BEAMS,lightwork} from '../../light.js'
 
-const ROWS=[[88,0x454c4d,-6,17,3],[106,0x626968,-3,24,8],[124,0x858a85,2,34,15]], ROUND=96      // distance, colour, lowest and highest crest, seed
-const HAZE=new T.Color(0xa19f94), GLOW=0xff5a3c
-const crest=(a,seed)=>.5+.22*Math.sin(a*3+seed)+.16*Math.sin(a*7+seed*2.3)+.09*Math.sin(a*17+seed*5)+.05*Math.sin(a*41+seed)
+const ROWS=[[88,0x454c4d,-6,17,3],[106,0x626968,-3,24,8],[124,0x858a85,2,34,15]], ROUND=170      // distance, colour, lowest and highest crest, seed
+const HAZE=new T.Color(0xb3a78e), GLOW=0xff5a3c
+const crest=(a,seed)=>.5+.22*Math.sin(a*3+seed)+.16*Math.sin(a*7+seed*2.3)+.09*Math.sin(a*17+seed*5)+.06*Math.sin(a*41+seed)+.05*Math.abs(Math.sin(a*29+seed*3))+.03*Math.sin(a*83+seed*7)
 export function horizon(scene) {
   const position=[], colour=[], index=[], tint=new T.Color(), feet=new T.Color()
   for (const [far,paint,low,high,seed] of ROWS) {
@@ -61,9 +62,10 @@ export function horizon(scene) {
   for (let i=0;i<specks.length;i++) specks[i]=Math.random()*SIZE
   const cloud=new T.BufferGeometry()
   cloud.setAttribute('position',new T.BufferAttribute(specks,3))
-  const dust=new T.Points(cloud,new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{move,scale},
-    vertexShader:`uniform vec3 move;uniform float scale;varying float a;void main(){
-      vec3 p=mod(position+move-cameraPosition,${SIZE}.)-${SIZE/2}.;float far=length(p);a=smoothstep(${SIZE/2}.,9.,far)*smoothstep(1.5,5.,far);
+  const dust=new T.Points(cloud,new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:lightwork({move,scale}),
+    vertexShader:`${BEAMS}
+    uniform vec3 move;uniform float scale;varying float a;void main(){
+      vec3 p=mod(position+move-cameraPosition,${SIZE}.)-${SIZE/2}.;float far=length(p);a=smoothstep(${SIZE/2}.,9.,far)*smoothstep(1.5,5.,far);vec3 to=p/far;a*=(.25+1.5*pow(max(0.,dot(to,sunWay)),3.)+.35)*(.2+.8*sunny(p+cameraPosition));
       vec4 v=viewMatrix*vec4(p+cameraPosition,1.);gl_Position=projectionMatrix*v;gl_PointSize=clamp(scale*(.8+fract(position.x*7.))*16./-v.z,1.,4.*scale);}`,
     fragmentShader:`varying float a;void main(){gl_FragColor=vec4(.83,.76,.62,a*.5);
       #include <colorspace_fragment>

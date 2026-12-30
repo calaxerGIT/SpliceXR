@@ -1,7 +1,8 @@
 // 2030 warfare: a training range on bright floating islands, seen through a tactical display. Looks, words and sounds only, all original.
 import * as T from '../../three.module.min.js'
 import {horizon} from './horizon.js'
-import {GLARE,detail,isCoarse,lamp,loft,meld,paint,rig,soft} from '../../shapes.js'
+import {BEAMS,lightwork,skyCube,softShadows,sun} from '../../light.js'
+import {GLARE,castAs,detail,isCoarse,lamp,loft,meld,paint,rig,simpler,soft} from '../../shapes.js'
 
 const TEAM=[{main:0x2c5590,light:0x5cc4e0,css:'#7fc0ea'},{main:0xa8401f,light:0xf0a040,css:'#f08a60'}]
 const ARMOUR=0x4a5560, DARK=0x1d252d, STEEL=0x8b98a3, AMBER=0xffb52e
@@ -11,7 +12,7 @@ const PLATE=0x62656a, BLACK=0x24272b, VEST=0x5d5746, STRAP=0x3b392f, CAMO=0x4a4d
 const KIT=0x4b4e41, TUBE=0x50554a, LENS=0x0d1218
 const CONCRETE=0x7f8385, WORN=0x606467, HAZARD=0xb8862a, LAMP=0xffd9a0
 const FINISH={[CONCRETE]:[.88,0,0],[WORN]:[.92,0,0],[HAZARD]:[.6,0,0],[LAMP]:[.4,0,1.8],[STEEL]:[.32,1,0],[AMBER]:[.5,0,.9],[TEAM[0].light]:[.5,0,1.5],[PLATE]:[.4,1,0],
-  [ARMOUR]:[.5,.25,0],[KIT]:[.62,0,0],[TUBE]:[.55,.2,0],[LENS]:[.08,.3,0],[DARK]:[.7,0,0],[CAMO]:[.7,0,-1],[VEST]:[.7,0,-2],[STRAP]:[.7,0,-2],[WOOL]:[.7,0,-2],[BLACK]:[.55,0,0],[GLOVE]:[.6,0,0],[LEAF]:[.7,0,0],[LEAF2]:[.7,0,0],[BARK]:[.7,0,0],
+  [ARMOUR]:[.5,.25,0],[KIT]:[.62,0,0],[TUBE]:[.55,.2,0],[LENS]:[.08,.3,0],[DARK]:[.7,0,0],[CAMO]:[.7,0,-1],[VEST]:[.7,0,-2],[STRAP]:[.7,0,-2],[WOOL]:[.7,0,-2],[BLACK]:[.55,0,0],[GLOVE]:[.6,0,0],[LEAF]:[.7,-1,0],[LEAF2]:[.7,-1,0],[BARK]:[.7,0,0],
   [TEAM[0].main]:[.5,0,0],[TEAM[1].main]:[.5,0,0]}
 
 const words={
@@ -233,32 +234,26 @@ const css=`
 @media(max-width:430px){#sky output .strip{min-width:60px}#sky .windfrom,#sky .wind small{display:none}}
 `
 
-const SKY={high:0x6b7780,middle:0xa8a493,low:0xd6c5a3,under:0xa1937b}     // a hazy, dusty afternoon
+const SKY={high:0x3f5870,middle:0x8b979f,low:0xc9b792,under:0x8d8474,lit:0xfff0d6,shade:0x6a7480}, BEAM=.55     // a hazy, dusty afternoon
 // How the light is shared out. The environment map and the hemisphere light are both sky light, so when one is up the
 // other is down: Lambert ground (low) cannot use the map, and standard ground (medium, high) takes most of it from there.
-const LIGHT={low:{sky:2.6,map:.12},medium:{sky:.35,map:.8},high:{sky:.35,map:.8}}
+const LIGHT={low:{sky:2.6,map:.12},medium:{sky:.5,map:1},high:{sky:.5,map:1}}
 function backdrop(scene, renderer) {
   renderer.toneMapping=T.ACESFilmicToneMapping
-  renderer.toneMappingExposure=1.05
+  renderer.toneMappingExposure=1.5
   renderer.shadowMap.enabled=true
-  // Shadow edges: 5 samples turned a little differently for every pixel instead of the 17 of the built-in filter. Grainy and cheap.
-  T.ShaderChunk.shadowmap_pars_fragment=T.ShaderChunk.shadowmap_pars_fragment.replace(/#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif/,`#if defined( SHADOWMAP_TYPE_PCF )
-    float turn=6.2832*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))));vec2 a=vec2(cos(turn),sin(turn))*1.3/shadowMapSize,b=vec2(-a.y,a.x);
-    shadow=.2*(texture2DCompare(shadowMap,shadowCoord.xy,shadowCoord.z)+texture2DCompare(shadowMap,shadowCoord.xy+a,shadowCoord.z)+texture2DCompare(shadowMap,shadowCoord.xy-a,shadowCoord.z)
-      +texture2DCompare(shadowMap,shadowCoord.xy+b*.6,shadowCoord.z)+texture2DCompare(shadowMap,shadowCoord.xy-b*.6,shadowCoord.z));
-  #elif`)
   renderer.shadowMap.type=T.PCFShadowMap
   renderer.shadowMap.autoUpdate=false
   scene.fog=new T.Fog(0xc0b08f,18,120)
-  const sun=new T.DirectionalLight(0xffdcae,3.1)
+  const lamp0=new T.DirectionalLight(0xffdcae,3.1)
   const middle=new T.Vector3(0,15,0), box=new T.Vector3()
-  sun.position.set(-4,11,8).normalize().multiplyScalar(60).add(middle)
-  sun.target.position.copy(middle)
+  lamp0.position.set(-4,8.5,8).normalize().multiplyScalar(60).add(middle)
+  lamp0.target.position.copy(middle)
   const hemisphere=new T.HemisphereLight(0xcfd0c8,0x6b5a44,1)
-  scene.add(sun,sun.target,hemisphere)
+  scene.add(lamp0,lamp0.target,hemisphere)
   // The shadow camera is fitted to the islands once and never moves, so shadows do not crawl.
-  const cast=sun.shadow.camera
-  cast.position.copy(sun.position)
+  const cast=lamp0.shadow.camera
+  cast.position.copy(lamp0.position)
   cast.lookAt(middle)
   cast.updateMatrixWorld()
   const fit={left:0,right:0,top:0,bottom:0,near:99,far:0}
@@ -270,34 +265,35 @@ function backdrop(scene, renderer) {
   }
   Object.assign(cast,fit)
   cast.updateProjectionMatrix()
-  sun.shadow.mapSize.set(1536,1536)
-  sun.shadow.bias=-.0006
-  sun.shadow.normalBias=.05
-  const colour=c=>({value:new T.Color(c)})
-  const dome=new T.Mesh(ball(125,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
-    uniforms:{high:colour(SKY.high),middle:colour(SKY.middle),low:colour(SKY.low),under:colour(SKY.under),sun:{value:sun.position.clone().sub(middle).normalize()}},
+  lamp0.shadow.mapSize.set(1536,1536)
+  lamp0.shadow.bias=-.0006
+  lamp0.shadow.normalBias=.05
+  softShadows(fit.right-fit.left,fit.far-fit.near,1536)
+  sun.sunWay.value.copy(lamp0.position).sub(middle).normalize()
+  sun.beamMatrix.value=lamp0.shadow.matrix
+  const picture=skyCube(renderer,SKY)
+  const dome=new T.Mesh(ball(125,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,uniforms:lightwork({sky:{value:picture.texture},steps:{value:5}}),
     vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`varying vec3 d;uniform vec3 high,middle,low,under,sun;void main(){vec3 n=normalize(d);
-      vec3 c=n.y>0.?mix(mix(low,middle,smoothstep(0.,.28,n.y)),high,smoothstep(.2,.85,n.y)):mix(low,under,smoothstep(0.,-.45,n.y));
-      float s=max(0.,dot(n,sun));c+=vec3(1.,.8,.55)*(pow(s,60.)*.3+pow(s,8.)*.14);gl_FragColor=vec4(c,1.);
+    fragmentShader:`varying vec3 d;uniform samplerCube sky;uniform float steps;${BEAMS}
+      void main(){vec3 n=normalize(d);float s=max(0.,dot(n,sunWay));
+      vec3 c=textureCube(sky,n).rgb+sunTint*smoothstep(.99935,.99965,s)*22.+haze(cameraPosition,cameraPosition+n*52.,steps,gl_FragCoord.xy);gl_FragColor=vec4(c,1.);
+      #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`}))
   dome.renderOrder=1                           // after the ground, so only the sky that shows is painted
-  const copy=new T.Scene()                     // the same sky once more, small and blurred, for reflections and soft light
-  copy.add(dome)
-  const maker=new T.PMREMGenerator(renderer), map=maker.fromScene(copy,.02,1,200)
+  const maker=new T.PMREMGenerator(renderer), map=maker.fromCubemap(picture.texture)      // the same sky blurred, for reflections and soft light
   maker.dispose()
   scene.environment=map.texture
   scene.add(dome)
   // Clouds: one puffy shape drawn many times in a single call, unlit, drifting round the islands.
-  const puff=meld([[0,0,0,1],[1.1,-.15,.2,.75],[-1.15,-.1,-.1,.8],[.45,.5,-.2,.7],[-.5,.4,.3,.62],[2,-.35,0,.45],[-2,-.3,.1,.5]].map(([x,y,z,r])=>
+  const puff=meld([[0,0,0,1],[1.15,-.15,.2,.78],[-1.2,-.1,-.1,.82],[.45,.5,-.2,.7],[-.5,.4,.3,.62]].map(([x,y,z,r])=>
     [new T.IcosahedronGeometry(r,1),0xffffff,[x,y*.7,z],[0,0,0],[1,.72,.85]]),null).geometry
   const shade=puff.attributes.color, top=new T.Color(0xd3c8b2), base=new T.Color(0x978b78), mixed=new T.Color()
   for (let i=0;i<shade.count;i++) mixed.lerpColors(base,top,T.MathUtils.smoothstep(puff.attributes.position.getY(i),-.6,.45)).toArray(shade.array,i*3)
-  const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93,toneMapped:false}),13)
+  const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93,toneMapped:false}),7)
   const ring=new T.Group(), m=new T.Matrix4(), q=new T.Quaternion(), up=new T.Vector3(0,1,0)
-  for (let i=0;i<clouds.count;i++) {
-    const a=i*2.39996, below=i%3===0, r=below ? 30+i*2 : 78+(i*37%30), size=below ? 5+i%4 : 4+(i*13%6)
+  for (let i=0;i<clouds.count;i++) {        // below the islands only: the ones above are in the sky picture
+    const a=i*2.39996, below=true, r=30+i*6, size=5+i%4
     m.compose(new T.Vector3(Math.cos(a)*r,below ? -14-(i*7%9) : 4+(i*17%34),Math.sin(a)*r),q.setFromAxisAngle(up,-a+Math.PI/2),new T.Vector3(size*1.3,size,size))
     clouds.setMatrixAt(i,m)
   }
@@ -308,20 +304,28 @@ function backdrop(scene, renderer) {
   return {
     move(camera,dt,wind) {
       dome.position.copy(camera.position)
+      sun.beamMap.value=lamp0.shadow.map?.texture ?? null
+      if (!sun.beamMap.value) sun.beam.value=0
+      else if (lamp0.castShadow) sun.beam.value=BEAM
       far.move(dt,wind)
       ring.rotation.y+=dt*.004
     },
     level(name) {
-      sun.castShadow=name!=='low'
+      lamp0.castShadow=name!=='low'
       hemisphere.intensity=LIGHT[name].sky
       far.level(name,renderer.getPixelRatio())
       scene.environment=name==='low' ? null : map.texture
       scene.traverse(o=>{if (o.material?.isMeshStandardMaterial) o.material.envMapIntensity=LIGHT[name].map})
+      sun.beam.value=name==='low' ? 0 : BEAM
+      dome.material.uniforms.steps.value=name==='high' ? 10 : 5
       renderer.shadowMap.needsUpdate=true
     },
     dispose() {
       map.dispose()
-      sun.dispose()
+      picture.dispose()
+      sun.beamMap.value=null
+      sun.beam.value=0
+      lamp0.dispose()
       hemisphere.dispose()
       clouds.dispose()
     }
@@ -339,12 +343,14 @@ function ground() {
     material.onBeforeCompile=s=>{
       if (fine) s.uniforms.detail={value:textures.detail}
       lamp(s.uniforms)
+      if (fine) lightwork(s.uniforms)
       s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth,ao,burn;attribute vec3 way;varying vec3 baked;varying vec3 trod;varying vec3 at;varying vec3 up;')
         .replace('#include <begin_vertex>','#include <begin_vertex>\nbaked=vec3(depth,ao,burn);trod=way;at=position;up=normal;')
       s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
         ${fine ? '#define FINE\nuniform sampler2DArray detail;' : ''}
         ${pbr ? '#define SHINE' : ''}
         ${GLARE}
+        ${fine ? BEAMS : ''}
         varying vec3 baked;varying vec3 trod;varying vec3 at;varying vec3 up;float open,worn,layer,paved;vec3 side;
         float dots(vec3 p){return fract(sin(dot(floor(p),vec3(12.99,78.23,37.72)))*43758.55);}
         float wave(vec3 p){return sin(p.x*1.3+sin(p.z*.9)*1.4)*.5+sin(p.z*1.7+p.x*.6)*.5;}
@@ -401,6 +407,7 @@ function ground() {
         c=mix(c,vec3(.045,.036,.032),burnt*.9);worn=mix(worn,1.,burnt);
         diffuseColor.rgb=c*mix(.82,1.,baked.y);`)
         .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=diffuseColor.rgb*lit(at);')
+        .replace('#include <opaque_fragment>','#include <opaque_fragment>\n'+(fine ? `gl_FragColor.rgb+=haze(cameraPosition,at,${pbr ? '10.' : '5.'},gl_FragCoord.xy);` : ''))
         .replace('#include <roughnessmap_fragment>','float roughnessFactor=worn;')
         .replace('#include <normal_fragment_maps>',!fine ? '' : 'normal=normalize((viewMatrix*vec4(normalize(up)+lean*(1.2-.5*drift),0.)).xyz);')
         .replace('#include <aomap_fragment>',`reflectedLight.indirectDiffuse*=open*open${level==='medium' ? '*vec3(4.6,4.7,4.8)' : ''};     // medium: stands in for the light of the sky picture
@@ -438,6 +445,13 @@ function pieces() {
     g.computeVertexNormals()
     return g
   }
+  const pillow=(w,h,d)=>{                             // a filled sandbag: a coarse ball pressed towards a box
+    const g=new T.SphereGeometry(1,8,5), p=g.attributes.position, press=v=>Math.sign(v)*Math.abs(v)**.42
+    g.rotateY(Math.PI/8)
+    for (let i=0;i<p.count;i++) p.setXYZ(i,press(p.getX(i))*w/2,press(p.getY(i))*h/2,press(p.getZ(i))*d/2)
+    g.computeVertexNormals()
+    return g
+  }
   const crown=(size,x,y,r,fine=1)=>[leaves(r,fine),size%3 ? LEAF : LEAF2,[x,y,size%2 ? r*.35 : -r*.4],[size,size*2,0],[1,.8,1]]
   return {
     wall:[...wall,...stripes],
@@ -448,7 +462,7 @@ function pieces() {
     lamp:[[soft(1.7,1.5,1.3,.1,1.15),CONCRETE,[0,-1.5,-.45]],[soft(1.1,.24,.08,.03),DARK,[0,-1.5,.2]],[box(.94,.13,.04),LAMP,[0,-1.5,.245]]],
     // a corner block with heavy cables that sag to the next anchor
     cable:[[soft(1.5,1.1,1.5,.08),CONCRETE,[0,-.95,-.3]],[soft(.36,.42,.12,.03),PLATE,[0,-.9,.46]],[tube(.05,.05,.08,8),DARK,[0,-.9,.53],flat],
-      ...[0,1,2].map(i=>[new T.TorusGeometry(1.05+i*.13,.055,8,18,Math.PI),BLACK,[1.05+i*.05,-1.15-i*.08,.38-i*.1],[Math.PI,0,0],[1,1.25,1]]),[soft(.7,.6,1.1,.06),WORN,[2.15,-1.15,-.15]]],
+      ...[0,1,2].map(i=>[new T.TorusGeometry(1.05+i*.13,.055,6,14,Math.PI),BLACK,[1.05+i*.05,-1.15-i*.08,.38-i*.1],[Math.PI,0,0],[1,1.25,1]]),[soft(.7,.6,1.1,.06),WORN,[2.15,-1.15,-.15]]],
     scaffold:[...[-1.2,0,1.2].flatMap(x=>[rail(x,-4.6,-.5,.35),rail(x,-4.6,-.5,1.25)]),
       ...[-1.5,-2.9,-4.3].flatMap(y=>[[box(2.6,.07,1.05),ARMOUR,[0,y,.8]],[box(2.6,.05,.05),STEEL,[0,y+.8,1.25]],[box(2.6,.05,.05),HAZARD,[0,y+.42,1.25]]]),
       ...[-1.2,0,1.2].flatMap(x=>[-1.4,-2.8].map(y=>[box(.06,.06,1.6),STEEL,[x,y,.1]])),
@@ -456,14 +470,14 @@ function pieces() {
     column:[[tube(.62,.8,1.4,9),CONCRETE,[0,.2,0]],[tube(.5,.62,2.2,9),CONCRETE,[0,-1.4,0]],[tube(.68,.68,.22,9),STEEL,[0,-.55,0]],[tube(.36,.5,.5,12),DARK,[0,-2.7,0]],[tube(.24,.3,.14,12),LAMP,[0,-3,0]]],
     barrier:[[soft(1.95,1,1.3,.09,.82),CONCRETE,[0,.44,0]],[box(1.2,.05,.012),WORN,[0,.62,.535],[-.12,0,0]],[box(1.2,.05,.012),WORN,[0,.62,-.535],[.12,0,0]]],
     // three rows of sandbags, a stack of ammunition crates, and a tall concrete screen with a steel plate
-    bags:[0,1,2].flatMap(row=>[-1,0,1].slice(row%2).map(i=>[soft(.7,.4,1.06-row*.12,.13,.94),i%2 ? 0x716a55 : 0x625c4a,[(i-(row%2 ? .5 : 0))*.68,.14+row*.37,0],[0,(i+row)*.09,0]])),
+    bags:[0,1,2].flatMap(row=>[-1,0,1].slice(row%2).map(i=>[pillow(.7,.4,1.06-row*.12),i%2 ? 0x716a55 : 0x625c4a,[(i-(row%2 ? .5 : 0))*.68,.14+row*.37,0],[0,(i+row)*.09,0]])),
     crate:[[soft(1.62,.7,1.62,.05),ARMOUR,[0,.32,0]],[soft(1.3,.6,1.2,.05),STEEL,[.08,.95,-.05],[0,.2,0]],...[-.45,.45].map(x=>[box(.1,.72,1.66),DARK,[x,.33,0]]),[box(1.0,.1,1.24),HAZARD,[.08,1.05,-.05],[0,.2,0]]],
     screen:[[soft(3,1.75,.96,.07,.86),CONCRETE,[0,.7,0]],[soft(3.1,.3,1.3,.05),WORN,[0,.08,0]],...[-1,1].flatMap(k=>[[box(1.3,.7,.04),PLATE,[-.5,.95,k*.47]],[box(.9,.06,.05),HAZARD,[.75,1.2,k*.46]]])],
     tree:[[loft([[1.15,.05,.05,.08],[.8,.07,.07,.02],[.4,.09,.09,-.03],[0,.15,.15],[-.2,.2,.2]],.04,8),BARK,[0,0,0]],[loft([[.4,.03,.03,.34],[.2,.04,.04,.16],[0,.06,.06]],0,6),BARK,[0,.72,0]],
       crown(1,.1,1.55,.5),crown(2,-.3,1.35,.4),crown(3,.45,1.3,.38,1),crown(4,.05,1.9,.36,1),crown(5,-.15,1.4,.42,1),crown(6,.28,1.65,.36,1)],
     // what fire leaves of a tree or a bush
     char:[[loft([[1.1,.03,.03,.1],[.8,.05,.05,.02],[.4,.08,.08,-.03],[0,.14,.14],[-.2,.19,.19]],.05,7),BLACK,[0,0,0]],[loft([[.45,.015,.015,.36],[.2,.03,.03,.16],[0,.05,.05]],0,5),BLACK,[0,.6,0]],[loft([[.4,.015,.015,-.3],[.2,.03,.03,-.14],[0,.04,.04]],0,5),BLACK,[0,.75,0]]],
-    bush:[crown(1,0,.2,.27,1),crown(2,.2,.14,.21,1),crown(3,-.19,.12,.2,1),crown(4,.04,.3,.18,1)]
+    bush:[crown(1,0,.2,.27,1),crown(2,.21,.15,.22,1),crown(3,-.2,.13,.22,1)]
   }
 }
 // Which piece stands at each of the 24 places round an island. Open earth in between.
@@ -661,6 +675,11 @@ function operator(team) {
   else bodies.set(key,mesh=figure(team,cloth))
   const [hips,spine,head,arms,...legs]=mesh.skeleton.bones
   mesh.castShadow=mesh.receiveShadow=true
+  if (!isCoarse()) {                           // up close the shadow comes from the simpler figure: nobody sees the difference
+    let plain
+    if (!mesh.geometry.userData.parts) { plain=simpler(()=>figure(team,cloth),.09); plain.skeleton.dispose() }
+    castAs(mesh,plain?.geometry)
+  }
   root.add(mesh)
   let run=0, last=0, before=0
   return {root,pose(stride,pitch,up=0) {
@@ -796,7 +815,7 @@ const effects={
   pulseBlast:{light:{colour:0xb48cff,reach:14,life:.45,power:4},bursts:[{kind:'spark',count:1,colours:[0xd8c4ff],speed:0,size:10,life:.22,flash:true},{kind:'spark',count:50,colours:[0xd0b4ff,0x8c64ff,0xffffff],speed:16,size:.35,life:.6,drag:2.5},{count:8,colours:SMOKE,speed:5,size:1,life:.8,drag:3,grow:1}],ring:{colour:0xb48cff,from:.3,life:.5}},
   nuke:{light:{colour:0xffe0a0,reach:60,life:1.6,power:8},bursts:[{kind:'spark',count:1,colours:[0xfff4d0],speed:0,size:26,life:.6,flash:true},{kind:'spark',count:50,colours:FIRE,speed:20,up:9,size:1.2,life:1.4,fall:4,drag:1},{count:50,colours:SOOT,speed:7,up:9,size:4.5,life:3.2,drag:.9,grow:1.5}],ring:{colour:0xfff0c0,from:1,to:22,life:1.4}},
   dig:{bursts:[{kind:'chip',count:12,colours:DUST,speed:5,up:3,size:.26,life:.8,fall:11,drag:.8},{count:6,colours:[0xb08a5c,0x8a6840],speed:1.6,up:.8,size:.8,life:.9,drag:1.5,grow:1.2}]},
-  exploded:{light:{colour:0xffa04a,reach:15,life:.55,power:6},bursts:[{kind:'spark',count:26,colours:[0xffb040,0xff6a1c],speed:3.5,up:4,size:.16,life:2.4,fall:1.6,drag:.7,drift:1},{kind:'spark',count:1,colours:[0xffe2a0],speed:0,size:11,life:.2,flash:true},{kind:'spark',count:14,colours:FIRE,speed:5,size:2,life:.38,drag:4,grow:.8},{kind:'spark',count:34,colours:FIRE,speed:15,up:3,size:.3,life:.7,fall:12,drag:1.2},
+  exploded:{light:{colour:0xffa04a,reach:16,life:.7,power:7},bursts:[{kind:'spark',count:9,colours:[0xff8a2a,0xffc060],speed:2.2,up:2.4,size:2.6,life:.75,drag:2.2,grow:1.1},{kind:'spark',count:26,colours:[0xffb040,0xff6a1c],speed:3.5,up:4,size:.16,life:2.4,fall:1.6,drag:.7,drift:1},{kind:'spark',count:1,colours:[0xffe2a0],speed:0,size:11,life:.2,flash:true},{kind:'spark',count:14,colours:FIRE,speed:5,size:2,life:.38,drag:4,grow:.8},{kind:'spark',count:34,colours:FIRE,speed:15,up:3,size:.3,life:.7,fall:12,drag:1.2},
     {kind:'chip',count:42,colours:[...DUST,0x4c5230,0x6d6a66],speed:9,up:6,size:.34,life:2.6,fall:14,drag:.25},{count:20,colours:SOOT,speed:3,up:1.8,size:1.7,life:2,drag:1.4,grow:1.4},{count:7,colours:SMOKE,speed:1,up:2.6,size:1.5,life:4,drag:.7,grow:1.7}],ring:{colour:0xfff0c0,from:.4,life:.45}},
   broken:{bursts:[{kind:'chip',count:16,colours:[CONCRETE,WORN,STEEL],speed:4,up:2,size:.5,life:1.6,fall:13,drag:.4},{count:6,colours:SMOKE,speed:1.5,size:1.2,life:1.1,drag:1.5,grow:1}]},
   damaged:{bursts:[{kind:'spark',count:12,colours:[0xffe08a,0xffffff],speed:4,up:1,size:.24,life:.4,fall:6}]},

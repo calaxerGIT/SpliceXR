@@ -11,7 +11,7 @@ INSIDE = """return {input,turn,renderer,scene,fx,setLook,crater(at){
     const ids=new Set(carve(state.terrain,at.x,at.y,at.z,at.radius)), s=performance.now()
     land.burn(at); ids.forEach(id=>land.rebuild(id)); const built=performance.now()-s
     land.relight(ids); return {lost:fort.settle().map(s=>s.kind),ids:[...ids],built,near:land.waiting.size}},
-  project,get tier(){return tier},get ratio(){return ratio},get shake(){return shake},get state(){return state},get land(){return land},get fort(){return fort},dispose"""
+  project,get tier(){return tier},get ratio(){return ratio},get shake(){return rig.shake},get state(){return state},get land(){return land},get fort(){return fort},dispose"""
 
 def serve(route):
     path = route.request.url.split("127.0.0.1/")[1]
@@ -156,16 +156,22 @@ with sync_playwright() as p:
     }"""))
 
     # Switching again and again, and new games, keep nothing.
-    memory = "(()=>{const m=v.renderer.info.memory;return [m.geometries,m.textures,v.renderer.info.programs.length]})()"
+    # Skeletons get their texture when they are first seen, so those are left out.
+    memory = "(()=>{const m=v.renderer.info.memory;let bones=0;v.scene.traverse(o=>{if(o.isSkinnedMesh&&o.skeleton.boneTexture)bones++});return [m.geometries,m.textures-bones,v.renderer.info.programs.length]})()"
+    for level in ("low", "medium", "high"):     # once first, so that everything in view has been drawn at least one time
+        page.evaluate("q=>v.setLook(q)", level)
+        page.wait_for_timeout(500)
     first = page.evaluate(memory)
     for level in ("low", "medium", "high") * 2:
         page.evaluate("q=>v.setLook(q)", level)
         page.wait_for_timeout(250)
     page.wait_for_timeout(300)
     assert page.evaluate(memory) == first, (first, page.evaluate(memory))
-    new = page.get_by_text("New game", exact=True)
+    new = page.locator("#sky [data-do=new]")
+    system = page.locator("#sky [data-do=system]")
     start = page.get_by_text("Start game", exact=True)
     for _ in range(4):                          # an even number, so that a player starts
+        system.tap()
         new.tap()
         start.tap()
         page.wait_for_timeout(300)
@@ -187,6 +193,7 @@ with sync_playwright() as p:
     calm = page.evaluate(boom)
     assert lively[0] and not calm[0] and calm[1] < lively[1]/2 and calm[2] == lively[2], (lively, calm)
     for _ in range(2):
+        system.tap()
         new.tap()
         start.tap()
         page.wait_for_timeout(300)
@@ -201,7 +208,7 @@ with sync_playwright() as p:
     page.evaluate("window.info=v.renderer.info;window.gone=v.renderer.getContext();test.closeSky()")
     left = page.evaluate("[info.memory.geometries,info.memory.textures,info.programs.map(p=>p.type)]")
     # Three.js keeps its own few shadow programs until the context goes, and closing ends the context.
-    assert left[:2] == [0, 0] and set(left[2]) <= {"MeshDepthMaterial"} and len(left[2]) < 11, left
+    assert left[:2] == [0, 0] and set(left[2]) <= {"MeshDepthMaterial"} and len(left[2]) < 16, left
     assert page.evaluate("gone.isContextLost()")
     page.evaluate("test.openSky()")
     page.wait_for_function("!!test.sky.view")
