@@ -67,7 +67,7 @@ async def _session(action, target):
         stamp = timeline.last_updated_time
         age = (datetime.now(timezone.utc) - stamp.replace(tzinfo=timezone.utc)).total_seconds()
         if 0 < age < duration:
-            position += age * (info.playback_rate or 1)
+            position += age * (1 if info.playback_rate is None else info.playback_rate)
     try:
         art = await asyncio.wait_for(_art(media.thumbnail), 0.75)
     except Exception:

@@ -8,9 +8,38 @@ from ctypes import wintypes
 
 from PIL import Image
 
+from .catalog import _Key
 from .icons import code
 from .monitors import CaptureError
-from .windows import ProgramWindow, _MonitorInfo
+from .sound import SoundError, _Com, _guid
+from .windows import MIN_HEIGHT, MIN_WIDTH, ProgramWindow, _MonitorInfo
+
+I_STORE = _guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")
+APP_ID = _Key(_guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5)      # System.AppUserModel.ID
+
+
+class _Variant(ctypes.Structure):      # PROPVARIANT: 24 bytes on 64-bit Windows
+    _fields_ = [("kind", ctypes.c_ushort), ("_", ctypes.c_ushort * 3), ("value", ctypes.c_void_p), ("more", ctypes.c_void_p)]
+
+
+def window_id(hwnd):
+    """The app id a window carries itself: Store apps' frames and web apps of a browser do. Or None."""
+    ask = ctypes.WinDLL("shell32").SHGetPropertyStoreForWindow
+    ask.argtypes, ask.restype = [wintypes.HWND, ctypes.c_void_p, ctypes.c_void_p], ctypes.c_long
+    store, found = ctypes.c_void_p(), _Variant()
+    try:
+        with _Com() as com:
+            com.ole.PropVariantClear.argtypes, com.ole.PropVariantClear.restype = [ctypes.c_void_p], ctypes.c_long
+            if ask(hwnd, ctypes.byref(I_STORE), ctypes.byref(store)):
+                return None
+            com.held.append(store)
+            com.call(store, 5, (ctypes.c_void_p, ctypes.addressof(APP_ID)), (ctypes.c_void_p, ctypes.addressof(found)))
+            try:
+                return ctypes.wstring_at(found.value) if found.kind == 31 and found.value else None      # VT_LPWSTR
+            finally:
+                com.ole.PropVariantClear(ctypes.byref(found))
+    except SoundError:
+        return None
 
 
 def shortcut(program, title):
@@ -46,6 +75,7 @@ class Desktop(ProgramWindow):
                 (u.GetShellWindow, [], H),
                 (u.GetForegroundWindow, [], H),
                 (u.SetForegroundWindow, [H], wintypes.BOOL),
+                (u.IsHungAppWindow, [H], wintypes.BOOL),
                 (u.ShowWindowAsync, [H, ctypes.c_int], wintypes.BOOL)):
             fn.argtypes, fn.restype = args, result
 
@@ -71,13 +101,26 @@ class Desktop(ProgramWindow):
         ask = self._k.GetApplicationUserModelId
         ask.argtypes, ask.restype = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_uint32), wintypes.LPWSTR], wintypes.LONG
         process = self._k.OpenProcess(0x1000, False, own.value)
-        if not process:
-            return None
-        text, size = ctypes.create_unicode_buffer(256), ctypes.c_uint32(256)
-        try:
-            return text.value if ask(process, ctypes.byref(size), text) == 0 else None
-        finally:
-            self._k.CloseHandle(process)
+        if process:
+            text, size = ctypes.create_unicode_buffer(256), ctypes.c_uint32(256)
+            try:
+                if ask(process, ctypes.byref(size), text) == 0:
+                    return text.value
+            finally:
+                self._k.CloseHandle(process)
+        return window_id(hwnd)
+
+    def everything(self):
+        """Every window the taskbar would show, on any monitor. Only for matching on this PC: see catalog.py for what may leave it."""
+        found, front = [], self._u.GetForegroundWindow()
+        for hwnd in self._all():
+            about = self._open(hwnd)
+            if about:
+                minimized, r = bool(self._u.IsIconic(hwnd)), wintypes.RECT()
+                self._u.GetWindowRect(hwnd, ctypes.byref(r))
+                found.append(dict(key=(hwnd, about[1]), aumid=self.aumid(hwnd, about[1]), icon=self._icon(about[1]), minimized=minimized,
+                                  front=hwnd == front, small=not minimized and (r.right - r.left < MIN_WIDTH or r.bottom - r.top < MIN_HEIGHT)))
+        return found
 
     def _all(self):
         handles = []
@@ -142,19 +185,27 @@ class Desktop(ProgramWindow):
             return (hwnd, pid), dict(icon=self._icon(pid), group=group, browser=browser, title=title, slot=slot, minimized=minimized, bounds=bounds)
 
     def picture(self, hwnd):
+        if self._u.IsHungAppWindow(hwnd):        # it would not answer, and we would wait with it
+            raise CaptureError("The window does not respond")
         bounds = self._usable(hwnd)
         if not bounds:
             raise CaptureError("Window unavailable")
         return self.capture(hwnd, *bounds[:2])
 
-    def activate(self, hwnd, nudge=None):
+    def restore(self, hwnd):
+        """True once it is not minimized. It comes back at the size it had, also full size."""
         u = self._u
         if u.IsIconic(hwnd):
             u.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
-            for _ in range(20):
+            for _ in range(50):
                 if not u.IsIconic(hwnd):
                     break
                 time.sleep(.02)
+        return not u.IsIconic(hwnd)
+
+    def activate(self, hwnd, nudge=None):
+        u = self._u
+        self.restore(hwnd)
         for _ in range(3):   # Windows refuses a background program unless it made the latest input
             if nudge:
                 nudge()
@@ -218,6 +269,17 @@ class Apps:
             return data.getvalue()
         finally:
             self.captures.release()
+
+    def everything(self):
+        """See Desktop.everything(). Never for the phone."""
+        return self.desktop.everything()
+
+    def restore(self, token):
+        """Bring back exactly this window. Returns its card. Being in front is not needed to stream it."""
+        hwnd, card = self.resolve(token)
+        if card["minimized"] and not self.desktop.restore(hwnd):
+            raise CaptureError("The window stays minimized")
+        return dict(self.resolve(token)[1], id=token)
 
     def focus(self, token):
         hwnd, _ = self.resolve(token)

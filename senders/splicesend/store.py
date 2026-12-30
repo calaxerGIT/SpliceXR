@@ -14,7 +14,7 @@ from pathlib import Path
 VERSION = 1
 MOST_WORKSPACES, MOST_PANELS, MOST_GROUPS, MOST_SHORTCUTS = 24, 32, 16, 64
 FREE, DEEP = 16_384, 20   # bytes and levels for settings the PC does not look into
-EMPTY = dict(version=VERSION, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[])
+EMPTY = dict(version=VERSION, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[], known={})
 IDENT = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 KINDS = ("monitor", "app", "window", "shortcut", "media", "widget", "stream")
 
@@ -138,12 +138,14 @@ def workspace(w, key):
 def saved(data):
     """What a file holds, checked as strictly as what a page sends. ValueError, TypeError or KeyError if it is not ours."""
     data = {**EMPTY, **data}
+    if type(data["known"]) is not dict or not all(type(n) is str for n in data["known"].values()):
+        raise ValueError("file")
     if type(data["workspaces"]) is not dict or type(data["approved"]) is not list or not all(type(a) is str for a in data["approved"]):
         raise ValueError("file")
     spaces = {k: workspace(w, k) for k, w in data["workspaces"].items()}
     active = data["active"] if type(data["active"]) is str and data["active"] in spaces else None
     return dict(version=VERSION, shortcuts=several(data["shortcuts"], MOST_SHORTCUTS, shortcut), prefs=free(data["prefs"]),
-                workspaces=spaces, active=active, approved=list(data["approved"]))
+                workspaces=spaces, active=active, approved=list(data["approved"]), known=dict(data["known"]))
 
 
 def put(new, path):
@@ -218,11 +220,25 @@ class Store:
             return d["prefs"]
         return self._change(edit)
 
-    def approve(self, app, on):
+    def approve(self, app, on, name=None):
         def edit(d):
             d["approved"] = sorted({*d["approved"], app} if on else {*d["approved"]} - {app})
+            if on and name:
+                d["known"][app] = name
             return d["approved"]
         return self._change(edit)
+
+    def know(self, names):
+        """Keep the names of the apps that are approved or in a shortcut, for when they are uninstalled. Written only if one changed."""
+        with self._lock:
+            d = self._data
+            used = {*d["approved"], *(s["app"] for s in d["shortcuts"])}
+            made = {key: names.get(key, d["known"].get(key)) for key in sorted(used) if key in names or key in d["known"]}
+            if made != d["known"] and not self.trouble:
+                try:
+                    self._change(lambda d: d.update(known=made))
+                except OSError:          # only a label is lost
+                    pass
 
     # Workspaces
     def workspaces(self):

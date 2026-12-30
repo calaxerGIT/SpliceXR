@@ -142,7 +142,7 @@ async function halo(route, body = {}) {
 | `apps/icon` | `{id}` | `{png}`: base64 of a 64 px PNG, or `null` |
 | `apps/approve` | `{id}` | `{consent, approved}`. `consent` is `null` when it was approved before |
 | `apps/revoke` | `{id}` | `{}` |
-| `apps/launch` | `{id}` | `{started}`: `false` if it was started less than 3 seconds ago |
+| `apps/launch` | `{id, wait?}` | `{started, state, window, slot}`. `wait` is 0 to 15 seconds, 0 if left out. `started` is `false` if it was started less than 3 seconds ago. `state` is `starting`, `open` (with the `window` id and its monitor `slot`), `elsewhere` (its window is on a monitor that is not shared) or `none` |
 
 ```json
 {"apps": [{"id": "e79aad8da97516a0", "name": "Spotify", "approved": false, "windows": ["w1"]}],
@@ -163,6 +163,8 @@ async function halo(route, body = {}) {
 |---|---|---|
 | `windows` | `{}` | `{windows: [card], streamed: [{slot, label, near}]}` |
 | `windows/focus` | `{id}` | `{slot}`: the monitor it is on. Restores a minimized window |
+| `windows/restore` | `{id}` | `{window}`: only brings it back from minimized, which is enough to stream it |
+| `windows/thumbnail` | `{id, tag?}` | `{jpeg, tag, age}`: at most 320 by 200, `jpeg` in base64, or `null` when `tag` is still the newest. At most one new picture every 3 seconds. A minimized window gives its last picture, or `blocked` |
 | `windows/stream` | `{id}` | `{slot, label, near}`: slot 6 to 10. The same window gives the same slot. Restores a minimized window |
 | `windows/unstream` | `{slot}` | `{closed}`: `false` if it was not streamed |
 
@@ -255,7 +257,9 @@ An error thrown inside `on` also ends up in that `catch` and reconnects, so hand
 | `devices` | 2 s | `{devices: [{id, kind, online, slots, apps}]}` |
 | `health` | 1 s | `{pc, streams, viewers}`, below |
 | `windows` | 1 s | as the route `windows` |
-| `media` | 0.5 s | as the route `media`; on trouble `{sessions: [], error: {code, message}}`. Only when sound was allowed |
+| `launch` | at once | `{id, state, window, slot}` of the newest launch, as `apps/launch` answers |
+| `apps` | 2 s | `{running: [id], approved: [id]}` |
+| `media` | at once, else 3 s (0.5 s if Windows sends no events) | as the route `media`; on trouble `{sessions: [], error: {code, message}}`. Only when sound was allowed |
 | `consent` | on change | `{id, what, state}` |
 | `ai` | on change | as the route `ai` |
 | `workspaces` | on change | as the route `workspaces` |
@@ -264,7 +268,7 @@ An error thrown inside `on` also ends up in that `catch` and reconnects, so hand
 | `input` | on change | `{viewer, slot, hand}` |
 
 - The topics with a time are read only while somebody listens. If reading one fails, its data is `{"error": "<type>"}`; the others go on.
-- There is **no `apps` topic**. Call `apps` again after a `consent` event for `apps.approve`, and after `apps/revoke`.
+- The topic `apps` says only which apps run and which are approved. Call the route `apps` for names and windows.
 - `input` and `ai` are **not** sent when a lease or grant merely runs out: see [Known gaps](#17-known-gaps).
 
 | Slot | `kind` | What |
@@ -445,7 +449,7 @@ It goes down after 2 bad reports and up after 6 good ones. A step up that soon f
 ```
 
 - One session for each player that reports to Windows, 8 at most, the one Windows prefers first. `state` is `playing`, `paused` or `stopped`; `duration` is 0 when unknown.
-- `art` is an id for `media/art`, or `null`. It changes with the track. Fetch it once per id.
+- `art` is an id for `media/art`, or `null`. It changes with the track, and once more when the player corrects its picture. Fetch it once per id. It is a JPEG of at most 512 pixels.
 - `volume` is `null` when no mixer row has the player's name. The match goes by program name, so two windows of one browser share a volume.
 
 **Position** is where the player was at `at`, and is not sent again each second. A new one comes after a jump of 1.5 seconds or more, or a change of track, state or rate. `at` is the PC's clock, so estimate the difference between the two clocks:
@@ -661,4 +665,5 @@ In the topic `devices`, the entry `pc` has `sunshine: {installed, running, name,
 - A stale window id is `blocked`, not `not_found`. Read `windows` again on either.
 - An unknown topic is `unavailable` in `events` but `bad_request` in `state`.
 - The Linux computer and phone have no app list, launching or remote input through Halo.
-- Programs whose windows are all on monitors that are not shared look closed.
+- `running` in `apps` is a yes or no for every monitor and minimized windows, never a title or a count. Programs that open their window from another program, and windows on another virtual desktop, are not matched.
+- `gone` in `apps` lists approved or pinned programs that are no longer installed: `[{id, name, approved, shortcut}]`.

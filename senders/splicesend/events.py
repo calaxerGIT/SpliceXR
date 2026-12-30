@@ -9,6 +9,7 @@ import threading
 import time
 
 MOST = 4         # subscribers at once
+GATHER = .1      # seconds to wait after a poke, because changes come in groups
 
 
 class Busy(Exception):
@@ -20,11 +21,19 @@ class Hub:
         self.boot = secrets.token_hex(6)     # changes when the program restarts, so a page knows to start afresh
         self._cond = threading.Condition()
         self._now, self._seq, self._subs = {}, 0, []
-        self._sources, self._running = {}, set()
+        self._sources, self._running, self._poked = {}, set(), set()
 
     def source(self, topic, read, every):
-        """read() gives the topic's value. It runs on a thread of its own, only while somebody listens."""
+        """read() gives the topic's value. It runs on a thread of its own, only while somebody listens.
+        every: seconds between looks, or a function that gives them."""
         self._sources[topic] = read, every
+
+    def poke(self, topic):
+        """Look now instead of at the next turn. Quick, so it may be called from anywhere."""
+        with self._cond:
+            if topic in self._running:
+                self._poked.add(topic)
+                self._cond.notify_all()
 
     def topics(self):
         return sorted({*self._sources, *self._now})
@@ -62,13 +71,18 @@ class Hub:
             with self._cond:
                 if not self._wanted(topic):
                     self._running.discard(topic)
+                    self._poked.discard(topic)
                     return
+                self._poked.discard(topic)       # before the look, so that a change during it counts again
             try:
                 self.publish(topic, read())
             except Exception as e:      # one broken source must not end the others, nor itself
                 self.publish(topic, {"error": type(e).__name__})
             with self._cond:
-                self._cond.wait_for(lambda: not self._wanted(topic), every)
+                self._cond.wait_for(lambda: not self._wanted(topic) or topic in self._poked, every() if callable(every) else every)
+                poked = topic in self._poked
+            if poked:
+                time.sleep(GATHER)
 
     def listen(self, topics, beat=5.0):
         """An iterator that gives items for ever, and None after `beat` seconds without one. close() it."""
