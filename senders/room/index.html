@@ -50,6 +50,30 @@ button,input{font:inherit;color:inherit}
 #appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
 @keyframes unfold{from{opacity:0;transform:translateY(12px)}}
 @media(prefers-reduced-motion:reduce){#cards button{animation:none}}
+#dock #apps svg,#appTree.halo,#floatHalo{
+ background:linear-gradient(155deg,#223b46f5,#091319f7 55%,#12252bf5);
+ border:1px solid #87edff75;color:#bbf7ff;backdrop-filter:none;-webkit-backdrop-filter:none;
+ box-shadow:inset 0 1px #c0ffff28,0 12px 30px #0007,0 0 14px #38daff18}
+#appTree.halo{display:block;overflow:auto;max-height:100%;padding:10px 16px;border-radius:26px 26px 46px 46px}
+#appTree.halo>:not(#halo),#appTree:not(.halo) #halo{display:none}
+#halo,#floatHalo{text-align:center;font:13px system-ui;color:#e4f6ff}
+#halo nav,#halo article,#floatHalo{display:flex;justify-content:center;align-items:center;gap:5px;flex-wrap:wrap}
+#halo nav{border-top:1px solid #93efff36;padding-top:5px}
+#halo article{padding:10px 0 16px;perspective:750px}
+#halo header{display:block;background:none;padding:0;color:#8cdeeb;letter-spacing:2px;text-transform:uppercase;font-size:10px}
+#appTree #halo button,#floatHalo button{display:grid;place-items:center;gap:4px;color:#daedf5;background:#73e8ff09;border:1px solid #91edff29;padding:6px 10px;min-height:40px;min-width:42px;font:13px system-ui;border-radius:13px;transition:transform .28s cubic-bezier(.2,1.6,.4,1),background .18s}
+#halo article button{transform:translateY(var(--rise)) rotateY(var(--bend))}
+#appTree #halo button:is(:hover,:focus-visible,.aim,[aria-pressed=true]),#floatHalo button:hover{color:#ffce94;border-color:#ffc078;background:#ffad511c!important;box-shadow:inset 0 0 14px #ffb76a15;transform:translateY(-3px)}
+#halo canvas{width:98px;height:54px;border-radius:6px;pointer-events:none}
+#halo .orbit,#floatHalo .orbit{display:grid;place-items:center;width:90px;height:90px;border-radius:50%;border:1px solid #94ffffaa;outline:1px dashed #87efff77;outline-offset:4px;background:repeating-radial-gradient(circle,#163642 0 4px,#246077 5px,#10222b 6px 9px);color:#fff;font-size:18px;text-shadow:0 2px 4px black}
+#halo .album,#floatHalo .album{background:repeating-radial-gradient(ellipse at 30% 85%,#0b202b 0 4px,#69dce4 5px,#182f40 6px 9px,#ffaf69 10px);border-radius:14px}
+#floatHalo{position:absolute;top:18%;left:15%;border-radius:22px;padding:12px;z-index:10;max-width:72%;pointer-events:auto}
+#floatHalo[hidden],#stage.bare #floatHalo,.watch #floatHalo{display:none}
+#floatHalo strong{touch-action:none;cursor:move;padding:10px}
+.panel{transition:box-shadow .24s}
+.panel.haloFocus{box-shadow:0 0 0 2px #8deafa99,0 0 18px #36e7ff36}
+#stage.arranging .panel{transition:transform .45s cubic-bezier(.2,1.16,.35,1)}
+@media(prefers-reduced-motion:reduce){#stage.arranging .panel,#appTree #halo button,#appTree.halo{transition:none;animation:none}}
 </style></head><body>
 <style>
 header{padding:14px 16px 10px;max-width:1240px;margin:auto}
@@ -126,7 +150,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <button id="moreApps"></button><button id="layouts" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
-<button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+<button id="apps" aria-label="Halo shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
 <div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
 <style>
 main{max-width:1240px;margin:auto;padding:14px 16px 40px;display:grid;gap:18px}
@@ -622,8 +646,195 @@ function setStats(on){
   else $('stats').textContent=s.n+'  measuring…'
   last=now}
  read();gauge=setInterval(read,1000)}
+// MediaPipe coordinates before display mirroring. Center of view approximates attention.
+function wristPose(points) {
+  if (!Array.isArray(points) || points.length !== 21 ||
+      !points.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))) return false
+  const distance = (a,b) => Math.hypot(points[a].x-points[b].x,points[a].y-points[b].y)
+  const palm = distance(0,9)
+  if (palm < .035 || Math.abs(points[9].x-points[0].x) < palm*.64) return false
+  // Four fingers folded back towards the palm. Thumb may rest over or beside them.
+  return [5,9,13,17].every(base =>
+    distance(0,base+3) < distance(0,base+1) + palm*.05 &&
+    distance(base,base+3) < palm*.78)
+}
+
+const wristTarget = (() => {
+  const dwell = 420, gap = 240
+  let anchor = null, since = 0, last = 0, active = false
+  return (hands, nowMs, enabled) => {
+    if (!enabled || nowMs < last || nowMs-last > gap) {
+      anchor = null
+      active = false
+    }
+    if (!enabled) return null
+    let best = -1, score = Infinity
+    for (let i=0; i<hands.length; i++) {
+      if (!wristPose(hands[i])) continue
+      const p = hands[i][0]
+      const center = Math.hypot((p.x-.5)/.24,(p.y-.5)/.29)
+      const motion = anchor ? Math.hypot(p.x-anchor.x,p.y-anchor.y) : 0
+      if (center > (active ? 1.6 : 1) || motion > (active ? .20 : .11)) continue
+      const rank = anchor ? motion : center
+      if (rank < score) { best = i; score = rank }
+    }
+    if (best < 0) {
+      if (!active) anchor = null
+      return null
+    }
+    if (!anchor) since = nowMs
+    anchor = {x:hands[best][0].x,y:hands[best][0].y}
+    last = nowMs
+    active = nowMs-since >= dwell
+    return active ? best : null
+  }
+})()
+
+// Halo uses the room's existing modal session and shortcut ownership.
+const halo=document.createElement('div'),widget=document.createElement('div')
+halo.id='halo';tree.prepend(halo)
+widget.id='floatHalo';widget.hidden=true;stage.append(widget)
+let previewTimer,arrangeTimer,poseHeld=false,playing=false,track=0,group='PC'
+let lite=matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.hardwareConcurrency<=4
+function element(parent,tag,label=''){
+ const node=document.createElement(tag)
+ node.textContent=label;parent.append(node);return node
+}
+function action(parent,name,fn,icon){
+ const b=element(parent,'button',name)
+ if(icon)b.insertAdjacentHTML('afterbegin',svg(icon,18))
+ b.onclick=fn;return b
+}
+function media(parent){
+ const title=element(parent,'div',['Aurora','Tidal','Solstice'][track])
+ title.className='orbit album'
+ title.style.filter='hue-rotate('+track*93+'deg)'
+ const change=d=>{track=(track+d+3)%3;if(!d)playing=!playing
+  if(!widget.hidden)detach('Music')
+  if(session&&halo.dataset.page==='Music')renderHalo('Music')}
+ action(parent,'Previous',()=>change(-1))
+ action(parent,playing?'Pause':'Play',()=>change(0))
+ action(parent,'Next',()=>change(1))
+}
+function detach(kind){
+ widget.replaceChildren();widget.hidden=false
+ const handle=element(widget,'strong',kind==='Music'?'⠿ Demo':'⠿ Clock')
+ if(kind==='Music')media(widget)
+ else element(widget,'div').className='orbit time'
+ action(widget,'Close',()=>widget.hidden=true)
+ handle.onpointerdown=e=>{
+  if(!e.isPrimary)return
+  handle.setPointerCapture(e.pointerId)
+  const x=widget.offsetLeft,y=widget.offsetTop
+  handle.onpointermove=p=>{
+   if(p.pointerId!==e.pointerId)return
+   const [dx,dy]=local(p.clientX-e.clientX,p.clientY-e.clientY)
+   widget.style.left=Math.max(0,Math.min(stage.clientWidth-widget.offsetWidth,x+dx))+'px'
+   widget.style.top=Math.max(0,Math.min(stage.clientHeight-widget.offsetHeight,y+dy))+'px'
+  }
+  handle.onlostpointercapture=()=>handle.onpointermove=null
+ }
+ clockHalo()
+}
+function clockHalo(){
+ for(const n of document.querySelectorAll('.orbit.time'))n.textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+}
+function renderHalo(page){
+ clearInterval(previewTimer)
+ tree.classList.add('halo');halo.dataset.page=page;halo.replaceChildren()
+ const status=element(halo,'header','Splice   /   '+page+'   ·   '+(active?'Tracking '+seen.length:'Manual'))
+ const row=element(halo,'article'),nav=element(halo,'nav')
+ const add=(name,fn,icon)=>action(row,name,fn,icon)
+ const exit=fn=>()=>{dismissApps();fn()}
+ const pin=kind=>exit(()=>detach(kind))
+ if(page==='Devices'){
+  const groups=element(halo,'nav');row.before(groups)
+  for(const name of ['PC','Linux','iPhone','Apps']){
+   const b=action(groups,name,()=>{group=name;renderHalo(page)})
+   b.setAttribute('aria-pressed',group===name)
+  }
+  const previews=[]
+  S.forEach((s,i)=>{
+   if(s.none||group!==(i<3?'PC':i===3?'Linux':i===4?'iPhone':'Apps'))return
+   const b=add(s.n+(s.paused?' · Resume':s.live?' · Live':' · Demo'),exit(()=>{
+    if(locked)lock(false)
+    if(s.paused)s.enable(true)
+    openOne(S.indexOf(s))
+   }))
+   const c=element(b,'canvas');c.width=196;c.height=108;b.prepend(c)
+   if(!s.paused)previews.push([c.getContext('2d'),s])
+   wares.set(b,{slot:i})
+  })
+  if(canBrowse())add('All windows',()=>{clearInterval(previewTimer);tree.classList.remove('halo');$('moreApps').focus();haloRefresh()},'layouts')
+  if(!row.children.length)element(row,'div','No open windows')
+  const paintPreviews=()=>{
+   if(document.hidden)return
+   for(const [ctx,s] of previews){
+    const c=s.g.canvas,k=Math.min(196/c.width,108/c.height)
+    ctx.clearRect(0,0,196,108)
+    ctx.drawImage(c,(196-c.width*k)/2,(108-c.height*k)/2,c.width*k,c.height*k)
+   }
+  }
+  paintPreviews();if(previews.length)previewTimer=setInterval(paintPreviews,lite?1000:333)
+ }else if(page==='Spaces'){
+  for(const n of PLANS)add(n,exit(()=>{
+   if(!lite){stage.classList.add('arranging');clearTimeout(arrangeTimer);arrangeTimer=setTimeout(()=>stage.classList.remove('arranging'),700)}
+   usePlan(n)
+  }),n)
+ }else if(page==='Wrist'){
+  add('Music',()=>renderHalo('Music'),'Music')
+  element(row,'div').className='orbit time';clockHalo()
+  add('Float clock',pin('Clock'),'open')
+ }else if(page==='Music'){
+  status.textContent='Wrist   /   Silent demo'
+  media(row);add('Float',pin('Music'),'open')
+ }else if(page==='Assistant'){
+  element(row,'div','✧').className='orbit'
+  element(row,'div','Offline preview · '+S[cur].n)
+  add('Select view',()=>{status.textContent='Selected locally · Nothing shared'},'Focus')
+ }else{
+  add('Calibrate',()=>renderHalo('View'),'Focus')
+  if(page==='View')FOV.forEach(([name],i)=>add(name,exit(()=>$('fov').children[i].click())).setAttribute('aria-pressed',i===fov))
+  else{
+   add(lite?'Quality · Eco':'Quality · Full',()=>{lite=!lite;renderHalo(page)},'speed')
+   add('Fit screens',exit(()=>{closeOne();seeAll()}),'fit')
+   add('Streams',()=>renderHalo('Streams'),'layouts')
+   if(page==='Streams')S.forEach(s=>{if(s.enable&&!s.none)add(s.n,()=>{s.enable(!!s.paused);renderHalo(page)}).setAttribute('aria-pressed',!s.paused)})
+  }
+ }
+ for(const n of ['Devices','Spaces','Wrist','Assistant','Settings']){
+  action(nav,n,()=>renderHalo(n)).setAttribute('aria-pressed',n===page)
+ }
+ const buttons=[...row.querySelectorAll('button')]
+ buttons.forEach((b,i)=>{
+  const a=(i-(buttons.length-1)/2)/Math.max(1,buttons.length/2)
+  b.style.setProperty('--rise',-10*a*a+'px');b.style.setProperty('--bend',-16*a+'deg')
+ })
+ if(!lite)row.animate?.([{transform:'translateY(14px) scale(.94)',opacity:0},{transform:'translateY(-2px) scale(1.01)',opacity:1,offset:.72},{transform:'none'}],{duration:310})
+ tree.scrollTop=0;halo.querySelector('button')?.focus({preventScroll:true})
+}
+let haloRefresh,focused,externalGaze=false,clockMinute=-1
+function haloFocus(i){
+ const next=!solo&&!session&&S[i]?.e
+ if(next===focused)return
+ focused?.classList?.remove('haloFocus');focused=next
+ if(next)next.classList.add('haloFocus')
+}
+addEventListener('splice:gaze',e=>{
+ externalGaze=!!e.detail
+ if(!e.detail)return haloFocus(under())
+ const {x,y}=e.detail
+ if(session)aimDock({x,y})
+ else haloFocus(at({clientX:x,clientY:y}))
+})
+addEventListener('keydown',e=>{
+ if(WATCH||e.repeat||e.target.matches('input,textarea')||!e.altKey)return
+ if(e.code==='KeyH'){e.preventDefault();$('apps').click()}
+})
+
 function canBrowse(){return !!window.spliceApps}
 function dismissApps(){
+ clearInterval(previewTimer);tree.classList.remove("halo")
  endLift()
  $('dock').classList.remove('open');$('appNote').textContent='';$('apps').setAttribute('aria-expanded','false')
  if(!session)return
@@ -641,8 +852,8 @@ async function appRequest(path,id,owner){
   return await response.json()
  }finally{clearTimeout(timer);owner.signal.removeEventListener('abort',cancel)}
 }
-function browseApps(){
- if(session||!canBrowse()||drag||pinch)return
+function browseApps(page="Devices"){
+ if(session||WATCH||shade||drag||pinch)return
  if(touch||fingers.size){hint('Lift your fingers first');return}
  seen.forEach(dropMouse);seen=[];two=null;busy=false
  const owner=session=new AbortController()
@@ -792,7 +1003,7 @@ function browseApps(){
   }
   if(session===owner)setTimeout(refresh,1800)
  }
- refresh()
+ haloRefresh=refresh;note("");renderHalo(page)
 }
 for(const button of tree.querySelectorAll('.device'))wares.set(button,{slot:Number(button.dataset.slot)}),button.onclick=()=>{
  if(!session)return
@@ -803,10 +1014,9 @@ for(const button of tree.querySelectorAll('.device'))wares.set(button,{slot:Numb
 }
 $('apps').onclick=()=>session?dismissApps():browseApps()
 $('dock').onclick=e=>{if(e.target===$('dock'))dismissApps()}
-$('dock').hidden=!window.spliceApps
+$('dock').hidden=WATCH
 function layout(){
- $('dock').hidden=!canBrowse()
- if(!canBrowse())dismissApps()
+ $('dock').hidden=WATCH
  if(!solo){bare=false;sz=1;sx=sy=0}
  sharp()
  stage.classList.toggle('bare',bare)
@@ -1069,6 +1279,8 @@ function draw(s){
 let last=0
 function tick(t){
  if(t-last>120&&!document.hidden){last=t
+  if(!externalGaze)haloFocus(byLook?under():-1)
+  if(Math.floor(t/60000)!==clockMinute){clockMinute=Math.floor(t/60000);clockHalo()}
   draw(S[cur]);paint();draw(S[(t/480|0)%S.length]) // the selected screen refreshes faster, as in the app
   if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
    if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
@@ -1277,6 +1489,11 @@ function openAim(h,now){
 }
 function readHands(list,now){
  handRuns++;if(shade)return
+ const wrist=wristTarget(list,now,active&&!session&&!solo&&!locked&&!firm&&!busy&&list.length===1)
+ if(!list.length||list.length===1&&!wristPose(list[0]))poseHeld=false
+ if(wrist!==null&&!poseHeld&&!seen.some(h=>h.pin)){
+  poseHeld=true;browseApps('Wrist');return
+ }
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
  if(list.length===2&&twice(list[0],list[1],asp)){ // the tracker sometimes finds the same hand two times
@@ -1363,6 +1580,7 @@ function dockHit(p){
  return hit}
 function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');on?.classList?.add('aim')}
 function press(h,now){
+ if(session&&seen.some(o=>o!==h&&o.pin&&o.dock)){h.pin=true;h.spent=true;return}
  if(session){const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{at,hit:dockHit(at),from:tree.scrollLeft}});return}
  h.dock=null
  const pc=handMouse(),from=openAim(h,now)
