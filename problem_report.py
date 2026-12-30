@@ -10,7 +10,7 @@ import zipfile
 
 SCREEN = re.compile(
     r"screen [0-9]+: taken [0-9.]+/s in ([0-9]{1,6}) ms, made [0-9.]+/s in "
-    r"([0-9]{1,6}) ms, sent [0-9.]+/s, JPEG during grab [0-9]+%")
+    r"([0-9]{1,6}) ms, sent [0-9.]+/s, JPEG during grab [0-9]+%(?:, WGC [0-9.]+/s)?")
 PHONE = re.compile(
     r"phone: drew [0-9.]+/s, reply ([0-9]{1,6}) ms, load ([0-9]{1,6}) ms(?:, smaller pictures)?")
 
@@ -59,8 +59,11 @@ def collect(sender):
             if match:
                 timings.append(dict(zip(fields, map(int, match.groups()))))
     pref = sender / "remembered.txt"
+    saved = pref.read_bytes().split() if pref.is_file() else []       # "control clipboard sound", as phone.remembered reads it
+    control = saved[:1] == [b"control"]
     return {"version": build(sender), "python": list(sys.version_info[:3]),
-            "settings": {"remember_control": pref.is_file() and pref.read_bytes().strip() == b"control"},
+            "settings": {"remember_control": control, "remember_clipboard": control and b"clipboard" in saved,
+                         "remember_sound": control and b"sound" in saved},
             "recent_error_counts": errors, "recent_timings_ms": timings[-10:]}
 
 

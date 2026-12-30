@@ -19,11 +19,12 @@ class Report(unittest.TestCase):
                                 "192.0.2.7", "token=" + marker, "title=" + marker,
                                 "C:/Users/" + marker, "host-" + marker])
             (sender / "phone.py").write_text("# " + private)
-            (sender / "remembered.txt").write_text("control\n")
+            (sender / "remembered.txt").write_text("control sound " + marker + "\n")
             (sender / "camera.jpg").write_text(private)
             (sender / "mouse-log.txt").write_text("12:34:56 refused: " + private)
             (sender / "speed-log.txt").write_text(
                 "12:34:56 screen 1: taken 3.0/s in 11 ms, made 3.0/s in 4 ms, sent 3.0/s, JPEG during grab 0%\n"
+                "12:34:56 screen 2: taken 3.0/s in 12 ms, made 3.0/s in 5 ms, sent 3.0/s, JPEG during grab 0%, WGC 3.0/s\n"
                 "12:34:56 phone: drew 2.0/s, reply 7 ms, load 8 ms\n"
                 "12:34:56 phone: drew 2.0/s, reply 9 ms, load 8 ms " + private)
             preview = io.StringIO()
@@ -43,9 +44,10 @@ class Report(unittest.TestCase):
                 self.assertNotIn(planted, preview.getvalue())
                 self.assertNotIn(planted.encode(), output.read_bytes())
             doc = json.loads(payload)
-            self.assertTrue(doc["settings"]["remember_control"])
+            self.assertEqual(doc["settings"], {"remember_control": True, "remember_clipboard": False, "remember_sound": True})
             self.assertEqual(doc["recent_error_counts"], {"refused": 1})
-            self.assertEqual(doc["recent_timings_ms"], [{"capture": 11, "encode": 4}, {"reply": 7, "load": 8}])
+            self.assertEqual(doc["recent_timings_ms"], [{"capture": 11, "encode": 4}, {"capture": 12, "encode": 5},
+                                                        {"reply": 7, "load": 8}])
 
     def test_decline(self):
         with tempfile.TemporaryDirectory() as tmp, patch("builtins.input", return_value="no"), \

@@ -6,7 +6,7 @@ Any other answer cancels. Existing archives are never overwritten.
 The command has no upload step.
 
 The report contains the sender build fingerprint, Python version,
-remembered control preference, error category counts and up to ten
+remembered control, clipboard and sound answers, error category counts and up to ten
 timing samples in milliseconds. Each log contributes at most its last
 200 lines within 64 KiB. Missing logs give empty results. Free text,
 screen identifiers, clock times, raw files and images are excluded.
