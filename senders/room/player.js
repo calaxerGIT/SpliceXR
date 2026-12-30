@@ -285,21 +285,21 @@
   const p=steer(h,handCursor(h.physical),slip)
   Object.assign(h,p)
   const fake=hidden(h,q,m,gap,now)
-  if(gap>.55)h.ready=true
-  if(!h.pin&&(gap>.55||!h.aimed||between(p,h.aimed)>14)){ // what was lit when the fingers began to close is what they press
+  if(gap>HAND.clear)h.ready=true
+  if(!h.pin&&(gap>HAND.clear||!h.aimed||between(p,h.aimed)>14)){ // what was lit when the fingers began to close is what they press
    h.aimed=p
    h.over=control(document.elementFromPoint(p.x,p.y))
   }
   const mine=()=>hold?.by==='hand'
-  if(!h.pin&&gap<.3&&!fake&&h.ready){
+  if(!h.pin&&gap<HAND.close&&!fake&&h.ready){
    h.pin=true;h.ready=false;h.t0=now;h.before=null
    if(!hold&&!fingersOn)begin('hand',h.over,p,14)
-  }else if(h.pin&&gap>.48){
+  }else if(h.pin&&gap>HAND.open){
    h.pin=false
    if(mine())end(!slip&&now-h.t0>=HAND.glimpse)
   }else if(mine()){
    if(slip&&!hold.kind)hold.kind='none'
-   if(slip||gap>.4){hold.from=h.go;h.before=null} // letting go moves the fingers too
+   if(slip||gap>HAND.open-.08){hold.from=h.go;h.before=null} // letting go moves the fingers too
    else{
     // A move counts once two pictures agree, so a last wrong one before the hand is lost changes nothing.
     const o=hold.from,g=h.go,b=h.before||o,agree=(a,b,o)=>(a-o)*(b-o)<=0?o:Math.abs(a-o)<Math.abs(b-o)?a:b
@@ -327,7 +327,7 @@
  // A pinch that closed just before is the fist itself closing, and opening the fingers must not click, so both still stop at once.
  const holding=list=>list.filter(wristPose).every(m=>{
   const root=toPage(m[9]),h=seen.find(h=>h.pin&&between(h.root,root)<160)
-  return h&&h.at-h.t0>=400&&gapOf(flat(m))<.48
+  return h&&h.at-h.t0>=400&&gapOf(flat(m))<HAND.open
  })
  window.watchFrame=(list,now)=>{
   if(!on||!active||locked||firm||shade||session||WATCH||document.hidden||!wanted){
