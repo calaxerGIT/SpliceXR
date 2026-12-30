@@ -37,7 +37,7 @@ class Conflict(Exception):
 
 def folder():
     base = os.environ.get("LOCALAPPDATA")
-    return (Path(base) if base else Path.home() / ".local" / "share") / "SpliceXR"
+    return (Path(base) if base else Path.home() / ".local" / "share") / "SpliceXR-Halo"      # its own folder, because an installer may replace or remove "SpliceXR"
 
 
 def text(value, longest=80):
