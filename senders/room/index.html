@@ -2222,13 +2222,45 @@ function lowLight(now){
   if(!g.level)g.mode='off';else if(now>g.probe){g.goal=g.level-GLOW.step;if(g.goal<.03)g.goal=0}}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden){glow.mode='out';glowPaint(0)}})
+let recordHands
+if(location.hash==='#hand-replay'){
+ const b=document.createElement('button')
+ b.style.cssText='position:fixed;top:12%;left:4%;z-index:99999'
+ document.body.append(b)
+ function ready(){
+  b.textContent='Record hands'
+  b.onclick=()=>{
+   const v=$('cam'),frames=[]
+   let start
+   b.textContent='Stop recording'
+   b.onclick=()=>{
+    recordHands=null
+    b.textContent='Export hands'
+    b.onclick=()=>{
+     const a=document.createElement('a')
+     a.download='hands.json'
+     a.href=URL.createObjectURL(new Blob([JSON.stringify({frames})],{type:'application/json'}))
+     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);ready()
+    }
+   }
+   const points=m=>m?.map(({x,y,z})=>({x,y,z}))
+   recordHands=(list,now)=>{
+    start??=now
+    frames.push({t:now-start,width:v.videoWidth,height:v.videoHeight,facing,handed,
+     hands:list.map(m=>({points:points(m),world:points(m.world),side:m.side?.categoryName,score:m.side?.score}))})
+    if(frames.length>=600)b.click()
+   }
+  }
+ }
+ ready()
+}
 function watch(now){
  const v=$('cam')
  let handFrame=false
  if(wanted&&finder&&stream&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&now-lastRun>45){
   handFrame=true;lastRun=now;lastFrame=v.currentTime
   try{const r=finder.detectForVideo(v,now),side=r.handedness||r.handednesses||[]
-   r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});glowSaw(r.landmarks.length?1:0,now);readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
+   r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});glowSaw(r.landmarks.length?1:0,now);recordHands?.(r.landmarks,now);readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
  }
  if(gaze)eyeFrame(now,v,handFrame)
  lowLight(now)
