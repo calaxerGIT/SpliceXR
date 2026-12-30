@@ -2,6 +2,7 @@ import * as T from './three.module.min.js'
 import {controls} from '../input/pull.js'
 import {createGame,command,preview,step} from '../rules/index.js'
 import {gun,near,ready,stationOf} from '../rules/stations.js'
+import {rise} from '../rules/shots.js'
 import {WEAPONS} from '../rules/settings.js'
 import {terrain} from './terrain.js'
 import {STEPS,effects,governor} from './effects.js'
@@ -204,7 +205,7 @@ export async function mount(root, room) {
       if (h) cursor.style.transform=`translate(${h.x}px,${h.y}px)`
     },
     preview(value) {
-      aim=value
+      aim=value && {...value,pitch:rise(unit().weapon,value.pitch)}
       goal.visible=line.visible=!!aim
       if (!aim) return
       const arc=preview(state,fire(aim))

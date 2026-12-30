@@ -15,7 +15,7 @@ horizontal range to the end of the preview.
 
 **Jet pack** arms a flight: tap where to land. Each soldier has three a game. Tap ground without it to walk there.
 
-Five weapons are always at hand: rocket, grenade, flak (goes off above the ground), pulse (throws people, little harm) and
+Six weapons are always at hand: rocket, grenade, mortar (always fires steeply, over cover), flak (goes off above the ground), pulse (throws people, little harm) and
 drone. **Big weapons** stand on the map with a few rounds each: two mortars, two rocket racks and one rail gun. Stand next to
 one and tap **Take**. From then on its button is in the weapon row, wherever that soldier is: the view goes to the gun, and you
 pull the gun to aim. Next to it, **Pick up** carries it along and **Put down** works from the soldier's next turn. The other

@@ -63,6 +63,17 @@ test("a big weapon can be taken over, runs empty, drops when its carrier dies an
   assert.equal(only(events, "station").at(-1).what, "lost")
 })
 
+test("every soldier has a mortar, and it lobs over a wall that stops a rocket", () => {
+  const game = lab((x, y) => Math.max(10-y, Math.min(1-Math.abs(x), 18-y)), {b1: [10, 0]}), low = {id: "a1", yaw: Math.PI/2, pitch: .3, power: .68}
+  assert.ok(preview(game, low).at(-1).x < 0)
+  assert.ok(act(game, "weapon", {name: "mortar"}).ok)
+  const end = preview(game, low).at(-1)
+  assert.ok(end.x > 5, `${end.x}`)
+  act(game, "fire", low)
+  const boom = only(until(game, (g, e) => only(e, "exploded").length), "exploded")[0]
+  assert.ok(Math.hypot(boom.x-end.x, boom.y-end.y) < .1, "the aim line is true")
+})
+
 test("flak goes off above the ground and pulse throws without much harm", () => {
   let game = lab(flat(10), {b1: [0, 0]})
   act(game, "weapon", {name: "flak"}); act(game, "fire", {yaw: Math.PI/2, pitch: .7, power: .6})

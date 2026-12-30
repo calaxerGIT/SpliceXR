@@ -13,6 +13,7 @@ export const JET = {flights: 3, range: 18, speed: 7}   // flights for a whole ga
 export const WEAPONS = {
   rocket:  {speed: 24, wind: 1,   crater: 2.5, blast: 4,   damage: 50, knock: 9},
   grenade: {speed: 20, wind: .25, crater: 3,   blast: 4.5, damage: 55, knock: 10, fuse: 3, bounce: .5, grip: .8},
+  mortar:  {speed: 26, wind: 1.1, crater: 2.8, blast: 4.5, damage: 48, knock: 9, steep: .87},       // never flatter than this, 50 degrees
   flak:    {speed: 24, wind: .8,  crater: 1,   blast: 5,   damage: 42, knock: 7, burst: 2.6},      // goes off this far above the ground
   pulse:   {speed: 22, wind: .5,  crater: .8,  blast: 5.5, damage: 12, knock: 11},
   digger:  {speed: 20, wind: .5,  crater: 2,   blast: 3,   damage: 35, knock: 6, bore: {metres: 8, speed: 6, radius: 1.3, every: .7}},

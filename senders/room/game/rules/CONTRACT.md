@@ -58,7 +58,7 @@ A team with `computer: true` plays by itself inside `step`. The page sends nothi
 | --- | --- |
 | `{type: "walk", id, x, y, z}` | Walk to this place on whichever level `y` is, finding the way over ramps and through tunnels. Without `y`: walk straight towards it. A new walk replaces the old one. To stop, walk to where the unit is |
 | `{type: "jet", id, x, y, z}` | Fly to this place. Each unit has 3 flights for the whole game, each up to 18 m along its path. The turn goes on |
-| `{type: "weapon", id, name}` | `rocket`, `grenade`, `flak`, `pulse` or `digger`, or the big weapon this unit owns. Remembered per unit |
+| `{type: "weapon", id, name}` | `rocket`, `grenade`, `mortar`, `flak`, `pulse` or `digger`, or the big weapon this unit owns. Remembered per unit |
 | `{type: "take", id}` | Become the owner of the nearest big weapon within 2.5 m, also one of the other team's. From then on this unit can fire it from anywhere. A unit owns one at a time |
 | `{type: "lift", id}` | Pick up the big weapon this unit owns, from within 2.5 m. It moves along and cannot fire |
 | `{type: "place", id}` | Put it down here, from this unit's next turn on |
@@ -79,6 +79,7 @@ or hop down, `walk` and `fire` give `falling`.
 | --- | --- |
 | `rocket` | Explodes on contact. Full wind |
 | `grenade` | Bounces off the ground, passes units, explodes after 3 s. A quarter of the wind |
+| `mortar` | Lobs a shell steeply over walls and cliffs. A lower `pitch` than 50° counts as 50°. A little more than the full wind |
 | `flak` | Goes off 2.6 m above the ground on its way down, so blocks do not help. Hardly digs |
 | `pulse` | Little harm, but throws everyone near it far away. Lights no fires |
 | `siege` | Big weapon, 2 rounds. A slow heavy shell with the largest crater |

@@ -14,7 +14,7 @@ const FINISH={[CONCRETE]:[.88,0,0],[WORN]:[.92,0,0],[HAZARD]:[.6,0,0],[LAMP]:[.4
 
 const words={
   teams:['Blue Force','Red Force'],
-  weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',flak:'Flak Burst',pulse:'Pulse Charge',digger:'Breach Drone',siege:'Siege Mortar',salvo:'Salvo Rack',rail:'Rail Lance'},
+  weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',mortar:'Field Mortar',flak:'Flak Burst',pulse:'Pulse Charge',digger:'Breach Drone',siege:'Siege Mortar',salvo:'Salvo Rack',rail:'Rail Lance'},
   take:'Take',lift:'Pick up',place:'Put down',taken:(team,gun)=>team+' has the '+gun,readyBig:'Pull the big gun to aim',
   wind:'Wind',
   ready:'Pull the operator to aim',
@@ -35,6 +35,7 @@ const icon=body=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const icons={
   rocket:icon('<path d="M20 4c-5 0-9 3-12 8l4 4c5-3 8-7 8-12zM8 12l-4 1 3-5h4M12 16l-1 4 5-3v-4M5 19l3-3"/>'),
   grenade:icon('<circle cx="12" cy="13" r="7"/><path d="M5 13h14M12 6v14M9 3h6"/>'),
+  mortar:icon('<path d="M4 21h16M6 21l5-9M9.500 11l4 2-3 8M4 9c2-6 10-8 14-1M18 8l1-4M18 8l-4-1"/>'),
   flak:icon('<circle cx="12" cy="8" r="2.500"/><path d="M12 1v2M5 8h2M17 8h2M7 3l1.500 1.500M17 3l-1.500 1.500M8 13l-3 7M12 13v8M16 13l3 7"/>'),
   pulse:icon('<circle cx="12" cy="12" r="2.500"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="10" stroke-dasharray="5 4"/>'),
   siege:icon('<path d="M4 20h16M7 20l3-6M10 15L15 4l4 2-5 11z"/>'),
@@ -48,12 +49,12 @@ const css=`
 #sky :is(header,footer,output,strong){background:none;border-radius:0;font-family:ui-monospace,Menlo,monospace}
 #sky button{border-radius:4px;background:var(--panel);border:1px solid var(--edge);color:#e8f8ff;font:600 12px ui-monospace,Menlo,monospace;letter-spacing:.02em}
 #sky button[aria-pressed=true]{background:#ffb52e;border-color:#ffe0a0;color:#101820}
-#sky footer button{height:52px;min-width:88px;display:grid;justify-items:center;align-content:center;gap:1px;padding:0 6px;font-size:10px}
+#sky footer button{height:47px;min-width:82px;display:grid;justify-items:center;align-content:center;gap:0;padding:0 4px;font-size:9px}
 #sky footer button[hidden],#sky .grab[hidden]{display:none}
 #sky footer button[data-big]{border-color:#ffb52e}
 #sky .grab{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ffb52e}
 #sky .tag{position:absolute;left:0;top:0;width:90px;margin:-14px 0 0 -45px;pointer-events:none;color:var(--team,#fff);font:600 10px ui-monospace,Menlo,monospace;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
-#sky footer svg{width:24px;height:24px;display:block}
+#sky footer svg{width:22px;height:22px;display:block}
 #sky :is(output,strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:4px;color:#e8f8ff}
 #sky aside:not(:empty){font-family:ui-monospace,Menlo,monospace}
 #sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px)}
@@ -75,7 +76,7 @@ const css=`
 @keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
 @media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}}
-@media(max-width:600px){#sky footer{flex-wrap:wrap;justify-content:center;width:300px}#sky footer button{width:92px;min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
+@media(max-width:600px){#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(25% - 5px);min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
 @media(max-width:410px){#sky output{gap:5px}}
 `
 
@@ -493,6 +494,7 @@ function shots() {
       [box(.44,.02,.17),DARK,[0,0,-.22]],[box(.02,.44,.17),DARK,[0,0,-.22]],[tube(.07,.10,.10,8),DARK,[0,0,-.31],[Math.PI/2,0,0]]
     ],hull,HOT),
     grenade:meld([[new T.IcosahedronGeometry(.185,1),0x313b44,[0,0,0]],[ring(),0x6ff0ff,[0,0,0]],[ring(),0x6ff0ff,[0,0,0],[0,Math.PI/2,0]],[tube(.06,.06,.07,8),AMBER,[0,.19,0]]],hull,HOT),
+    mortar:meld([[new T.SphereGeometry(.14,10,8),0x59614f,[0,0,.08],[0,0,0],[1,1,1.35]],[tube(.05,.1,.24,8),0x59614f,[0,0,-.14],[-Math.PI/2,0,0]],[tube(.143,.143,.05,10),AMBER,[0,0,.08],[Math.PI/2,0,0]],[box(.3,.02,.12),DARK,[0,0,-.25]],[box(.02,.3,.12),DARK,[0,0,-.25]]],hull,HOT),
     flak:meld([[tube(.1,.1,.3,8),0x5c6470,[0,0,0],[Math.PI/2,0,0]],[new T.SphereGeometry(.1,8,5),0xff5a3c,[0,0,.15]],[tube(.112,.112,.05,8),0xff5a3c,[0,0,-.05],[Math.PI/2,0,0]]],hull,{...HOT,[0xff5a3c]:[.4,0,1.8]}),
     pulse:meld([[new T.IcosahedronGeometry(.13,1),0xb48cff,[0,0,0]],[ring(),STEEL,[0,0,0],[.6,0,0]],[ring(),STEEL,[0,0,0],[-.6,.8,0]]],hull,{...HOT,[0xb48cff]:[.4,0,2]}),
     siege:meld([[tube(.2,.2,.5,12),0x4e5648,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.2,.4,12),STEEL,[0,0,.45],[Math.PI/2,0,0]],[tube(.21,.21,.08,12),AMBER,[0,0,.14],[Math.PI/2,0,0]],[box(.6,.03,.2),DARK,[0,0,-.24]],[box(.03,.6,.2),DARK,[0,0,-.24]]],hull,HOT),
@@ -532,6 +534,7 @@ const effects={
   rocket:{glow:{colour:0xff9a30,size:1.7},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.4,size:.34,life:.3},{count:1,colours:SMOKE,speed:.3,size:.4,life:.9,drag:1,grow:2}]},
   grenade:{glow:{colour:0x49d8ff,size:1.3},bursts:[{kind:'spark',count:1,colours:CYAN,speed:.1,size:.26,life:.4}]},
   digger:{glow:{colour:0xffc040,size:1.1},bursts:[{kind:'chip',count:1,colours:DUST,speed:1,size:.12,life:.4,fall:5}]},
+  mortar:{glow:{colour:0xffb040,size:1.4},bursts:[{count:1,colours:SMOKE,speed:.2,size:.32,life:.8,drag:1,grow:1.6}]},
   flak:{glow:{colour:0xff5a3c,size:1.3},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.2,size:.24,life:.3}]},
   pulse:{glow:{colour:0xb48cff,size:1.7},bursts:[{kind:'spark',count:1,colours:[0xd0b4ff,0x8c64ff],speed:.3,size:.3,life:.4}]},
   siege:{glow:{colour:0xffa040,size:1.6},bursts:[{count:1,colours:SOOT,speed:.3,size:.4,life:.8,drag:1,grow:1.4}]},

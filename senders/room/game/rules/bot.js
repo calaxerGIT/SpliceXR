@@ -6,7 +6,7 @@ import {atan2, clamp, random} from "./math.js"
 import {gun, near, ready, stationOf} from "./stations.js"
 import {LEVELS, WEAPONS} from "./settings.js"
 
-const EACH = 4, ARMS = ["rocket", "grenade", "flak"], PITCHES = [.15, .4, .65, .85, 1.05, 1.25], POWERS = [.35, .45, .53, .6, .67, .74, .81, .88, .95, 1], TURNS = [0, -.12, .12]
+const EACH = 4, ARMS = ["rocket", "grenade", "mortar", "flak"], PITCHES = [.15, .4, .65, .85, 1.05, 1.25], POWERS = [.35, .45, .53, .6, .67, .74, .81, .88, .95, 1], TURNS = [0, -.12, .12]
 const EVERY = PITCHES.length*POWERS.length*TURNS.length, REFINE = 60
 
 /** The next command for a computer team, or null while it thinks or walks. */
