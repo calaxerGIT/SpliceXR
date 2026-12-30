@@ -251,6 +251,7 @@ class Stream:
             pinned = getattr(self.priority, "boost", {}).get(self.slot, 0) > began or \
                 bool(budget) and budget.asked.touched(self.slot)
             pause = self.interval if pinned else self._pace()
+            unseen = self._rests and not (pinned or self.priority.asked.size(self.slot) or self.priority.asked.selected(self.slot))
             try:
                 if backend is None:
                     backend = self.backend_factory()
@@ -266,8 +267,8 @@ class Stream:
                 if new:
                     changed, last = began, shot
                     moves.append(began)
-                    soft = len(moves) == MOVES and began-moves[0] < MOVING_FOR
-                settled = soft and not new and began-changed > SETTLED
+                    soft = unseen or len(moves) == MOVES and began-moves[0] < MOVING_FOR    # sharp is dear
+                settled = soft and not unseen and not new and began-changed > SETTLED
                 if settled:
                     soft = False
                 if new or settled or began-offered >= HEARTBEAT:

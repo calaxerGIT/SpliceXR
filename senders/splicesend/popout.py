@@ -42,6 +42,7 @@ class Feed:
         self.behind = False         # a newer picture is there, but nobody has wanted it as a JPEG yet
         self._want = threading.Condition(self._lock)
         self._waiting, self._waited, self._polled, self._made = 0, -1e9, True, -1e9
+        self._handed, self._every = -1e9, 0.        # when one was fetched, and usual seconds between that
 
     def publish(self, slot, jpeg):
         with self._lock:
@@ -72,9 +73,11 @@ class Feed:
         more. Pictures that change now and then are made at once, so that the first one after a rest is ready."""
         with self._lock:
             until = time.monotonic() + timeout
-            while not (self._closed or self._waiting or self._polled):
+            while not (self._closed or self._waiting):
                 now = time.monotonic()
                 due = self._made + (.1 if now - self._waited < .5 else .6*self.life)     # .6: so that it stays live
+                if self._polled:        # not at once, or it would be old when somebody comes for it
+                    due = min(due, self._handed + .6*self._every)
                 if now >= due:
                     break
                 self.behind = True
@@ -107,7 +110,9 @@ class Feed:
         with self._lock:
             self.asked = time.monotonic()
             if polled:
-                self._polled = True
+                if not self._polled:
+                    self._every += .3*(min(.1, self.asked - self._handed) - self._every)
+                    self._polled, self._handed = True, self.asked
                 self._want.notify_all()
             return self._now[1:] if self._now and self._now[0] > self.asked else None
 
