@@ -159,6 +159,7 @@ class Limits(Phone):
     def test_a_reader_that_stands_still(self):
         feed = self.srv.side = Mock()
         feed.latest.return_value = 5, bytes(12_000_000), 1.0
+        feed.stale.return_value = False
         with patch.object(phone.Phone, "timeout", .5):
             s = socket.socket()
             self.addCleanup(s.close)

@@ -155,6 +155,7 @@ class Device(unittest.TestCase):
         s = Sunshine(lambda: ("Sunshine", None), lambda: fetch(host.port))
         srv = Mock(apps=None, music=None, side=None, popouts=None)
         srv.desk.snapshot.return_value = dict(live=None)
+        srv.desk.asked.resting = {}
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         halo = Halo(srv, Store(Path(home.name) / "halo.json"), sunshine=s)

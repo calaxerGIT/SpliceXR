@@ -1,0 +1,22 @@
+name: Android build
+# Only that it builds. Nobody has run it on a headset here.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/halo-backend"]
+    paths: ["app/**", "moonlight/**", "gradle/**", "*.kts", "gradle.properties", "tests/*Check.java", ".github/workflows/android.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
+      - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> $GITHUB_ENV
+      - run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0" > /dev/null
+      - run: ./gradlew --console=plain --max-workers=2 :app:assembleDebug
+      - run: python3 moonlight/prepare.py 10.0.2.2
+      - run: ./gradlew --console=plain --max-workers=2 :app:assembleDebug -PmoonHost=10.0.2.2
