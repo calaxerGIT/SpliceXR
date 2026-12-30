@@ -13,14 +13,20 @@ import { createGame, command, step, preview, snapshot, restore } from "./game/ru
 fixed list of these files, served as `text/javascript`: `index.js`, `settings.js`, `math.js`, `terrain.js`,
 `bodies.js`, `shots.js`, `bot.js`. Tests need not be served.
 
-## Theme: science fiction
+## Skin packs
 
-The owner chose a sci-fi setting on 2026-12-30. Two floating asteroids in space, small robot crews, energy
-weapons. All designs, names, art and sounds must be original, not taken from any film, series or game.
+The owner's plan: the first and main skin is **2030 warfare**, and its models and interface should feel like a
+high-tech war simulation. Sci-fi/space, fantasy and medieval packs may follow. They are not started.
 
-`LABELS`, exported beside the functions, has the words to show: `LABELS.weapons[id]` (Ion Rocket, Pulse Grenade,
-Bore Drone), `LABELS.wind` (Solar wind) and `LABELS.causes[cause]`. Commands and events keep the plain ids.
-The theme changes no rule: gravity, damage and distances are as before.
+Skins belong to the page. The rules know nothing about them, and these lines keep it that way:
+
+- A skin is looks, words and sounds only. It never changes gravity, damage, sizes, distances or timing.
+- The rules use plain ids: weapons `rocket`, `grenade`, `digger`, causes `blast`, `fall`, `lost`, teams 0 and 1.
+  Each skin supplies its own words, models and effects for all of them. Never show an id or compare shown text with one.
+- A unit's model must fit the body above (1.6 m tall, 0.4 m radius), because that is what shots hit.
+- A skin is a choice on one phone. It is not in commands, events or snapshots, so two players may use different skins
+  in one game, and a skin can change in the middle of a game.
+- All designs, names, art and sounds must be original: no real armies, makers or insignia, and nothing from other games.
 
 ## Units and axes
 
