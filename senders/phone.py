@@ -248,7 +248,9 @@ class Phone(Handler):
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
-        if self.path in {"/game/view/sky.js", "/game/view/terrain.js", "/game/rules/fake.js",
+        if self.path in {"/game/view/sky.js", "/game/view/terrain.js", "/game/rules/index.js",
+                          "/game/rules/settings.js", "/game/rules/math.js", "/game/rules/terrain.js",
+                          "/game/rules/bodies.js", "/game/rules/shots.js", "/game/rules/bot.js",
                           "/game/view/three.module.min.js", "/game/input/pull.js"}:
             asset = ROOM / self.path[1:]
             return self.reply(asset.read_bytes(), 200, "text/javascript") if asset.is_file() else self.reply(status=404)

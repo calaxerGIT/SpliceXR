@@ -59,7 +59,9 @@ export function terrain(scene, grid) {
     const colors=[], color=new T.Color()
     for (let i=0;i<vertices.length/3;i++) {
       const up=geometry.attributes.normal.getY(i)
-      color.set(up>.65 ? 0x8dc865 : up>.25 ? 0x538574 : 0x725972)
+      color.set(up>.65 ? 0x6678a4 : up>.25 ? 0x49507f : 0x4a345d)
+      const band=vertices[i*3+1]*3+vertices[i*3]*.5
+      color.multiplyScalar(.9+.13*Math.cos(band))
       colors.push(color.r,color.g,color.b)
     }
     geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))

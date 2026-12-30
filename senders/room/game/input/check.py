@@ -9,7 +9,12 @@ window.testSky={readHands,turned,tell,setShade,openSky,closeSky,
  setup(){
   handed=1;active=true;moving=true;facing='user';reachMargin=0
   Object.defineProperties($('cam'),{videoWidth:{value:852},videoHeight:{value:393}})
- },get sky(){return sky}}
+ },get sky(){return sky},get active(){return active},
+ camera(x,y){
+   const {width,height}=room.getBoundingClientRect()
+   const k=Math.max(width/852,height/393)
+   return [426+(x/852-.5)*width/k,196.5+(y/393-.5)*height/k]
+ }}
 function watch(now){""")
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.getenv("CHROMIUM"),args=["--enable-unsafe-swiftshader"])
@@ -33,26 +38,28 @@ with sync_playwright() as p:
             r.fulfill(status=404)
     page.route("**/*",route)
     page.goto("http://127.0.0.1/")
-    print(errors)
     page.evaluate("testSky.setup()")
     assert not any("game/" in x for x in requests)
     page.locator("#apps").click(timeout=2500)
     page.locator("#games").click(timeout=2500)
     page.wait_for_timeout(1200)
-    print(errors,page.locator("#sky").inner_text())
-    page.screenshot(path="/tmp/game.png")
-    print(page.evaluate("testSky.sky.view.project()"))
+    assert not errors,errors
+    if os.getenv("SHOT"):
+        page.screenshot(path=os.environ["SHOT"])
+    page.wait_for_function("!!testSky.sky.view")
     requests.clear()
     page.evaluate("""()=>{
       window.v=testSky.sky.view
       window.t=performance.now()
       window.pose=(x,y,kind,n=1)=>{
+        ;[x,y]=testSky.camera(x,y)
         for(let j=0;j<n;j++){
           const m=Array.from({length:21},()=>({x:1-x/852,y:y/393,z:0}))
           m[0].y+=.16;m[5].x-=.04;m[17].x+=.04;m[20].y+=.15
           const g=kind==='closed'?.005:.04
           m[4].x-=g;m[8].x+=g
           m.side={categoryName:'Right',score:1}
+          if(kind==='middle')m[12].y-=.18
           if(kind==='exit'){
             m[20]={...m[4]};m[8].y-=.16;m[12].y-=.18;m[16].y-=.19
           }
@@ -86,6 +93,20 @@ with sync_playwright() as p:
       pull();pose(0,0,'lost',10);pose(425,235,'open')
       return !v.aim && v.state.phase==='aim'
     }""")
+    assert page.evaluate("""()=>{
+      pose(426,200,'middle',10)
+      if(testSky.active)return false
+      pose(426,200,'lost',16)
+      pose(426,200,'middle',10)
+      return testSky.active
+    }""")
+    assert page.evaluate("""()=>{
+      pose(426,200,'lost',15)
+      const b=document.querySelector('#sky footer button:last-child').getBoundingClientRect()
+      const x=b.left+b.width/2,y=b.top+b.height/2
+      pose(x,y,'open',15);pose(x,y,'closed',5);pose(x,y,'open')
+      return v.state.units[0].weapon==='digger'
+    }""")
     page.locator("#sky footer button").nth(1).tap()
     assert page.evaluate("v.state.units[0].weapon")=="grenade"
     assert page.evaluate("""()=>{
@@ -100,8 +121,46 @@ with sync_playwright() as p:
     assert not page.locator("#sky").count()
     page.wait_for_timeout(850)
     assert any(x.startswith('frame/') for x in requests),requests
+    page.emulate_media(reduced_motion="reduce")
     page.evaluate("testSky.openSky()")
     page.wait_for_function("!!testSky.sky.view")
+    # Touch walk, pull, return to cancel, then fire into nearby ground.
+    page.evaluate("window.v=testSky.sky.view")
+    page.touchscreen.tap(355,242)
+    page.wait_for_function("v.state.walkLeft<8")
+    page.wait_for_timeout(1100)
+    def drag(deltas):
+        page.evaluate("""deltas=>{
+          const canvas=document.querySelector('#sky canvas')
+          const {x,y}=v.project()
+          const send=(type,dx,dy)=>canvas.dispatchEvent(new PointerEvent(type,{
+            pointerId:21,pointerType:'touch',clientX:x+dx,clientY:y+dy
+          }))
+          canvas.setPointerCapture=()=>{}
+          send('pointerdown',0,0)
+          for(const [dx,dy] of deltas)send('pointermove',dx,dy)
+          send('pointerup',0,0)
+        }""",deltas)
+    drag([[30,58],[0,0]])
+    assert page.evaluate("v.state.phase==='aim'")
+    page.evaluate("""()=>{
+      window.before=new Map(v.land.meshes)
+      window.changed=[]
+      const build=v.land.rebuild
+      v.land.rebuild=id=>{changed.push(id);build(id)}
+    }""")
+    drag([[0,-34]])
+    page.wait_for_function("changed.length>0")
+    assert page.evaluate("""()=>changed.length<128 &&
+      [...before].every(([i,m])=>changed.includes(i) || v.land.meshes.get(i)===m)""")
+    page.wait_for_function("v.state.turn>1")
+    print(page.locator('#sky output').inner_text(), 'rebuilt',page.evaluate('changed.length'))
+    page.set_viewport_size({"width":393,"height":852})
+    page.wait_for_function("document.querySelector('#sky canvas').clientWidth===393")
+    assert page.evaluate("""()=>[...document.querySelectorAll('#sky button,#sky output')].every(b=>{
+      const r=b.getBoundingClientRect()
+      return r.left>=0 && r.right<=393
+    })""")
     page.locator("#sky header button").last.tap()
     assert page.locator("#shade").is_visible()
     assert not page.locator("#sky").count()

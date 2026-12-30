@@ -57,7 +57,7 @@ button,input{font:inherit;color:inherit}
 @media(prefers-reduced-motion:reduce){#cards button{animation:none}}
 #eyeDot{position:fixed;pointer-events:none;z-index:100;width:22px;height:22px;border:4px solid white;box-shadow:0 0 0 4px #07111f;border-radius:50%;background:#ffb457;transform:translate(-50%,-50%)}
 .panel.eyeOutline canvas{outline:6px solid #ffb457;outline-offset:10px}
-#sky{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:none;padding:0;margin:0;background:#91dadf;color:white;touch-action:none;user-select:none;overflow:hidden}
+#sky{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:none;padding:0;margin:0;background:#090f2a;color:white;touch-action:none;user-select:none;overflow:hidden}
 #sky canvas{display:block;position:absolute;inset:0}
 #sky :is(header,footer,output,strong){display:flex;position:absolute;left:50%;transform:translateX(-50%);gap:5px;white-space:nowrap;padding:4px;border-radius:20px;background:#102740eb;font:600 13px system-ui}
 #sky header{top:max(6px,env(safe-area-inset-top))}
@@ -69,6 +69,9 @@ button,input{font:inherit;color:inherit}
 #sky i{position:absolute;left:-11px;top:-11px;width:22px;height:22px;border-radius:50%;border:3px solid white;box-shadow:0 0 0 2px #102740;pointer-events:none}
 @media(min-width:720px){#sky header{left:max(8px,env(safe-area-inset-left));transform:none}#sky output{left:auto;right:max(8px,env(safe-area-inset-right));top:12px;transform:none}}
 #sky :is(output,strong){pointer-events:none}
+#sky output{font-size:clamp(10px,3vw,13px);align-items:center}
+#sky output span:nth-child(2){color:#ffda78;font-size:18px;line-height:14px}
+@media(max-width:410px){#sky output{font-size:10px;padding:6px;gap:3px}#sky button{font-size:12px;padding:0 8px}}
 </style></head><body>
 <style>
 header{padding:14px 16px 10px;max-width:1240px;margin:auto}
@@ -172,7 +175,8 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 <p class="hint" id="ch" aria-live="polite">Shows the screens over what your camera sees. The picture stays on your phone and is not saved.</p></div>
 <div><span class="name">Camera picture</span><div class="row"><button id="seeyes" aria-pressed="true">Show</button><button id="seeno" aria-pressed="false">Hide</button></div>
 <p class="hint" id="ph" aria-live="polite">Applies to the back camera. When hidden, the camera still follows your hands and draws them, but its picture is not shown.</p></div>
-<div><span class="name">Hands</span><div class="row"><button id="handoff" aria-pressed="true">Off</button><button id="gamesSettings">Games · Sky Lobbers</button><button id="handon" aria-pressed="false">Use my hands</button><button id="handact" aria-pressed="false" hidden>Control</button></div>
+<div><span class="name">Games</span><div class="row"><button id="gamesSettings">Sky Lobbers</button></div></div>
+<div><span class="name">Hands</span><div class="row"><button id="handoff" aria-pressed="true">Off</button><button id="handon" aria-pressed="false">Use my hands</button><button id="handact" aria-pressed="false" hidden>Control</button></div>
 <div class="row"><button hidden id="wristEnable" aria-pressed="false">Wrist player</button></div>
 <label for="handReach">Front camera reach · <output id="reachValue"></output></label>
 <input id="handReach" type="range" min="0" max="24" step="2" value="16" style="width:100%;min-height:36px">

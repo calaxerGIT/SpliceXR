@@ -19,7 +19,7 @@ The browser test intercepts all requests and uses synthetic camera landmarks.
    the view and the PC pointer, text, and focused window stay unchanged.
 3. Pinch nearby ground and release. Check walking. Pinch a weapon along the
    bottom and check its highlight. No wrist player should appear.
-4. Pinch the pilot inside the yellow ring. Pull down and sideways, turn the
+4. Pinch the robot inside the yellow ring. Pull down and sideways, turn the
    phone and check the view stays fixed. Return to the ring and open. No shot.
 5. Pull again, hide the hand for half a second, then return with fingers open.
    No shot. Repeat and flick the fingers apart. Check that the shot follows
@@ -27,7 +27,7 @@ The browser test intercepts all requests and uses synthetic camera landmarks.
    update on impact. Check the timer and wind on the next turn.
 6. Raise the middle finger twice with a pause to toggle control off and on.
    Try touch alone. Drag empty space to turn, tap terrain and weapons, pull
-   the pilot, return to cancel, then pull and release to fire.
+   the robot, return to cancel, then pull and release to fire.
 7. Touch right thumb to pinky. Verify the room resumes with previous paused
    screens still paused. Repeat with Room. Reopen and tap Hide everything,
    then Show my screens. No game should remain.
