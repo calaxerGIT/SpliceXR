@@ -57,6 +57,18 @@ button,input{font:inherit;color:inherit}
 @media(prefers-reduced-motion:reduce){#cards button{animation:none}}
 #eyeDot{position:fixed;pointer-events:none;z-index:100;width:22px;height:22px;border:4px solid white;box-shadow:0 0 0 4px #07111f;border-radius:50%;background:#ffb457;transform:translate(-50%,-50%)}
 .panel.eyeOutline canvas{outline:6px solid #ffb457;outline-offset:10px}
+#sky{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:none;padding:0;margin:0;background:#91dadf;color:white;touch-action:none;user-select:none;overflow:hidden}
+#sky canvas{display:block;position:absolute;inset:0}
+#sky :is(header,footer,output,strong){display:flex;position:absolute;left:50%;transform:translateX(-50%);gap:5px;white-space:nowrap;padding:4px;border-radius:20px;background:#102740eb;font:600 13px system-ui}
+#sky header{top:max(6px,env(safe-area-inset-top))}
+#sky output{top:calc(max(6px,env(safe-area-inset-top)) + 54px);padding:6px 14px}
+#sky footer{bottom:max(6px,env(safe-area-inset-bottom))}
+#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 54px);padding:6px 14px}
+#sky button{border:0;border-radius:18px;height:42px;background:#25405b;color:white;padding:0 14px;font:600 13px system-ui}
+#sky button[aria-pressed=true]{background:#ffda78;color:#132443}
+#sky i{position:absolute;left:-11px;top:-11px;width:22px;height:22px;border-radius:50%;border:3px solid white;box-shadow:0 0 0 2px #102740;pointer-events:none}
+@media(min-width:720px){#sky header{left:max(8px,env(safe-area-inset-left));transform:none}#sky output{left:auto;right:max(8px,env(safe-area-inset-right));top:12px;transform:none}}
+#sky :is(output,strong){pointer-events:none}
 </style></head><body>
 <style>
 header{padding:14px 16px 10px;max-width:1240px;margin:auto}
@@ -134,7 +146,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
 <div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
 <canvas id="hands"></canvas><div id="fitBar" hidden><span role="status"></span><button id="fitStop">Stop</button></div><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
-<button id="moreApps"></button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
+<button id="moreApps"></button><button id="games" data-key="games" aria-label="Games · Sky Lobbers">Games</button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
 <button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="30" height="10" viewBox="0 0 30 10" aria-hidden="true"><path d="M1 9L15 1L29 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
@@ -160,7 +172,7 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 <p class="hint" id="ch" aria-live="polite">Shows the screens over what your camera sees. The picture stays on your phone and is not saved.</p></div>
 <div><span class="name">Camera picture</span><div class="row"><button id="seeyes" aria-pressed="true">Show</button><button id="seeno" aria-pressed="false">Hide</button></div>
 <p class="hint" id="ph" aria-live="polite">Applies to the back camera. When hidden, the camera still follows your hands and draws them, but its picture is not shown.</p></div>
-<div><span class="name">Hands</span><div class="row"><button id="handoff" aria-pressed="true">Off</button><button id="handon" aria-pressed="false">Use my hands</button><button id="handact" aria-pressed="false" hidden>Control</button></div>
+<div><span class="name">Hands</span><div class="row"><button id="handoff" aria-pressed="true">Off</button><button id="gamesSettings">Games · Sky Lobbers</button><button id="handon" aria-pressed="false">Use my hands</button><button id="handact" aria-pressed="false" hidden>Control</button></div>
 <div class="row"><button hidden id="wristEnable" aria-pressed="false">Wrist player</button></div>
 <label for="handReach">Front camera reach · <output id="reachValue"></output></label>
 <input id="handReach" type="range" min="0" max="24" step="2" value="16" style="width:100%;min-height:36px">
@@ -217,6 +229,57 @@ function build(s){
  $('world').append(e);s.e=e;place(s);s.g=k.getContext('2d')
  const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(S.indexOf(s));$('go').append(b);s.b=b
 }
+let sky=null
+function closeSky(){
+ if(!sky)return
+ const {panel,view}=sky
+ view?.dispose()
+ panel.close()
+ panel.remove()
+ sky=null
+ seen=[]
+ base=null
+ sight=null
+ for(const s of new Set([...S,...pops.values(),discord]))s?.wake?.()
+}
+async function openSky(){
+ if(sky||WATCH||shade)return
+ if(sending||line.length){hint("Finishing the previous action…");return}
+ dismissApps()
+ window.hideWrist?.()
+ stopFit()
+ letGo(true)
+ const panel=document.createElement('dialog')
+ panel.id='sky'
+ panel.setAttribute('aria-label','Sky Lobbers')
+ panel.innerHTML=`<header><button>Room</button><button>Hands</button><button>Hide everything</button></header>
+ <output></output><strong>Loading Sky Lobbers…</strong><footer></footer><i hidden></i>`
+ const session=sky={panel}
+ document.body.append(panel)
+ panel.showModal()
+ panel.oncancel=e=>{e.preventDefault();closeSky()}
+ const [back,hands,hide]=panel.querySelectorAll('button')
+ back.onclick=closeSky
+ hide.onclick=()=>setShade(true)
+ hands.setAttribute('aria-pressed',active)
+ hands.onclick=()=>wanted?control(!active,true):handMode(1)
+ for(const s of new Set([...S,...pops.values(),discord])){
+  s?.request?.abort()
+  s?.extra?.forEach(c=>c.abort())
+ }
+ try{
+  const module=await import('/game/view/sky.js')
+  if(session!==sky)return
+  session.view=module.mount(panel,{filter:(p,h,v,t)=>({
+   h:toward(p?.h,h,p?.h.pos??h,t),
+   v:toward(p?.v,v,p?.v.pos??v,t)
+  })})
+ }catch(e){
+  console.warn(e)
+  panel.querySelector('strong').textContent='Sky Lobbers needs WebGL and the game files.'
+ }
+}
+$('games').onclick=$('gamesSettings').onclick=openSky
 let shade=false,light=false // shade: everything hidden. light: smaller pictures, for a weak connection
 let discord=null // its screen, also while it is not in the room
 const hid=s=>!!(s.paused||s.none||s.away) // switched off here, or a monitor this PC does not have
@@ -481,7 +544,7 @@ async function taken(s,res,vid){ // draws the picture unless a newer one is alre
  const all=performance.now()-t;s.load=(s.load||all)*.9+all*.1;return pic}
 async function lane(s,i,q){ // one more request on its way, for as long as the picture keeps moving
  s.lanes=(s.lanes||0)+1;const c=new AbortController();s.extra.add(c)
- try{while(!s.gone&&!s.paused&&!shade&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
+ try{while(!s.gone&&!s.paused&&!sky&&!shade&&!document.hidden&&S[cur]===s&&s.mode===q&&performance.now()-s.moved<600&&s.lanes<lanes(s)){
   const vid=s.vid,t=setTimeout(()=>c.abort(),6000),began=performance.now()
   try{const res=await fetch('/frame/'+i,{...flowing(s,q,s.pinVisible),signal:c.signal});trip(s,res,began)
    if(res.status===304)continue
@@ -502,7 +565,7 @@ async function follow(s,i){
   if(still||!front)s.swift=false;else if(!s.swift&&s.slow>55){s.swift=start;s.slow=20}else if(s.swift&&s.slow<9&&start-s.swift>12000)s.swift=false
   const q=front?s.swift||light?'swift':'full':'preview',flows=front&&s.flow!==false
   let wait=0
-  if(s.paused||shade){mode=tag='';await sleep(60000);continue}
+  if(s.paused||sky||shade){mode=tag='';await sleep(60000);continue}
   if(document.hidden){await sleep(500);continue}
   if(q!==mode){mode=s.mode=q;tag='';anew(s)}
   if(flows&&!still)while((s.lanes||0)<lanes(s)-1)lane(s,i,q)
@@ -533,7 +596,7 @@ function cover(s){
  return w>0&&h>0?Math.max(.001,w*h/Math.max(1,b.width*b.height)):0}
 if(REAL){
  $('stage').classList.add('real')
- setInterval(()=>{if(!document.hidden&&!shade)for(const s of S){const was=s.size;s.size=cover(s);if(was===0&&s.size)s.wake?.()}},250)
+ setInterval(()=>{if(!sky&&!document.hidden&&!shade)for(const s of S){const was=s.size;s.size=cover(s);if(was===0&&s.size)s.wake?.()}},250)
  document.querySelector('header p').textContent='PC screens are live from your computer. Linux and iPhone are simulated.'
  $('real').textContent='Connected to your PC. Anyone holding this phone can see the shared screens while the page is open.'
  S.slice(0,3).forEach((s,i)=>{if(window.spliceScreens&&i>=window.spliceScreens){s.none=true;s.syncSwitch?.()}follow(s,i)}) // monitors this PC does not have are left out
@@ -578,7 +641,7 @@ function ghostFace(g,src,a){ // src: a picture, or nothing yet
 async function ghostLive(g){
  for(;!g.over;await new Promise(f=>setTimeout(f,g.from?120:450))){
   if(g.from){if(g.from.live||!g.from.side)ghostFace(g,g.from.live||g.from.g?.canvas,(g.from.w||(g.from.tall?190:560))/(g.from.h||(g.from.tall?372:315)));continue}
-  if(!g.id||document.hidden)continue
+  if(sky||!g.id||document.hidden)continue
   try{const res=await fetch('/preview',{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify({id:g.id}),signal:AbortSignal.timeout(4000)})
    if(res.ok&&res.status===200){const pic=await createImageBitmap(await res.blob());if(!g.over)ghostFace(g,pic,pic.width/pic.height);pic.close()}}catch{}}}
 function liftOut(button,q){
@@ -600,7 +663,7 @@ function endLift(q){ // q: where it was let go, or nothing to give up
  if(g){g.e.classList.add('wait');g.t=setTimeout(()=>{if(ghost===g)ghostGone()},l.ware.item||l.ware.slot!=null?9000:32000)}
  dropper(l.ware,at)}
 // Everything in the row can be moved: hold it still, then slide it. The all-apps button is in the middle until something is moved.
-const ROW=['all','layouts','sound','clip','hide','youtube','discord','ableton','stremio','browser','explorer','d3','d4','d0','d1','d2']
+const ROW=['all','games','layouts','sound','clip','hide','youtube','discord','ableton','stremio','browser','explorer','d3','d4','d0','d1','d2']
 for(const[i,k]of[['moreApps','all'],['layouts','layouts'],['soundb','sound'],['clipb','clip'],['hideall','hide']])$(i).dataset.key=k
 for(const b of tree.querySelectorAll('.device'))b.dataset.key='d'+b.dataset.slot
 let saved=null,mine=null,carried=null,centring=false // saved: this phone's order. mine: also where pinned windows were put, until the page closes
@@ -699,6 +762,7 @@ setInterval(async()=>{
 },1500)
 // One tap hides every screen, stops loading them and lets go of the mouse. The live view for friends goes dark too.
 function setShade(on){
+ if(on)closeSky()
  if(on)window.hideWrist?.()
  if(on===shade)return;shade=on;if(on)listen(false);$('shade').hidden=!on;try{on?sessionStorage.setItem('splice-shade','1'):sessionStorage.removeItem('splice-shade')}catch{}
  if(on&&gaze)stopEye('Eye highlighting stopped. Turn it on again to recalibrate.')
@@ -1250,6 +1314,7 @@ const held=v=>Math.max(0,Math.min(1,v))
 function spot(e,down){const b=room.getBoundingClientRect(),[x,y]=local(e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2)
  $('spot').hidden=false;$('spot').className=down?'down':'';$('spot').style.transform=`translate(${x+room.clientWidth/2}px,${y+room.clientHeight/2}px)`}
 function tell(kind,p,more,slot=S[cur].slot??cur){ // what is held on one screen is let go on that same screen, so holds bring their slot
+ if(sky)return
  if((recovering||document.hidden)&&kind!=='up'&&kind!=='tabcancel')return
  if(kind!=='move')once=null
  if(kind!=='move'||performance.now()>(S[cur].boost||0)){
@@ -1265,7 +1330,7 @@ function tell(kind,p,more,slot=S[cur].slot??cur){ // what is held on one screen 
 async function pump(){
  let refused=false
  sending=true
- while(line.length){const e=line.shift()
+ while(line.length){if(sky){line.length=0;break}const e=line.shift()
   for(const k of['dx','dy'])if(k in e)e[k]=Math.max(-2400,Math.min(2400,Math.round(e[k])))
   try{const r=await fetch('/mouse',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(e),keepalive:['up','tabend','tabcancel'].includes(e.kind),redirect:'error',signal:AbortSignal.timeout(4000)}) // letting go must arrive even when the page closes
    if(r.status===409){const why=(await r.json().catch(()=>({}))).why
@@ -1277,7 +1342,9 @@ async function pump(){
    break}}
  sending=false}
 // A call or another app can stop the camera's pictures without a word, and a hidden page may never hear that a finger left.
-function letGo(gone){ // gone: the page is hidden or closing, so let go of touches as well
+function letGo(gone){
+ sky?.view?.input.cancel()
+ // gone: the page is hidden or closing, so let go of touches as well
  if(seen.length){const now=performance.now();seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false;show()}
  if(gone){if(touch?.kind==='drag')tell('up',touch.at,null,touch.slot);clearTimeout(touch?.timer);touch=null;fingers.clear();$('spot').hidden=true}}
 const reconnectNote=document.createElement('small')
@@ -1403,7 +1470,7 @@ $('full').onclick=()=>setFull(!full,true)
 $('turn').onclick=()=>{if(solo)byButton=true;else if(columnWanted())vertical(false);turn=turn===1?-1:turn===-1?0:1;if(solo)upright=!turn;full=true;layout()} // one way, the other way, upright
 $('typeb').onclick=()=>{turn=0;bare=false;stage.classList.add('typing');layout();$('text').focus()} // the bar is only there while it is in use
 $('text').onblur=()=>stage.classList.remove('typing')
-addEventListener('keydown',e=>{if(e.key==='Escape'&&(full||session)){if(session){dismissApps();return}solo?closeOne():setFull(false)}})
+addEventListener('keydown',e=>{if(sky)return;if(e.key==='Escape'&&(full||session)){if(session){dismissApps();return}solo?closeOne():setFull(false)}})
 document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)return;if(leaving){leaving=false;return}if(solo)closeOne();else if(full)setFull(false)})
 // When the phone itself is turned, the page is already the right way up, so drop our own turn.
 // Ask which way up the page is (side), not its size: iPhones report the new size late.
@@ -1459,7 +1526,7 @@ function draw(s){
 }
 let last=0
 function tick(t){
- if(t-last>120&&!document.hidden){last=t
+ if(!sky&&t-last>120&&!document.hidden){last=t
   draw(S[cur]);paint();draw(S[(t/480|0)%S.length]) // the selected screen refreshes faster, as in the app
   if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
    if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
@@ -1552,9 +1619,10 @@ function turned(e){
  if(!moving||e.alpha==null)return
  heard=performance.now()
  const a=e.alpha*rad,b=e.beta*rad,c=e.gamma*rad // where the back of the phone points
- holding(b,c)
+ if(!sky)holding(b,c)
  const x=-(Math.cos(a)*Math.sin(c)+Math.sin(a)*Math.sin(b)*Math.cos(c)),y=-(Math.sin(a)*Math.sin(c)-Math.cos(a)*Math.sin(b)*Math.cos(c)),z=-Math.cos(b)*Math.cos(c)
  const h=Math.atan2(x,y)/rad,v=Math.asin(Math.max(-1,Math.min(1,z)))/rad
+ if(sky){sky.view?.turn(h,v,heard);return}
  // In 1h mode the phone's movement turns the view as well. In 2h mode it is ignored.
  if(!base||drag||pinch||busy==='view'||heard<aiming||wanted&&handed===2){base={h:h-yaw,v:v-pitch};sight=null;return} // dragging or jumping sets a new starting point
  if(sight&&heard<=sight.y.time)return // two readings in the same moment
@@ -1589,6 +1657,8 @@ const paused='Hand control is off. Raise your middle finger to the camera, or ta
 // Hands are always drawn, but they only act on the screens while control is on.
 let active=false,flip={from:0,last:-1e9,done:false}
 function control(on,quiet){
+ sky?.view?.input.cancel()
+ if(sky)sky.panel.querySelectorAll('button')[1].setAttribute('aria-pressed',on)
  const pc=solo&&!!S[cur].live&&!!window.spliceControl
  if(on&&locked)lock(false)
  seen.forEach(h=>{h.spent=true;release(h);h.wait=true});two=null;busy=false;paths=[];active=on
@@ -1795,7 +1865,7 @@ function pairMotion(start,m){
 let fitting=null // the setup under Fit to my hand, see FIT
 function readHands(list,now){
  if(fitting){fitGuard(now);if(fitting)return fitHand(list,now)}
- if(window.watchFrame?.(list,now))return
+ if(!sky&&window.watchFrame?.(list,now))return
  handRuns++;if(shade)return
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
@@ -1803,7 +1873,7 @@ function readHands(list,now){
   const near=m=>Math.min(9e9,...left.filter(h=>h.pin).map(h=>{const t=handCursor(toPage({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2}));return Math.hypot(t.x-h.x,t.y-h.y)})),[a,b]=list
   list=[near(a)-near(b)||(b.side?.score||0)-(a.side?.score||0)>0?b:a];if(near(a)!==near(b))list=[near(a)<near(b)?a:b]}
  // 1h follows one hand only: the hand holding the phone often shows at the edge and must not count.
- if(handed===1&&list.length>1){
+ if((sky||handed===1)&&list.length>1){
   const was=left[0]?.m[9],score=m=>{const p=m[9],edge=Math.min(p.x,1-p.x,p.y,1-p.y)
    return Math.hypot(p.x-.5,p.y-.5)+(edge<.08?.5:0)-(was&&Math.hypot(p.x-was.x,p.y-was.y)<.12?.15:0)}
   list=[list.reduce((a,b)=>score(b)<score(a)?b:a)]}
@@ -1822,12 +1892,26 @@ function readHands(list,now){
   h.x=cursor.x;h.y=cursor.y;h.gap=gap
   h.root=root;h.m=m;h.at=now;seen.push(h)
   const mid=middleUp(q);up=up||mid
-  if(mid){h.spent=true;release(h,now);h.wait=true} // the finger itself never clicks, nor does the hand closing after it
+  if(mid&&!sky){h.spent=true;release(h,now);h.wait=true} // the finger itself never clicks, nor does the hand closing after it
   else if(h.wait&&gap>HAND.open&&reach(q,8,5)>1.4)h.wait=false
   // Which hand it is, by agreement over several frames, since a single frame can be wrong.
   if(m.side?.score>.6&&!h.tab)h.vote=Math.max(-6,Math.min(6,(h.vote||0)+(m.side.categoryName==='Left'?1:-1)))
   // The tracker's depth is its weakest guess, so it counts for less here, and the pinky is judged against the other fingers.
   const little=Math.hypot(q[4].x-q[20].x,q[4].y-q[20].y,(q[4].z-q[20].z)*.25)/palm
+  if(sky){
+   const input=sky.view?.input
+   if(mid||h.wait||!active||firm){input?.cancelHand();continue}
+   if(little<.38&&pinkyTouch(q,little*palm)){
+    input?.cancelHand()
+    h.little||=now
+    if(h.vote<0&&now-h.little>=60){closeSky();return}
+    continue
+   }
+   h.little=0
+   const rect=room.getBoundingClientRect()
+   input?.hand({x:(h.x-rect.left)*innerWidth/rect.width,y:(h.y-rect.top)*innerHeight/rect.height,gap},now,HAND)
+   continue
+  }
   // Left thumb to pinky on an open PC screen: switch programs. Move sideways to choose, let go to switch.
   if(h.tab){
    if(little>.5||!handMouse()){tell('tabend',h.tab.at,null,h.tab.slot);h.tab=null;h.little=0;h.wait=true;continue}
@@ -1856,6 +1940,10 @@ function readHands(list,now){
   }
  }
  for(const o of left)if(now-o.at<HAND.lost){o.contact=null;o.openPose=null;seen.push(o)}else{o.spent=true;release(o,now)} // forgive a few missed frames
+ if(sky){
+  if(flipped(up,now))control(!active,true)
+  return
+ }
  if(flipped(up,now)){control(!active);show();return}
  if(!active){show();return}
  if(session){two=null;busy=false // the shortcuts window takes the hands while it is open
@@ -2417,7 +2505,7 @@ function observePose(list,now){
  }
 }
 function trackingGap(now){
- if(fitting||glow.dark&&glow.mode!=='off'||!restingPose||now-stillSince<600||busy||two||touch?.kind==='drag'||
+ if(sky||fitting||glow.dark&&glow.mode!=='off'||!restingPose||now-stillSince<600||busy||two||touch?.kind==='drag'||
     seen.some(h=>h.pin||h.tab||h.mouse||h.little)||$('wristCard')?.hidden===false)return 45
  return restingPose.length?78:95
 }
@@ -2432,6 +2520,7 @@ function watch(now){
    r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});glowSaw(r.landmarks.length?1:0,now);observePose(r.landmarks,now);recordHands?.(r.landmarks,now);readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
  }
  }
+ if(sky)return
  if(gaze)eyeFrame(now,v,handFrame,skipped)
  lowLight(now)
 }
