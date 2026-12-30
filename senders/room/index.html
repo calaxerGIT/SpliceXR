@@ -2176,7 +2176,7 @@ function outlineEye(g,point,now){
  if(g.candidate!==s){clearEye(g);g.candidate=s;g.since=now;return}
  if(now-g.since>=300){g.outlined=s;s.e.classList.add('eyeOutline')}
 }
-function eyeFrame(now,v,handFrame){
+function eyeFrame(now,v,handFrame,skipped=false){
  const g=gaze
  if(!g)return
  if(!eyeReady()){
@@ -2186,7 +2186,10 @@ function eyeFrame(now,v,handFrame){
  if(!g.model){if(!g.loading)loadEye(g);return}
  if(wanted&&finder){
   if(!g.sinceCheck)g.sinceCheck=now
-  if(handFrame)g.handTimes.push(now)
+  // Count available full-speed slots, including deliberate idle skips.
+  if((handFrame||skipped)&&now-(g.lastSlot??-Infinity)>45){
+   g.handTimes.push(now);g.lastSlot=now
+  }
   if(now-g.sinceCheck>=2000){
    const fps=g.handTimes.length*1000/(now-g.sinceCheck)
    if(g.baseline&&fps<g.baseline*.8)return stopEye('Eye highlighting stopped because hand tracking slowed down.')
@@ -2316,15 +2319,31 @@ if(location.hash==='#hand-replay'){
  }
  ready()
 }
+// Compare against a fixed pose so even gradual motion eventually wakes tracking.
+let restingPose=null,stillSince=0
+function observePose(list,now){
+ if(!restingPose||list.length!==restingPose.length||list.some((m,i)=>
+  m.some((p,j)=>Math.hypot(p.x-restingPose[i][j].x,p.y-restingPose[i][j].y)>.009))){
+  restingPose=list.map(m=>m.map(({x,y})=>({x,y})));stillSince=now
+ }
+}
+function trackingGap(now){
+ if(glow.dark&&glow.mode!=='off'||!restingPose||now-stillSince<600||busy||two||touch?.kind==='drag'||
+    seen.some(h=>h.pin||h.tab||h.mouse||h.little)||$('wristCard')?.hidden===false)return 45
+ return restingPose.length?78:95
+}
 function watch(now){
  const v=$('cam')
- let handFrame=false
+ let handFrame=false,skipped=false
  if(!recovering&&!document.hidden&&wanted&&finder&&stream&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&now-lastRun>45){
+  if(now-lastRun<=trackingGap(now))skipped=true
+  else{
   handFrame=true;lastRun=now;lastFrame=v.currentTime
   try{const r=finder.detectForVideo(v,now),side=r.handedness||r.handednesses||[]
-   r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});glowSaw(r.landmarks.length?1:0,now);recordHands?.(r.landmarks,now);readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
+   r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});glowSaw(r.landmarks.length?1:0,now);observePose(r.landmarks,now);recordHands?.(r.landmarks,now);readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
  }
- if(gaze)eyeFrame(now,v,handFrame)
+ }
+ if(gaze)eyeFrame(now,v,handFrame,skipped)
  lowLight(now)
 }
 $('tidy').onclick=()=>{S.forEach(s=>{[s.y,s.p]=s.home;s.k=1;s.wide=null;place(s)});spots={};spotsTall={};keepSpots();try{localStorage.removeItem('splice-spots-tall')}catch{};closeOne();seeAll()}

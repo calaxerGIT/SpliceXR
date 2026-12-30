@@ -18,7 +18,7 @@ window.checkEye=async()=>{
  Object.defineProperties(cam,{readyState:{value:4,configurable:true},videoWidth:{value:800,configurable:true},currentTime:{get:()=>tick,configurable:true}})
  stream={getTracks:()=>[]};wanted=true;finder={detectForVideo(){runs++;return {landmarks:[]}}}
  for(tick=1;tick<=600;tick++)watch(tick*1000/60)
- ok(!gaze&&runs===200,'disabled hand cadence '+runs)
+ ok(!gaze&&runs>=100&&runs<120,'idle hand cadence '+runs)
  for(const key of ['readyState','videoWidth','currentTime'])delete cam[key]
  wanted=false;finder=null;lastFrame=-1;lastRun=0
  const camera={videoWidth:800,readyState:4,currentTime:0}
