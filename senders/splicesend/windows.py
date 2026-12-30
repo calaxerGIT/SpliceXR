@@ -37,6 +37,9 @@ def _load():
             (u.GetWindowRect, [H, P(wintypes.RECT)], wintypes.BOOL), (u.GetWindowThreadProcessId, [H, P(wintypes.DWORD)], wintypes.DWORD),
             (u.WindowFromPoint, [wintypes.POINT], H), (u.GetAncestor, [H, wintypes.UINT], H),
             (u.SetWindowPos, [H, H] + [ctypes.c_int] * 4 + [wintypes.UINT], wintypes.BOOL), (u.ShowWindow, [H, ctypes.c_int], wintypes.BOOL),
+            (u.GetWindowLongPtrW, [H, ctypes.c_int], ctypes.c_ssize_t), (u.SetWindowLongPtrW, [H, ctypes.c_int, ctypes.c_ssize_t], ctypes.c_ssize_t),
+            (u.SetLayeredWindowAttributes, [H, wintypes.DWORD, ctypes.c_ubyte, wintypes.DWORD], wintypes.BOOL),
+            (u.GetLayeredWindowAttributes, [H, P(wintypes.DWORD), P(ctypes.c_ubyte), P(wintypes.DWORD)], wintypes.BOOL),
             (u.GetDC, [H], H), (u.ReleaseDC, [H, H], ctypes.c_int), (u.PrintWindow, [H, H, wintypes.UINT], wintypes.BOOL),
             (u.MonitorFromWindow, [H, wintypes.DWORD], H), (u.GetMonitorInfoW, [H, P(_MonitorInfo)], wintypes.BOOL),
             (g.CreateCompatibleDC, [H], H), (g.CreateDIBSection, [H, P(_Header), wintypes.UINT, P(ctypes.c_void_p), H, wintypes.DWORD], H),
@@ -46,6 +49,40 @@ def _load():
             (d.DwmGetWindowAttribute, [H, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD], ctypes.c_long)):
         f.argtypes, f.restype = args, res
     return u, g, k, d
+
+
+_ZERO_BLOCK = bytes(65536)
+
+
+def _blank(data):
+    # A letterbox bar can begin with thousands of zeroes. Compare in C without
+    # allocating another full frame. Overlap the final block for a partial tail.
+    size = len(_ZERO_BLOCK)
+    if len(data) < size:
+        return data == bytes(len(data))
+    return data.startswith(_ZERO_BLOCK) and data.endswith(_ZERO_BLOCK) and all(
+        data.startswith(_ZERO_BLOCK, offset) for offset in range(size, len(data)-size, size))
+
+
+def _pixels(bits, width, height, x, y, w, h):
+    """Copy just the visible BGRA rows while the DIB is still alive."""
+    if min(x, y) < 0 or min(w, h) <= 0 or x+w > width or y+h > height:
+        raise CaptureError("Window bounds changed")
+    ptr = ctypes.cast(bits, ctypes.c_void_p).value
+    if not ptr:
+        raise CaptureError("Missing window pixels")
+    start = ptr + (y*width+x)*4
+    if w == width:
+        data = ctypes.string_at(start, w*h*4)
+    else:
+        rows = memoryview((ctypes.c_ubyte * (width*h*4)).from_address(ptr+y*width*4)).cast("B")
+        data = b"".join(rows[i:i+w*4] for i in range(x*4, width*h*4, width*4))
+    if _blank(data):
+        raise CaptureError("Empty window picture")
+    return data
+
+
+WEBVIEW = "msedgewebview2.exe"     # what draws the inside of programs like Stremio
 
 
 class ProgramWindow:
@@ -152,8 +189,11 @@ class ProgramWindow:
 
         def there():
             hit = self._u.WindowFromPoint(wintypes.POINT(x, y))
-            return bool(hit) and self._program(hit) == self.program and (
-                self._u.GetAncestor(hit, 2) == hwnd or self._u.GetAncestor(hit, 3) == hwnd)
+            if not hit:
+                return False
+            if self._u.GetAncestor(hit, 2) == hwnd:     # it, or a part of it. A part can be another program's: a web view
+                return True
+            return self._u.GetAncestor(hit, 3) == hwnd and self._program(hit) in (self.program, WEBVIEW)   # its menus
         if there() or not front:
             return there()
         for place in (-1, -2):   # above everything, then back to a normal window that is on top
@@ -188,17 +228,14 @@ class ProgramWindow:
             self._g.SelectObject(dc, old)
             if not drawn:
                 raise CaptureError(f"cannot capture {self.label}")
-            data = ctypes.string_at(bits, width * height * 4)
-            if data == bytes(len(data)):
-                raise CaptureError(f"Windows gave an empty picture of {self.label}")
+            x, y = frame.left - outer.left, frame.top - outer.top
+            w, h = frame.right - frame.left, frame.bottom - frame.top
+            data = _pixels(bits, width, height, x, y, w, h)
         finally:
             if bitmap:
                 self._g.DeleteObject(bitmap)
             self._g.DeleteDC(dc)
             self._u.ReleaseDC(None, screen)
-        x, y, w, h = frame.left - outer.left, frame.top - outer.top, frame.right - frame.left, frame.bottom - frame.top
-        if (x, y, w, h) != (0, 0, width, height):
-            data = b"".join(data[(r * width + x) * 4:(r * width + x + w) * 4] for r in range(y, y + h))
         return w, h, data
 
 

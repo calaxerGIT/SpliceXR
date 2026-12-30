@@ -5,12 +5,13 @@ const section=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)))
 const code=section('const HAND=', 'function readHands')+section('function press(h,now)','const BONES')
 const events=[]
 const {press,carry,release,euro,openAim,mode}=Function('assert','events',`
-const S=[1,2,3].map(()=>({e:{classList:{remove(){}}}}))
+const cur=0,S=[1,2,3].map(()=>({e:{classList:{remove(){}}}}))
 const cornerAt=()=>null,xNear=()=>null,holdX=()=>{},showX=()=>{},shut=()=>{},hint=()=>{}
 let session=null,handed=1,busy=false,solo=true,yaw=0,pitch=0,sx=0,sy=0
 const document={elementsFromPoint:()=>[]},$=()=>({}),handMouse=()=>true,inside=()=>true
 const aimed=(h,p=h)=>p,where=p=>({x:p.x,y:p.y}),tell=(kind,p)=>events.push([kind,p.x])
 const dropMouse=h=>{if(h.mouse.kind==='drag')tell('up',h.mouse.at);h.mouse=null}
+const wake=()=>{},chirp=()=>{},filling=()=>{} // pinch sounds have their own check
 ${code}
 return {press,carry,release,euro,openAim,mode:n=>handed=n}
 `)(assert,events)
@@ -23,13 +24,15 @@ for(const n of [1,2]){
   h.x+=distance
   carry(h,800+ms)
   release(h,800+ms)
-  assert.equal(events[0][1],110) // 90 px was still on the way there, so it does not count
+  if(events.length)assert.equal(events[0][1],110) // 90 px was still on the way there, so it does not count
   return events.map(e=>e[0])
  }
  assert.deepEqual(gesture(150,250),['click'])
  assert.deepEqual(gesture(n===1?60:22,300),['click'])
  assert.deepEqual(gesture(n===1?61:23,300),['down','move','up'])
- assert.deepEqual(gesture(0,750),['right'])
+ assert.deepEqual(gesture(0,1000),['right'])
+ assert.deepEqual(gesture(0,900),[]) // let go while the ring was filling
+ assert.deepEqual(gesture(0,30),[]) // one bad picture
 }
 let prev,old=0,time=0
 const rows=[]

@@ -1,5 +1,5 @@
 """Five fake displays. Bind only to loopback. All input stays in memory."""
-import argparse, io, json, math, secrets, threading, time
+import argparse, io, json, math, re, secrets, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -8,14 +8,89 @@ names = ["PC / 01", "PC / 02", "PC / 03", "Linux", "iPhone"]
 colors = ["#66e3cb", "#92acff", "#ffbb77", "#d3a1ff", "#ff93ac"]
 
 
+class Demand:
+    """What all viewers together want to see, per slot. Only hints. Never used to route input."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.requests, self.until, self.events = {}, {}, {}
+        self.sizes, self.busy = {}, {}
+
+    def wakeup(self, slot):
+        with self.lock:
+            return self.events.setdefault(slot, threading.Event())
+
+    def _wake(self, slot):
+        if slot in self.events:
+            self.events[slot].set()
+
+    def _selected(self, slot, now):
+        return any(s == slot and now < t for (_, s), t in self.until.items())
+
+    def record(self, slot, foreground, viewer=None, size=None):
+        """size: the share of the viewer's window that this screen covers, 0 while it is out of sight."""
+        with self.lock:
+            now = time.monotonic()
+            previous = self.requests.get(slot, (-1e9,))[0]
+            self.requests[slot] = now, now - previous
+            # The largest that any viewer reported lately counts, so that one cannot hide it for another.
+            when, was = self.sizes.get(slot, (-1e9, None))
+            if size is not None and (now - when > 2 or size >= was):
+                self.sizes[slot] = now, size
+                if size and was == 0:
+                    self._wake(slot)    # it has just come into view
+        if foreground:
+            self.hold(slot, viewer)
+
+    def hold(self, slot, viewer=None):
+        """Somebody watches this screen closely. Video uses this alone, as it asks for no pictures."""
+        with self.lock:
+            now = time.monotonic()
+            if not self._selected(slot, now):
+                self._wake(slot)
+            # A viewer that names itself has one selected screen, so its previous one makes room at once.
+            self.until = {k: t for k, t in self.until.items() if now < t and (viewer is None or k[0] != viewer)}
+            self.until[viewer, slot] = now + 1.25  # survives several long polls from another viewer
+
+    def get(self, slot, default):
+        with self.lock:
+            return self.requests.get(slot, default)
+
+    def selected(self, slot):
+        with self.lock:
+            return self._selected(slot, time.monotonic())
+
+    def size(self, slot):
+        """As reported, or a quarter for viewers that do not say."""
+        with self.lock:
+            when, size = self.sizes.get(slot, (-1e9, .25))
+            return size if time.monotonic() - when < 3 else .25
+
+    def touch(self, slot):
+        """The mouse was used here from the phone, so its answer is what the owner is waiting for."""
+        with self.lock:
+            now = time.monotonic()
+            if now >= self.busy.get(slot, -1e9):
+                self._wake(slot)
+            self.busy[slot] = now + .8
+
+    def touched(self, slot=None):
+        """Whether this screen, or any, was used a moment ago."""
+        with self.lock:
+            now = time.monotonic()
+            return any(now < t for s, t in self.busy.items() if slot in (None, s))
+
+
 class Desk:
     def __init__(self):
         self.lock = threading.Lock()
+        self.frames = [threading.Condition(self.lock) for _ in names]
         self.focus = None
         self.priority = (None,0)
+        self.asked = Demand()
         self.token = ""
         self.screens = [dict(log=[], count=0, text="", scroll=0, point=None,
-                             live=None, was_live=False, number=0, until=0, generation=0) for _ in names]
+                             live=None, was_live=False, number=0, taken=0, until=0, generation=0) for _ in names]
 
     def event(self, i, kind, value=None, token=""):
         with self.lock:
@@ -50,16 +125,22 @@ class Desk:
             s["log"] = (s["log"] + [f'{s["count"]:03}  {kind} {value or ""}'])[-8:]
             return {"token": self.token}
 
-    def publish(self, i, data):
+    def publish(self, i, data, taken=None):
         with self.lock:
             if self.focus == i:
                 self.focus, self.token = None, ""
             prior = self.screens[i]["live"]
             if not prior or data != prior[1]:
+                self.frames[i].notify_all()
                 self.screens[i]["version"] = secrets.token_hex(12)
                 self.screens[i]["number"] = max(self.screens[i]["number"]+1, int(time.time()*1000))
+                self.screens[i]["taken"] = taken or time.monotonic()
             self.screens[i]["was_live"] = True
             self.screens[i]["live"] = (int(time.time()*1000), data)
+
+    def wait_for_frame(self, i, number, timeout):
+        with self.frames[i]:
+            self.frames[i].wait_for(lambda: self.screens[i]["number"] != number, timeout)
 
     def snapshot(self, i):
         with self.lock:
@@ -151,7 +232,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(status=404)
         self.frame(int(self.path[-1]))
 
+    def wanted(self, slot):
+        """Remember that somebody looks at this screen, so that the sender need not work for screens nobody sees."""
+        quality = self.headers.get("X-Five-Quality")
+        viewer, size = self.headers.get("X-Splice-Page") or "", None
+        try:
+            size = min(1., max(0., float(self.headers.get("X-Splice-Size") or "")))
+            size = size if size == size else None
+        except ValueError:
+            pass
+        self.server.desk.asked.record(slot, quality in ("mobile", "economy", "swift", "full"),
+                                      viewer if re.fullmatch("[a-z0-9]{6,20}", viewer) else None, size)
+
     def frame(self, i):
+        self.wanted(i)
         quality = self.headers.get("X-Five-Quality")
         if quality in ("mobile","economy","swift","full"):
             with self.server.desk.lock:
@@ -165,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
             tag = f'"{s["version"]}-{tier}"'
             if self.headers.get("If-None-Match") == tag:
                 return self.reply(status=304,ETag=tag,Mode="VIEW")
-            return self.reply(data,200,"image/jpeg",Stamp=stamp,Mode="VIEW",ETag=tag)
+            return self.reply(data,200,"image/jpeg",Stamp=stamp,Mode="VIEW",ETag=tag,Frame=s["number"])
         stamp = int(time.time()*1000)
         self.reply(render(i,s),200,"image/jpeg",Stamp=stamp,Generation=s["generation"])
 
@@ -189,7 +283,12 @@ class Handler(BaseHTTPRequestHandler):
                     im.verify()
             except (ValueError, TypeError, OSError, Image.DecompressionBombError):
                 return self.reply(status=400)
-            self.server.desk.publish(int(self.path[-1]),data)
+            try:    # when a sender on this PC took it. Anything else than just now is not that clock
+                taken = float(self.headers.get("X-Splice-Taken", ""))
+                taken = taken if 0 <= time.monotonic()-taken < 5 else None
+            except ValueError:
+                taken = None
+            self.server.desk.publish(int(self.path[-1]),data,taken)
             return self.reply(b"{}")
         if self.path != "/input" or self.headers.get_content_type() != "application/json":
             return self.reply(status=400)

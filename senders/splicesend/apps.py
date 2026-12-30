@@ -26,6 +26,8 @@ def shortcut(program, title):
         return "discord", False
     if program.startswith("ableton live ") and program.endswith(".exe"):
         return "ableton", False
+    if program in {"stremio-shell-ng.exe", "stremio.exe"}:
+        return "stremio", False
     if program == "explorer.exe":
         return "explorer", False
     return None, False
@@ -40,6 +42,7 @@ class Desktop(ProgramWindow):
                 (u.GetWindowTextW, [H, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
                 (u.GetWindowLongW, [H, ctypes.c_int], wintypes.LONG),
                 (u.GetWindow, [H, wintypes.UINT], H),
+                (u.FindWindowExW, [H, H, wintypes.LPCWSTR, wintypes.LPCWSTR], H),
                 (u.GetShellWindow, [], H),
                 (u.GetForegroundWindow, [], H),
                 (u.SetForegroundWindow, [H], wintypes.BOOL),
@@ -60,13 +63,30 @@ class Desktop(ProgramWindow):
         self.paths[code(text.value)] = text.value
         return code(text.value)
 
-    def windows(self):
-        self._names.clear()
+    def _all(self):
         handles = []
         self._u.EnumWindows(self._u._each(lambda h, _: handles.append(h) or True), 0)
         return handles
 
-    def describe(self, hwnd, screens):
+    def windows(self):
+        self._names.clear()
+        return self._all()
+
+    def owners(self):
+        """The process behind each open window, on every monitor. Only for the volume mixer on this PC."""
+        found = []
+        for hwnd in self._all():
+            about = self._open(hwnd)
+            if about:
+                # A Store app sits inside a frame that belongs to Windows. The app itself is the window within.
+                inner, pid = self._u.FindWindowExW(hwnd, None, "Windows.UI.Core.CoreWindow", None), wintypes.DWORD()
+                if inner:
+                    self._u.GetWindowThreadProcessId(inner, ctypes.byref(pid))
+                found.append(pid.value or about[1])
+        return found
+
+    def _open(self, hwnd):
+        """(title, process) of a window the taskbar would show, or None."""
         u = self._u
         if not u.IsWindowVisible(hwnd) or hwnd == u.GetShellWindow():
             return
@@ -81,6 +101,13 @@ class Desktop(ProgramWindow):
             return
         if not u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)):
             return
+        return title.value, pid.value
+
+    def describe(self, hwnd, screens):
+        u, about = self._u, self._open(hwnd)
+        if not about:
+            return
+        title, pid = about
         # Windows uses the pre-minimize rectangle for minimized windows.
         info = _MonitorInfo(ctypes.sizeof(_MonitorInfo))
         if not u.GetMonitorInfoW(u.MonitorFromWindow(hwnd, 0), ctypes.byref(info)):
@@ -95,8 +122,8 @@ class Desktop(ProgramWindow):
                 w, h = r.right - r.left, r.bottom - r.top
                 bounds = [max(0, (rect.left-r.left)/w), max(0, (rect.top-r.top)/h),
                           min(1, (rect.right-r.left)/w), min(1, (rect.bottom-r.top)/h)]
-            group, browser = shortcut(self._program(hwnd), title.value)
-            return (hwnd, pid.value), dict(icon=self._icon(pid.value), group=group, browser=browser, title=title.value, slot=slot, minimized=minimized, bounds=bounds)
+            group, browser = shortcut(self._program(hwnd), title)
+            return (hwnd, pid), dict(icon=self._icon(pid), group=group, browser=browser, title=title, slot=slot, minimized=minimized, bounds=bounds)
 
     def picture(self, hwnd):
         bounds = self._usable(hwnd)

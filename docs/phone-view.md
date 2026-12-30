@@ -27,7 +27,7 @@ phone hands or touch -> POST /mouse -> mouse.py -> Windows
 
 1. `install-windows.bat`, then sign in to Tailscale on the PC and the phone with the same account.
 2. `python get_hands.py` in `senders`, once.
-3. `start-phone.bat`. Answer `share` (view only), `control` (mouse and app switching) or `always` (control, and do not ask again).
+3. `start-phone.bat`. Answer `share` (view only), `control` (mouse and app switching) or `always` (control, and remember all answers). With control, the PC then asks about the clipboard and its sound. Both stay off unless you name them.
 4. Open the printed `https://...ts.net/` address in Safari.
 
 Restart by running it again: it replaces the running copy. While it runs, it restarts itself when its own `.py` files change and still parse. This is off when run as administrator, since anything able to write to the folder would gain those rights.
@@ -74,6 +74,21 @@ Hand control starts off. A raised middle finger turns it on and off. On an opene
 - Browsers and Discord may stop drawing when their window is fully covered.
 - iPhone Safari allows one camera at a time and asks again after each reload.
 
+## Eye highlight experiment on the phone
+
+This optional outline is independent of **By looking**, which still follows the centre of the view and can change selection. Use **By tapping** if you want selection to stay fixed while you move. The amber outline never chooses a typing target or steers the mouse. Pinch on a screen to act on it. A pinch in empty space has no gaze target.
+
+1. From senders run `python get_hands.py --face` using the sender environment. The usual starter downloads only the hand assets. The extra model is checked against its SHA-256 before installation. Restart the sender and reload the phone page.
+2. Turn the phone sideways, fit all screens and start the front camera. Camera passthrough can stay hidden. Choose **Eye highlight · experiment**. The model loads locally from the sender only after opt-in. Hide everything cancels eye tracking. After showing screens again, opt in and recalibrate.
+3. Keep the phone still. Look at each of nine dots, then four check dots. The result reports the worst horizontal and vertical misses in screen pixels. A sideways miss of half the estimated column spacing or more turns the experiment off. If only vertical separation fails, ambiguous stacked targets stay unmarked.
+4. Hold your gaze for about 300 ms. A blink, lost face or uncertain target clears the outline. Locking, opening a screen, switching away from the front camera or opening Apps pauses detection. Turning the phone clears calibration. Toggle off and back on to recalibrate if it drifts.
+
+The local fit uses head direction, position and eye blendshapes. It stays in memory. Face samples, gaze coordinates, calibration and the outline are absent from the mirror payload and logs. Face inference targets 10 Hz between hand frames. With hands running the first two seconds establish a baseline. The experiment stops on a subsequent two-second window more than 20% slower. This conservative check can also trip under unrelated device load.
+
+**Simulation and browser checks.** From senders run `python tools/check_eyes.py` with Playwright Chromium. It exercises synthetic calibration and rejection, pause states, a lost face, dwell, an empty pinch, a simulated hand slowdown, missing model and disabled downloads. With the optional model installed it loads both real MediaPipe tasks. This test measures no human gaze accuracy.
+
+**Real-device checks remaining.** Try iPhone Safari with 1h and 2h. Check the reported errors, the lock, face loss, quick pinches and camera rotation. Check drift over several minutes and whether hands remain responsive. If columns cannot be separated on this phone, leave the experiment off and retain the independent pointer change. Native Galaxy XR work is deferred.
+
 ## Switch Windows apps without the taskbar
 
 Start the Windows phone sender with **control**. This permission (including remembered **always**) lets your signed-in phone see app titles and covered windows on the shared monitors. Use **share** for view only. The local friends viewer has no access to the picker, although it will see the resulting desktop when you switch.
@@ -87,10 +102,11 @@ Expand **Windows PC** to see the icon grid for all three monitors. The **Linux**
 | YouTube | Opens youtube.com in the default browser. An inactive tab may result in a second tab. |
 | Discord | Uses the standard per-user Discord updater or installed Discord URI handler. |
 | Ableton | Starts the most recently modified Live executable in a standard Ableton installation under ProgramData or Program Files. |
+| Stremio | Starts the installed Stremio (version 5 or 4) from the user's own Programs folder. |
 | Browser | Opens google.com with the Windows default browser. |
 | File Explorer | Opens the Windows user's home folder. |
 
-Use **All windows** for other programs or multiple windows. A star pins an existing window and prioritizes its visible desktop. Custom stars last while the window remains available in this session. Only the five named presets can start closed apps.
+Use **All windows** for other programs or multiple windows. A star pins an existing window and prioritizes its visible desktop. Custom stars last while the window remains available in this session. Only the six named presets can start closed apps.
 
 POST /launch requires the same owner, origin and control token as /mouse, plus the PC device ID and a preset ID. No remote paths, commands, arguments or URLs are accepted. The sender suppresses duplicate starts for eight seconds. Use a non-administrator sender for launching. Elevated senders still support switching to existing windows. Windows may refuse focus or open a window on an unshared monitor.
 
@@ -141,7 +157,11 @@ Bring a hand near the top right corner of a screen in the room, or touch there, 
 
 ## Vertical
 
-With the phone upright, the button above 1h stacks the screens in one column that fills the phone, and opened screens stay upright instead of turning on their side. Tap it again to go back. The page remembers the choice, and keeps separate places and sizes for each layout. Turning the phone sideways uses the usual layout. Checked in Chrome with simulated touches and hands, not on an iPhone.
+With the phone upright, the screens can stand in one column that fills the phone. In 1h this comes by itself, because one hand holds the phone. The button above 1h switches it on or off, and the page remembers that choice. Each layout keeps its own places and sizes. With the page sideways the usual layout is used.
+
+An opened screen then follows how you hold the phone: upright while you hold it upright, on its side once you turn the phone, even when the iPhone's rotation is locked. This uses the movement sensor, so it needs 1h or **Move my phone**. Lying flat or in between changes nothing, and nothing turns while you pinch. The rotate button overrules it until you close that screen.
+
+Checked in Chrome with simulated hands and movement, not on an iPhone.
 
 ## Controls
 
@@ -187,3 +207,81 @@ To keep your own arrangement, tap **Save**, then a name. The ✕ beside a saved 
 **Hide everything** (the crossed-out eye) covers all screens, stops loading them, lets go of the mouse and ignores your hands. The live view for friends goes dark too. It stays on after a reload, until you tap **Show my screens**. The PC keeps capturing its own monitors in its memory, but nothing is sent to the phone or the live view.
 
 **Speed** shows, for the selected screen, how many new pictures arrive each second, how much data that is, how long the PC's first answer takes without its waiting time (reply) and how long the picture then takes to download and unpack (load), then how fast the PC takes and packs them. A still screen correctly shows 0 pictures a second.
+
+## Clipboard and sound are separate permissions
+
+`always` saved by an older version says only `control`, so it gives the mouse and nothing more. The same holds when Splice XR updates itself while running: clipboard, sound, volumes and the wrist player go off until you allow them. Run `start-phone.bat --ask` to answer again. A new answer replaces the remembered one, so that is also how to take a permission back. Reload the phone page afterwards.
+
+## Clipboard
+
+The clipboard button in the shortcuts row moves text between the PC and the phone. It needs `control` on the PC, and `clipboard` at the question after it.
+
+- **Copy from PC** puts the PC's text on the phone's clipboard. **Send to PC** does the opposite; the phone may ask you to tap Paste. Then press Ctrl+V on the PC.
+- Nothing is sent by itself. Each tap moves the text once, and the PC keeps no copy and never logs it.
+- Text only, up to 100,000 characters.
+- What a password manager marks as private stays on the PC. Not every program marks its passwords, so look at what you copied last before you tap.
+- It needs a finger. Phones do not let a page use the clipboard for a tracked hand.
+
+## What the first real measurements showed
+
+On December 28, 2026 the owner's PC logged its first real viewing. Taking a picture of a window or monitor took about 30 ms, whatever its size, and the selected window reached at most 17 pictures a second. Meanwhile the PC went on taking about 10 pictures a second of every other shared screen, watched or not.
+
+Since then the PC takes pictures of a screen only as often as somebody asks for it. A screen nobody sees gets about two a second, just enough to keep it alive. The selected one may use the time this frees, up to 45 a second. How much that helps on the real PC is not measured yet. The log now also has a line from the phone: pictures drawn, and the reply and load times it measured itself.
+
+## PC sound and volumes
+
+The speaker button in the shortcuts row, or **Play PC sound here** in the settings, plays on the phone what the PC plays: the browser, Stremio and everything else. It needs `control` on the PC, and `sound` at the question after it. The same answer allows the volumes and the wrist player, which shows the title of what is playing.
+
+- It must be started with a finger once, because phones allow sound only from a real tap. After that a tracked hand can switch it too.
+- It is everything the PC plays, a Discord call included. It never uses a microphone. Nothing is recorded to a file.
+- The PC reads its sound only while a page listens. Hide everything, closing the page or the button stops it. The live view for friends has no sound.
+- It is uncompressed, about 1.5 Mbit/s, with a buffer of 100 ms that grows up to 450 ms on a rough connection.
+- Protected or exclusive-mode sound may be silent.
+
+**Volumes** are in the settings. *This phone* changes only the phone. The others are the PC's own mixer: the whole PC and each program that has sound. Muting *Whole PC* usually silences only the PC's speakers while the phone goes on playing. That was so on a test Windows with a virtual sound card, and depends on the sound card. The wrist player below shows the same volumes, sorted by the windows that are open.
+
+Checks: `tests/check_sound.py` on a real Windows, and `senders/tools/check_sound.py` for the page.
+
+## Showing friends in Discord
+
+**Show friends**, under Layouts in the shortcuts row, or `show-friends.bat` on the PC, opens the live view on the PC in a window of its own. In Discord, choose **Share your screen**, then the window **Splice XR live view**. It mirrors what the phone shows: the room, the opened screen and your hands. The camera picture is never part of it.
+
+The window uses a browser that is already installed, with a profile of its own, and goes on drawing while other windows cover it. Do not minimize it, because Windows then stops its picture. It has no sound. Hide everything makes it go dark.
+
+## Wrist player (phone experiment)
+
+On Windows, use the sender virtual environment and install the optional media bindings.
+
+    python -m pip install winrt-Windows.Media.Control winrt-Windows.Media winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Storage.Streams
+
+Start Splice in control mode. Start playback in a Windows app or browser tab that registers with Windows media controls. Try Spotify, Apple Music or SoundCloud in a browser. Windows chooses the current session. Titles, artwork, seek and transport support vary by player. This cannot control other apps on iOS.
+
+In the phone settings enable **Wrist player** under Hands, then use 1h or 2h with hand control active. Hold either fist sideways with your wrist near the center of the camera for 420 ms. Centering approximates looking at a watch. There is no eye measurement. Keep the fist raised. For audio on the phone, enable **Play PC sound here** separately. **Phone volume** adjusts that stream. Lower the wrist to dismiss. The switch resets on reload.
+
+**The other hand.** Bring it into view next to the fist, in 1h or 2h. A ring shows where its thumb and first finger meet, and the control under it gets an orange outline. The ring is open while the fingers are open and filled while they are pinched. In 1h a hand at the very edge of the picture does not count, because it may be the one that holds the phone.
+
+- *Press a button:* pinch on it and let go without moving. It acts when you let go.
+- *Change a slider:* pinch on it and move sideways. The value moves as far as your fingers do, from where it was. It never jumps to where you pinched, so a pinch or tap by itself changes nothing. Seek moves the song when you let go.
+- *Scroll:* pinch anywhere on the card and move up or down.
+
+A finger does the same: tap, slide sideways on a slider, swipe up or down. While you hold something, the card stays still. If the hand is lost for more than a quarter of a second, or the card closes, the pinch is cancelled: a button is not pressed, the song does not move, and a volume stays at the last value you saw. That pinch then does nothing on the PC until the hand has opened.
+
+**PC volume.** Scroll down in the card for the PC's own mixer: *Whole PC*, then one row for each program that has both an open window and sound, with a slider and a mute button. Minimized windows count, and so do windows on screens that are not shared. Windows keeps one volume per program, not per window, so two windows of one program share a row, for example *Chrome · 2 windows*. Programs that have sound but no open window, such as one that only sits in the tray, are under *Other sound*. A minimized Store app can end up there too, because Windows then hides which app its window belongs to. The page gets a program's name, never its path. The list refreshes only while the card is open and nothing is held. Without a mixer on the PC the card works without this part.
+
+Checks with simulated hands only: `tests/wrist.cjs` (pose, timing, hand order and reset), `tests/check_wrist_player.py`, and `senders/tools/check_wrist_mixer.py` (ring, slider, scroll, mixer, lost hands and closing in the middle of a pinch). The rows for open windows are not yet checked on a real Windows, nor VoiceOver on a real iPhone. On Windows and iPhone separately verify both wrists, dismissal, lock, no desktop clicks during playback control, artwork, each app's controls and missing dependencies. No native headset support in this experiment.
+
+## New gestures
+
+Each newer hand gesture has a switch under **New gestures** in the settings. The choice is saved on the phone. The older gestures (pinch, drag, hold, thumb to pinky, two-hand pinch, clap, middle finger) have no switch and win when two would conflict. Everything a gesture does also works by touch.
+
+**Steady double-click.** On an opened PC screen, pinch twice quickly with the same hand, in 1h or 2h. Pinching moves the hand, so the second click is sent to exactly the spot of the first. That happens when it comes within 500 ms of the first, let go to let go, and was aimed within 22 pixels of it on the phone's glass. Those 22 pixels cover less of the PC's screen the more you zoom in. Further away or later, it lands where you aim. A drag or a held right click after a click starts where the hand is. The pointer also waits at the first spot meanwhile, because some programs forget the first click when it moves. By touch: lock the view and double-tap, which already did this. The 500 ms are the Windows default. If yours is set shorter, pinch faster. Checked with simulated hands only: `senders/tools/check_double.py`.
+
+**Instant right click.** In 2h, on an opened PC screen, pinch with the left hand on the target and hold it still for a quarter of a second, then tap with a right pinch (closed for no more than a quarter of a second). The right click goes to the spot the left pinch chose when it closed, the same spot its own click or one-second right click would use. The right hand only says when, so it can be anywhere except on one of the page's buttons. The amber ring shows a quarter when the left hand is ready and three quarters while the right pinch is closed. Moving either hand, holding the right pinch longer or letting go of the left one first cancels it, and neither hand clicks. Two-hand zoom, two-hand scroll and two quick overlapping clicks come first. If the tracker is not sure which hand is which, nothing happens. By touch: lock the view and hold a finger still for about half a second. Checked with simulated hands only: `senders/tools/check_right.py`.
+
+**Thumb to pinky, phone upright.** Not new, but easier: touch your thumb to your pinky with the index and middle fingers up. A short touch is enough, the ring finger may bend along, and the tips no longer have to look as close as before. By touch: the button in the top right corner of an opened screen's bar, or close two fingers on it. Checked with simulated hands and points read off a screen recording (`tests/check_pinky.cjs`), not yet with a real hand.
+
+**Pinch sounds.** A soft tick when a pinch clicks, rising ticks while the one-second hold fills its ring, a higher sound when it is full or an instant right click lands, and a falling one when a hold or a gesture is cancelled. Tap the page once with a finger first, because phones start sound only from a real tap. The sounds are made on the phone and never start the PC's sound. Without PC sound they are set to mix with other apps' music and to follow the ring switch. While PC sound plays, they are added to it. They are silent while everything is hidden and in the live view. By touch there is nothing to do: they only tell you what a pinch did. Checked with simulated hands only (`senders/tools/check_pinch_sounds.py`).
+
+**Find the pointer** (on). Wiggle an open hand quickly, about three times back and forth in a second, and the ring of that hand grows for a second, then shrinks back. Only the drawing changes: aiming and clicks stay as they are, and a pinch makes the ring small at once. It also works while hand control is off, and friends in the live view see it too. With *Reduce motion* on, the ring is simply large for that second, without growing. Touch has no pointer to look for: your finger is where you tap. Checked with simulated hands only (`senders/tools/check_find.py`).
+
+**With the wrist player on**, a closed hand held sideways belongs to the player, whatever it was doing: a drag lets go where it is, and a held pinch does nothing. A pinch that has been held for 0.4 seconds or longer goes on until the player really opens, so looking like a fist for a moment does not drop it. A pinch counts as such a hand when the other fingers are curled and the hand is tilted, so keep those fingers open. The new gestures work beside it otherwise. Checked with simulated hands only (`senders/tools/check_wrist_gestures.py`).

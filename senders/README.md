@@ -4,7 +4,7 @@ Shares up to three Windows monitors and one Linux display with the local Splice 
 
 The phone starter, `phone.py`, can also let your own phone use a Windows PC's mouse, if you choose that on the PC. See [the phone view guide](../docs/phone-view.md).
 
-Nothing is captured until you name a monitor and type `share`. The phone starter can remember your answer if you type `always`. There is no autostart, tray icon or background service, and the terminal shows a status line while sharing.
+Nothing is captured until you name a monitor and type `share`. The phone starter can remember your answers if you type `always`. It asks about the clipboard and the PC's sound separately. There is no autostart, tray icon or background service, and the terminal shows a status line while sharing.
 
 ## Set up
 

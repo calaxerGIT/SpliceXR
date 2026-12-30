@@ -7,14 +7,17 @@ from unittest.mock import Mock
 import phone
 from server import Desk
 from splicesend.monitors import CaptureError, Monitor
-from splicesend.popout import LOOKING, Backend, Feed, Popouts, short
+from splicesend.popout import LOOKING, Backend, Feed, OneWindow, Popouts, short
 
 
 class Window:
     """Stands in for OneWindow."""
     def __init__(self, key, label, slot, welcome):
         self.key, self.label, self.id, self.welcome = key, label, f"window-{slot}", welcome
-        self.closed = self.hidden = False
+        self.closed = self.hidden = self.thinned = False
+
+    def thin(self, on):
+        self.thinned = on
 
     def gone(self):
         return self.closed
@@ -24,6 +27,81 @@ class Window:
 
     def grab(self):
         return 64, 48, bytes([90, 120, 30, 0]) * (64 * 48)
+
+
+class Desktop:
+    """As much of Windows as OneWindow.thin() uses, for one window."""
+    def __init__(self, style=0x100, attributes=None, works=True):
+        self.style, self.attributes, self.works, self.moves, self.alive = style, attributes, works, [], True
+
+    def GetWindowThreadProcessId(self, hwnd, pid):
+        pid._obj.value = 7
+        return int(self.alive)
+
+    def GetWindowLongPtrW(self, hwnd, which):
+        return self.style
+
+    def SetWindowLongPtrW(self, hwnd, which, style):
+        self.style = style
+
+    def SetLayeredWindowAttributes(self, hwnd, colour, alpha, flags):
+        self.attributes = (alpha, flags) if self.works else None
+        return self.works
+
+    def GetLayeredWindowAttributes(self, hwnd, colour, alpha, flags):
+        if self.attributes:
+            alpha._obj.value, flags._obj.value = self.attributes
+        return bool(self.attributes)
+
+    def GetWindowRect(self, hwnd, rect):
+        rect._obj.left, rect._obj.top = 40, 50
+        return True
+
+    def IsIconic(self, hwnd):
+        return False
+
+    def SetWindowPos(self, hwnd, after, x, y, w, h, flags):
+        assert flags & 0x15 == 0x15       # keeps its size and its place in the stack, and is not activated
+        self.moves.append((x, y))
+
+
+class ThinTest(unittest.TestCase):
+    def window(self, **desktop):
+        w = OneWindow.__new__(OneWindow)
+        w.key, w._u = (5, 7), Desktop(**desktop)
+        return w
+
+    def test_there_and_back(self):
+        w = self.window()
+        self.assertTrue(w.thin(True))
+        self.assertEqual((w._u.style, w._u.attributes), (0x80100, (254, 2)))
+        self.assertEqual(w._u.moves, [(40, 51), (40, 50)])       # ends where it was
+        self.assertTrue(w.thin(True))                            # twice changes nothing
+        self.assertEqual(len(w._u.moves), 2)
+        self.assertTrue(w.thin(False))
+        self.assertEqual(w._u.style, 0x100)
+
+    def test_left_over_from_a_crash_is_put_right(self):
+        w = self.window(style=0x80100, attributes=(254, 2))
+        self.assertTrue(w.thin(True))
+        w.thin(False)
+        self.assertEqual(w._u.style, 0x100)
+
+    def test_others_are_left_alone(self):
+        for attributes in ((200, 2), (254, 3), None):
+            w = self.window(style=0x80100, attributes=attributes)
+            self.assertFalse(w.thin(True))
+            self.assertFalse(w.thin(False))
+            self.assertEqual((w._u.style, w._u.attributes, w._u.moves), (0x80100, attributes, []))
+
+    def test_never_half_made_and_never_a_closed_window(self):
+        w = self.window(works=False)
+        self.assertFalse(w.thin(True))
+        self.assertEqual(w._u.style, 0x100)
+        w = self.window()
+        w._u.alive = False
+        self.assertFalse(w.thin(True))
+        self.assertEqual(w._u.style, 0x100)
 
 
 class PopoutTest(unittest.TestCase):
@@ -48,7 +126,10 @@ class PopoutTest(unittest.TestCase):
         self.mouse.attach.assert_called_once()
         self.assertEqual(self.out.mark([dict(id="Notepad"), dict(id="Other")]),
                          [dict(id="Notepad", out=6), dict(id="Other", out=None)])
+        window = self.out._out[6]["window"]
+        self.assertTrue(window.thinned)
         self.assertTrue(self.out.close(6))
+        self.assertFalse(window.thinned)
         self.mouse.detach.assert_called_once_with(6)
         self.assertIsNone(self.out.feed(6))
         self.assertFalse(self.out.close(6))
@@ -87,11 +168,26 @@ class PopoutTest(unittest.TestCase):
         self.assertIsNone(icons.get(r"C:\Windows\notepad.exe"))
         self.assertEqual(drawn, [r"C:\A\a.exe", "x.exe"])
 
+    def test_site_icon_is_fetched_once_and_retried_after_a_while(self):
+        from splicesend import icons
+        answers, asked = [None, b"png"], []
+        made = icons.Icons({}, fetch=lambda k: asked.append(k) or answers.pop(0))
+        self.assertIsNone(made.get("youtube"))
+        self.assertIsNone(made.get("youtube"))
+        self.assertEqual(asked, ["youtube"])
+        made._sites["youtube"] = None, 0
+        self.assertEqual([made.get("youtube"), made.get("youtube")], [b"png", b"png"])
+        self.assertEqual(len(asked), 2)
+
     def test_names(self):
         self.assertEqual(short("notes.txt - Notepad"), "Notepad")
         self.assertEqual(short("Song \u2014 Mozilla Firefox"), "Mozilla Firefox")
         self.assertEqual(short("cats - YouTube - Google Chrome", "YouTube"), "YouTube")
         self.assertEqual(len(short("x" * 90)), 20)
+        self.assertEqual(short("Play Chess Online - Chess.com - Brave", None, True), "Chess.com")
+        self.assertEqual(short("(3) Inbox \u2014 Mozilla Firefox", None, True), "Inbox")
+        self.assertEqual(short("Brave", None, True), "Brave")
+        self.assertEqual(short("cats - YouTube - Brave", "YouTube", True), "YouTube")
 
     def test_routes(self):
         srv = phone.phone_server(Desk(), "me@example.com", 0, self.mouse, "https://my.pc")

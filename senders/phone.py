@@ -2,6 +2,7 @@
 
 View only unless you type 'control' at the start, which also lets your phone use this PC's mouse
 until this window closes. The only keys it can press are those for switching programs (Alt+Tab).
+The clipboard and the PC's sound are separate questions, and stay off unless you say yes to them.
 
     python phone.py            share up to three monitors, left to right
     python phone.py --local    this PC only, no phone link
@@ -14,9 +15,11 @@ import base64
 import hashlib
 import json
 import os
+import queue
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -29,12 +32,17 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "sim"))
 sys.path.insert(0, str(HERE))
 
-from server import Handler, server  # noqa: E402
+from server import Demand, Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
+from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
+from splicesend.friends import Friends  # noqa: E402
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
-from splicesend.priority import Priority  # noqa: E402
+from splicesend.popout import Feed as SideFeed  # noqa: E402
+from splicesend.priority import Budget, Priority  # noqa: E402
+from splicesend.music import Music
+from splicesend.sound import Listener, Mixer, SoundError  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
 
 PHONE_PORT = 8767
@@ -44,7 +52,7 @@ ROOM = HERE / "room"
 SIDE = 5                                  # the slot after the relay's own five
 POPS = {f"/frame/{i}": i for i in range(6, 11)}   # windows pulled out of the desktop
 PROGRAM = ("Discord.exe", "Discord")      # gets a tall screen of its own while its window is open
-TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
+TYPES = {"face_landmarker.task": "application/octet-stream", "vision.js": "text/javascript", "vision_wasm_internal.js": "text/javascript",
          "vision_wasm_internal.wasm": "application/wasm", "hand_landmarker.bin": "application/octet-stream",
          "LICENSE.txt": "text/plain; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8"}
 
@@ -52,6 +60,22 @@ TYPES = {"vision.js": "text/javascript", "vision_wasm_internal.js": "text/javasc
 WAIT = .35              # seconds a request may wait for the next picture
 UPDATED = 75            # exit code: new files are here, start again
 REMEMBER = HERE / "remembered.txt"
+EXTRAS = ("clipboard", "sound")     # what control does not include, so each is allowed by name
+
+
+def remembered(text):
+    """(control?, extras) from the remembered answer. One saved before the extras had a question of their
+    own says only 'control', and that never meant them."""
+    words = text.split()
+    return words[:1] == ["control"], [x for x in EXTRAS if x in words[1:]]
+
+
+def extras(answer):
+    """The extras named in an answer. Anything unclear allows nothing."""
+    words = answer.replace(",", " ").lower().split()
+    if words == ["both"]:
+        return list(EXTRAS)
+    return [x for x in EXTRAS if x in words] if set(words) <= set(EXTRAS) else []
 
 
 def program_files():
@@ -124,23 +148,6 @@ def keep_running(choice, extra):
             return code
 
 
-class SideFeed:
-    """Keeps the newest picture of the side screen. The relay has no slot for it."""
-
-    def __init__(self):
-        self._lock, self._now, self._count = threading.Lock(), None, 0
-
-    def publish(self, slot, jpeg):
-        with self._lock:
-            if not self._now or self._now[2] is not jpeg:   # the same one again only shows that it is still there
-                self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
-            self._now = time.monotonic() + 1.5, self._count, jpeg
-
-    def latest(self):
-        with self._lock:
-            return self._now[1:] if self._now and self._now[0] > time.monotonic() else None
-
-
 class Mirror:
     """The phone's latest view: where it looks, what is open, and the drawn hands. No camera picture."""
 
@@ -187,11 +194,18 @@ class Speed:
 
     def __init__(self, sent, path=None, every=10.0):
         self.sources, self.sent, self._path, self._every, self._lines = [], sent, path, every, 0
+        self.phone = None
 
     def now(self):
         return {str(s.slot): dict(taken=s.stats.captured, made=s.stats.encoded, grab=round(s.stats.grab_time, 3),
-                                  encode=round(s.stats.encode_time, 3), bytes=s.stats.bytes, sent=self.sent.get(s.slot, 0))
+                                  encode=round(s.stats.encode_time, 3), overlap=round(s.stats.overlap_time, 3),
+                                  bytes=s.stats.bytes, sent=self.sent.get(s.slot, 0))
                 for source in self.sources for s in source()}
+
+    def heard(self, net):
+        """What the phone measured itself: [pictures drawn so far, reply ms, load ms, asks for smaller pictures]."""
+        if type(net) is list and len(net) == 4 and all(type(n) in (int, float) and 0 <= n < 1e9 for n in net):
+            self.phone = net
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True).start()
@@ -201,20 +215,30 @@ class Speed:
             file = open(self._path, "w", encoding="utf-8")
         except OSError:
             return
-        before = self.now()
+        before, drawn = self.now(), 0
         with file:
             while self._lines < 5000:
                 time.sleep(self._every)
                 now = self.now()
                 for slot, n in now.items():
-                    o = before.get(slot, dict.fromkeys(n, 0))
+                    o = before.get(slot, {**dict.fromkeys(n, 0), "sent": n["sent"]})
+                    if n["taken"] < o["taken"]:      # a different window on the same screen: it counts from zero
+                        o = {**dict.fromkeys(n, 0), "sent": o["sent"]}
                     d = {k: n[k] - o[k] for k in n}
                     if d["sent"] > 0 and d["taken"] > 0:
                         self._lines += 1
+                        overlap = 100*d['overlap']/d['encode'] if d['encode'] > 0 else 0
                         print(f"{time.strftime('%H:%M:%S')} screen {slot}: taken {d['taken']/self._every:.1f}/s in "
                               f"{d['grab']/d['taken']*1000:.0f} ms, made {d['made']/self._every:.1f}/s in "
-                              f"{d['encode']/max(1, d['made'])*1000:.0f} ms, sent {d['sent']/self._every:.1f}/s", file=file, flush=True)
-                before = now
+                              f"{d['encode']/max(1, d['made'])*1000:.0f} ms, sent {d['sent']/self._every:.1f}/s, "
+                              f"JPEG during grab {overlap:.0f}%", file=file, flush=True)
+                before.update(now)
+                if self.phone and self.phone[0] != drawn:
+                    n, reply, load, small = self.phone
+                    if n > drawn:
+                        print(f"{time.strftime('%H:%M:%S')} phone: drew {(n-drawn)/self._every:.1f}/s, reply {reply:.0f} ms, "
+                              f"load {load:.0f} ms{', smaller pictures' if small else ''}", file=file, flush=True)
+                    drawn = n
 
 
 class Phone(Handler):
@@ -231,10 +255,13 @@ class Phone(Handler):
             return self.reply(status=403)
         if self.path == "/":  # the five screens in space, with this PC's real pictures
             page = (ROOM / "index.html").read_text(encoding="utf-8")
+            if self.server.mouse and self.server.music:
+                page = page.replace("/* wrist-player */", "\n".join(
+                    (ROOM / name).read_text(encoding="utf-8") for name in ("wrist.js", "player.js")))
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceFriends={json.dumps(self.server.friends is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -261,39 +288,42 @@ class Phone(Handler):
             self.server.apps.boost[int(self.path[-1])] = time.monotonic() + .5
         if "X-Splice-Viewer" in self.headers:
             slot = {**dict(zip(FRAMES, range(5))), f"/frame/{SIDE}": SIDE, **POPS}.get(self.path)
-            if slot is None or slot == SIDE and not self.server.side or slot in POPS.values() and not (
-                    self.server.popouts and self.server.popouts.feed(slot)):
+            if slot is None:
                 return self.reply(status=404)
-            if slot >= SIDE or self.newest(slot):
+            if slot >= SIDE:
+                feed = self.server.side if slot == SIDE else self.server.popouts and self.server.popouts.feed(slot)
+                return self.flow(slot, feed) if feed else self.reply(status=404)
+            if self.newest(slot):
                 return self.flow(slot)
         if self.path == f"/frame/{SIDE}" and self.server.side:
+            self.wanted(SIDE)
             return self.side_frame()
         if self.path in POPS and self.server.popouts:
+            self.wanted(POPS[self.path])
             return self.pop_frame()
         if self.path in FRAMES:
             return self.frame(int(self.path[-1]))
         self.reply(status=404)
 
     def newest(self, slot):
-        """(number, JPEG) of a real picture, or None. The number goes up with every change."""
+        """(number, JPEG, when it was taken) of a real picture, or None. The number goes up with every change."""
         if slot < SIDE:
             s = self.server.desk.snapshot(slot)
-            return (s["number"], s["live"][1]) if s["live"] else None
-        feed = self.server.side if slot == SIDE else self.server.popouts and self.server.popouts.feed(slot)
-        return feed.latest() if feed else None
+            return (s["number"], s["live"][1], s["taken"]) if s["live"] else None
 
-    def flow(self, slot):
+    def flow(self, slot, feed=None):
         """For a page that asks for several pictures at once, so that the way there and back does not
         limit how many arrive. Each picture is handed out once, and a request waits a moment for one."""
         viewer, tier = self.headers["X-Splice-Viewer"], self.headers.get("X-Five-Quality")
         if not re.fullmatch(r"[a-z0-9]{6,20}", viewer) or tier not in ("full", "swift"):
             return self.reply(status=400)
+        self.wanted(slot)
         with self.server.desk.lock:
             self.server.desk.priority = (slot, time.monotonic() + 5)
         began = time.monotonic()
         given, key, until = self.server.given, (viewer, slot), began + WAIT
         while True:
-            now = self.newest(slot)
+            now = feed.latest() if feed else self.newest(slot)
             if now is None:
                 return self.reply(status=503)
             with self.server.given_lock:
@@ -303,10 +333,19 @@ class Phone(Handler):
                     while len(given) > 64:
                         given.pop(next(iter(given)))
                     break
-            if time.monotonic() > until:
+            remaining = until - time.monotonic()
+            if remaining <= 0:
                 return self.reply(status=304, Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000))
-            time.sleep(.004)
-        if self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000)):
+            # Subscribe outside the viewer lock. The version predicate also sees
+            # pictures published between latest() and the start of the wait.
+            if feed:
+                feed.wait_for_frame(now[0], remaining)
+            else:
+                self.server.desk.wait_for_frame(slot, now[0], remaining)
+        if slot > SIDE and self.server.popouts.feed(slot) is not feed:
+            return self.reply(status=404)
+        if self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000),
+                      Taken=round(now[2] * 1000, 1)):
             self.server.sent[slot] = self.server.sent.get(slot, 0) + 1     # handed to Tailscale, not yet seen on the phone
 
     def pop_frame(self):
@@ -323,7 +362,40 @@ class Phone(Handler):
         tag = f'"{now[0]}-{mode if mode == "preview" else "full"}"'
         if self.headers.get("If-None-Match") == tag:
             return self.reply(status=304, ETag=tag, Mode="VIEW")
-        return self.reply(now[1], 200, "image/jpeg", Mode="VIEW", ETag=tag)
+        return self.reply(now[1], 200, "image/jpeg", Mode="VIEW", ETag=tag, Frame=now[0])
+
+    def play(self):
+        """The PC's sound for as long as the page keeps this one request open. Each block is its length and its
+        rate (4 bytes each), then 16-bit stereo. An empty block says that the PC is silent."""
+        try:
+            q = self.server.sound.open()
+        except SoundError as x:
+            return self.reply(json.dumps({"why": str(x)}).encode(), 409)
+        log = self.server.log
+        log and log.note("sound", "a page is listening", 0.001)
+        try:
+            self.connection.settimeout(8)
+            self.send_response(200)
+            for k, v in (("Content-Type", "application/octet-stream"), ("Cache-Control", "no-store"),
+                         ("X-Content-Type-Options", "nosniff")):
+                self.send_header(k, v)
+            self.end_headers()
+            while True:
+                try:
+                    item = q.get(timeout=.5)
+                except queue.Empty:
+                    item = 0, b""
+                if item is None:
+                    break
+                rate, block = item
+                self.wfile.write(struct.pack("<II", len(block), rate) + block)
+                self.wfile.flush()
+        except OSError:
+            pass
+        finally:
+            self.close_connection = True
+            self.server.sound.close(q)
+            log and log.note("sound", "it stopped", 0.001)
 
     def do_POST(self):
         if self.path == "/mirror" and self.allowed() and self.server.mirror and \
@@ -334,8 +406,10 @@ class Phone(Handler):
                 if not 0 < size <= 16384:
                     raise ValueError
                 body = self.rfile.read(size)
-                if type(json.loads(body)) is not dict:
+                state = json.loads(body)
+                if type(state) is not dict:
                     raise ValueError
+                self.server.speed.heard(state.get("net"))
             except (ValueError, TypeError):
                 return self.reply(status=400)
             return self.reply(json.dumps({"watching": self.server.mirror.put(body), "build": build_of([ROOM / "index.html"])}).encode())
@@ -345,10 +419,11 @@ class Phone(Handler):
         why = None
         if not self.allowed():
             why = "not your Tailscale account"
-        elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
+        elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or (self.server.music and self.path == "/music") or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
-                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts"))):
-            why = "mouse control was not chosen on this PC"
+                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip") or
+                (self.server.friends and self.path == "/friends") or (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer")):
+            why = "this was not allowed on the PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
             log and log.note("refused", f"origin {self.headers.get('Origin')!a} instead of {self.server.origin}", 5)
@@ -360,9 +435,50 @@ class Phone(Handler):
             return self.reply(json.dumps({"why": why}).encode(), 403)
         try:
             size = int(self.headers["Content-Length"])
-            if not 0 < size <= 512:
+            if not 0 < size <= (6 * LONGEST + 64 if self.path == "/clip" else 512):
                 raise ValueError
             e = json.loads(self.rfile.read(size))
+            if self.path == "/music":
+                return self.reply(json.dumps(self.server.music.request(e)).encode())
+            if self.path == "/clip":     # one request, one direction. The text is never logged
+                try:
+                    if e == {"get": True}:
+                        text = self.server.clip.read()
+                        log and log.note("clipboard", "sent to the phone", 0.001)
+                        return self.reply(json.dumps({"text": text}).encode())
+                    if type(e) is not dict or set(e) != {"text"} or type(e["text"]) is not str or not 0 < len(e["text"]) <= LONGEST:
+                        raise ValueError
+                    self.server.clip.write(e["text"])
+                except ClipError as x:
+                    return self.reply(json.dumps({"why": str(x)}).encode(), 409)
+                log and log.note("clipboard", "replaced from the phone", 0.001)
+                return self.reply(b"{}")
+            if self.path == "/friends":      # opens our own live view on this PC. The phone chooses nothing
+                if e != {"open": True}:
+                    raise ValueError
+                if self.server.mouse.admin or is_admin():
+                    return self.reply(b'{"why":"Run the PC sender without administrator rights to open windows."}', 403)
+                try:
+                    return self.reply(json.dumps({"new": self.server.friends.show()}).encode())
+                except OSError:
+                    return self.reply(b'{"why":"The PC could not open the live view window."}', 409)
+            if self.path == "/sound":
+                if e != {"play": True}:
+                    raise ValueError
+                return self.play()
+            if self.path == "/mixer":
+                try:
+                    if e == {"get": True}:
+                        return self.reply(json.dumps(self.server.mixer.listing()).encode())
+                    if type(e) is not dict or not {"id"} < set(e) <= {"id", "volume", "muted"} or type(e["id"]) is not str or \
+                            type(e.get("muted", True)) is not bool or type(e.get("volume", 0)) not in (int, float) or \
+                            not 0 <= e.get("volume", 0) <= 1:
+                        raise ValueError
+                    if not self.server.mixer.change(e["id"], e.get("volume"), e.get("muted")):
+                        return self.reply(b'{"why":"That program has no sound any more."}', 409)
+                except SoundError as x:
+                    return self.reply(json.dumps({"why": str(x)}).encode(), 409)
+                return self.reply(b"{}")
             if self.path == "/launch":
                 if type(e) is not dict or set(e) != {"device", "id"} or e["device"] != "pc":
                     raise ValueError
@@ -440,6 +556,8 @@ class Phone(Handler):
             quiet = 2 if e["kind"] in ("move", "scroll", "tabstep") else 0
             position = "" if e["kind"] in SWITCH else f"{e['x']:.3f} {e['y']:.3f} "
             log.note(e["kind"], position + result + self.server.mouse.where(), quiet)
+        if done is True:
+            self.server.desk.asked.touch(slot)      # its answer is what the owner is waiting for
         if done == "admin":
             return self.reply(b'{"why":"admin"}', 409)
         self.reply(b"{}", 200 if done else 409)
@@ -482,7 +600,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.apps = srv.popouts = srv.icons = None
+    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -509,7 +627,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=()):
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=(), allow=()):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -526,10 +644,22 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     srv.apps, srv.popouts, srv.icons, srv.screens = apps, popouts, apps and apps.icons, screens
     if mouse:
         try:
+            srv.clip = WindowsClipboard() if "clipboard" in allow else None
+        except OSError as e:
+            print(f"No clipboard: {e}")
+        try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
             srv.log.note("start", "administrator" if mouse.admin else "normal", 0.001)
         except OSError as e:
             print(f"No click log: {e}")
+        srv.friends = Friends()
+        if "sound" in allow:
+            srv.music = Music()
+            try:
+                srv.sound = Listener(lambda text: srv.log and srv.log.note("sound", text, 0.001))
+                srv.mixer = Mixer(apps and apps.desktop.owners)
+            except OSError as e:
+                print(f"No sound: {e}")
     srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)
     srv.speed.start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -545,6 +675,7 @@ def share(argv=None):
     p.add_argument("--no-discord", action="store_true", help="do not give Discord a screen")
     p.add_argument("--ask", action="store_true", help="ask again, even if the answer is remembered")
     p.add_argument("--run", choices=("share", "control"), help=argparse.SUPPRESS)
+    p.add_argument("--allow", choices=EXTRAS, action="append", default=[], help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     reason = unsupported_reason()
     if reason:
@@ -572,30 +703,46 @@ def share(argv=None):
     if not args.run:
         print("\n  share    view only" + ("\n  control  view, and let your phone use this PC's mouse" if windows else ""))
         if windows:
-            print("  always   the same as control, and do not ask again on this PC")
+            print("  always   the same as control, and remember all answers on this PC")
     if args.run:
         answer = args.run
     else:
-        answer = ""
-        if REMEMBER.exists() and not args.ask and windows and REMEMBER.read_text(encoding="utf-8").strip() == "control":
-            answer = "control"
-            print(f"\nStarting with control, as you chose before. To be asked again, delete {REMEMBER.name} in the senders folder.")
+        answer, allow = "", []
+        if REMEMBER.exists() and not args.ask and windows:
+            chosen, allow = remembered(REMEMBER.read_text(encoding="utf-8"))
+            if chosen:
+                answer = "control"
+                print(f"\nStarting with control, as you chose before. To be asked again, delete {REMEMBER.name} in the senders folder.")
         if not answer:
             if not sys.stdin.isatty():
                 raise SystemExit("Nothing was shared: nobody is here to confirm.")
             answer = input("Type one of these to start: ").strip().lower()
-            if windows and answer == "always":
-                REMEMBER.write_text("control\n", encoding="utf-8")
+            if windows:
+                REMEMBER.unlink(missing_ok=True)      # this answer replaces the old one, also when it allows less
+            if windows and answer in ("control", "always"):
+                print("\nTwo more things your phone could do. Both are off unless you name them:")
+                print("  clipboard  read the text you copied on this PC, and replace it, each time you tap for it")
+                print("  sound      play this PC's sound, change its volumes, and see and control the music that is playing")
+                allow = extras(input("Type clipboard, sound or both, or press Enter for neither: "))
+                if answer == "always":
+                    REMEMBER.write_text(" ".join(["control", *allow]) + "\n", encoding="utf-8")
                 answer = "control"
         if answer != "share" and not (windows and answer == "control"):
             raise SystemExit("Nothing was shared.")
-        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on])
+        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on]
+                            + [w for x in allow for w in ("--allow", x)])
+    if windows and answer == "control":     # also said after an update, when an older version may have allowed them
+        for x in EXTRAS:
+            print(f"  {x.capitalize()}: " + ("allowed." if x in args.allow else "off. To allow it, run start-phone.bat --ask"))
     mouse, side, feed, window = None, None, None, None
+    watched = Priority(8765).start()
+    watched.asked = Demand()
+    watched.asked.budget = Budget(watched.asked)
     if windows and not args.no_discord:
         from splicesend.windows import ProgramWindow, WindowBackend
         window, side = ProgramWindow(*PROGRAM), SideFeed()
-        feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=30, background_fps=10,
-                      priority=Priority(8765).start())
+        feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=45, background_fps=10,
+                      priority=watched)
     apps = popouts = None
     if answer == "control":
         from splicesend.apps import Apps
@@ -613,20 +760,23 @@ def share(argv=None):
         apps.icons = Icons(apps.desktop.paths)
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
         apps.nudge = mouse.nudge
-        popouts = Popouts(apps, mouse, Priority(8765).start())
+        popouts = Popouts(apps, mouse, watched)
     try:
         srv = server(share=True)
+        srv.desk.asked = watched.asked
     except OSError as e:
         raise SystemExit("Port 8765 is busy. Close the other Splice XR window first.") from e
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror, monitors = Mirror(), []
     link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
-                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list])
+                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list], args.allow)
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
-            print(f"To show friends what your phone shows, open http://127.0.0.1:{WATCH_PORT}/ here and share that window.")
+            print("To show friends what your phone shows, open show-friends.bat and share its window.")
+            if mouse and not mouse.admin:
+                Friends().show_if_asked(HERE / "show-friends-once.txt")
         except OSError:
             print("The live view window is unavailable, because its port is busy.")
     if mouse and mouse.admin:
@@ -654,8 +804,8 @@ def share(argv=None):
                 cli.halt()
         threading.Thread(target=watch, daemon=True).start()
     try:
-        code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "30", "--background-fps", "10", *maps]),
-                       boost=apps.boost if apps else None, started=monitors.extend,
+        code = cli.run(cli.build_parser().parse_args(["run", "--yes", "--fps", "45", "--background-fps", "10", *maps]),
+                       boost=apps.boost if apps else None, asked=watched.asked, started=monitors.extend,
                        banner="SHARING. " + ("YOUR PHONE CAN USE THE MOUSE." if mouse else "View only.")
                        + " Press Ctrl+C to stop.")
     except (cli.UsageError, CaptureError) as e:

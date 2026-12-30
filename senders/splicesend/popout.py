@@ -4,6 +4,7 @@ Only windows the app list offers can be chosen, so they must be on a shared moni
 to a monitor that is not shared stops sending. Nothing about the window itself is changed.
 """
 import ctypes
+import re
 import threading
 import time
 from ctypes import wintypes
@@ -12,12 +13,17 @@ from .monitors import CaptureError
 from .stream import Stream
 from .windows import ProgramWindow
 
+EXSTYLE, LAYERED, ALPHA, NEARLY = -20, 0x80000, 2, 254     # for OneWindow.thin()
 SLOTS = (6, 7, 8, 9, 10)   # after the relay's five and Discord's
 LOOKING = 5         # seconds without a request before a window is no longer captured
 
 
-def short(title, known=None):
-    """'notes.txt - Notepad' becomes 'Notepad'."""
+def short(title, known=None, browser=False):
+    """'notes.txt - Notepad' becomes 'Notepad', and a browser's window is called after its page."""
+    if browser and not known:
+        parts = [p.strip() for p in re.split(r" [-\u2014\u2013|\u00b7\u2022] ", re.sub(r"^\(\d+\+?\) ", "", title)) if p.strip()]
+        if len(parts) > 1:
+            known = parts[-2]
     name = known or title.replace(" \u2014 ", " - ").replace(" \u2013 ", " - ").rsplit(" - ", 1)[-1].strip() or title.strip()
     return name if len(name) <= 20 else name[:19].rstrip() + "\u2026"
 
@@ -26,16 +32,32 @@ class Feed:
     """The newest picture of one window, and when somebody last asked for it."""
 
     def __init__(self):
-        self._lock, self._now, self._count = threading.Lock(), None, 0
+        self._lock, self._now, self._count = threading.Condition(), None, 0
         self.asked = time.monotonic()
+        self._closed, self._taken = False, 0
 
     def publish(self, slot, jpeg):
         with self._lock:
-            if not self._now or self._now[2] is not jpeg:   # the same one again only shows that it is still there
+            if self._closed:
+                return
+            if not self._now or self._now[2] != jpeg:   # the same one again only shows that it is still there
                 self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
-            self._now = time.monotonic() + 1.5, self._count, jpeg
+                self._taken = getattr(jpeg, "taken", time.monotonic())
+                self._lock.notify_all()
+            self._now = time.monotonic() + 1.5, self._count, jpeg, self._taken
+
+    def wait_for_frame(self, number, timeout):
+        with self._lock:
+            self._lock.wait_for(lambda: self._closed or self._count != number, timeout)
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            self._now = None
+            self._lock.notify_all()
 
     def latest(self):
+        """(number, JPEG, when it was taken), or None."""
         with self._lock:
             self.asked = time.monotonic()
             return self._now[1:] if self._now and self._now[0] > self.asked else None
@@ -64,6 +86,31 @@ class OneWindow(ProgramWindow):
         seen = self._usable(self.key[0]) if self._ok[1] else None
         return seen and (self.key[0], seen[0], seen[1])
 
+    def thin(self, on):
+        """Keep this window from putting others to sleep. Browsers stop drawing a window that a solid one
+        covers completely. So while this one is out it is 254 parts of 255 solid, which nobody can see.
+        off: as it was. A window with a transparency of its own is left alone."""
+        if self.gone():
+            return False
+        u, hwnd, alpha, flags = self._u, self.key[0], ctypes.c_ubyte(), wintypes.DWORD()
+        style = u.GetWindowLongPtrW(hwnd, EXSTYLE)
+        ours = bool(style & LAYERED and u.GetLayeredWindowAttributes(hwnd, None, ctypes.byref(alpha), ctypes.byref(flags))
+                    and (alpha.value, flags.value) == (NEARLY, ALPHA))   # also after a Splice XR that was ended by force
+        if on and not style & LAYERED:
+            u.SetWindowLongPtrW(hwnd, EXSTYLE, style | LAYERED)
+            if not u.SetLayeredWindowAttributes(hwnd, 0, NEARLY, ALPHA):
+                u.SetWindowLongPtrW(hwnd, EXSTYLE, style)       # Windows does not draw a half-made one
+                return False
+        elif not on and ours:
+            u.SetWindowLongPtrW(hwnd, EXSTYLE, style & ~LAYERED)
+        else:
+            return ours
+        r = wintypes.RECT()
+        if u.GetWindowRect(hwnd, ctypes.byref(r)) and not u.IsIconic(hwnd):
+            for y in (r.top + 1, r.top):       # browsers look again only when a window has moved
+                u.SetWindowPos(hwnd, None, r.left, y, 0, 0, 0x1 | 0x4 | 0x10)
+        return True
+
 
 class Backend:
     """The same interface as ScreenBackend, for one chosen window."""
@@ -87,7 +134,7 @@ class Backend:
 
 
 class Popouts:
-    def __init__(self, apps, mouse, priority=None, window=OneWindow, fps=30):
+    def __init__(self, apps, mouse, priority=None, window=OneWindow, fps=45):
         self._apps, self._mouse, self._priority, self._window, self._fps = apps, mouse, priority, window, fps
         self._lock, self._out = threading.RLock(), {}
 
@@ -110,13 +157,16 @@ class Popouts:
             slot = next((s for s in SLOTS if s not in self._out), None)
             if slot is None:
                 raise CaptureError("full")
-            label = short(card["title"], {"youtube": "YouTube", "discord": "Discord", "ableton": "Ableton"}.get(card.get("group")))
+            label = short(card["title"], {"youtube": "YouTube", "discord": "Discord", "ableton": "Ableton",
+                                               "stremio": "Stremio"}.get(card.get("group")),
+                          card.get("browser"))
             if card["minimized"]:
                 self._apps.desktop.activate(hwnd, self._apps.nudge)
             feed, window = Feed(), self._window(key, label, slot, self._welcome)
             stream = Stream(slot, window.id, lambda: Backend(window, feed), feed, fps=self._fps, background_fps=10, priority=self._priority)
             self._out[slot] = dict(key=key, label=label, near=card["slot"], feed=feed, window=window, stream=stream)
             self._mouse.attach(slot, window)
+            window.thin(True)
             stream.start()
             return dict(slot=slot, label=label, near=card["slot"])   # near: the monitor it came from
 
@@ -124,7 +174,9 @@ class Popouts:
         with self._lock:
             out = self._out.pop(slot, None)
         if out:
+            out["feed"].close()
             self._mouse.detach(slot)
+            out["window"].thin(False)
             out["stream"].stop(0)
         return bool(out)
 

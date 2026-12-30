@@ -2,12 +2,15 @@
 
 The phone only ever sees a short code for a program, never its path, and can ask only for programs
 whose windows are in the app list and for the preset shortcuts.
+YouTube is a site, so its icon is the site's own, fetched the way a browser does for a bookmark.
 """
 import ctypes
 import hashlib
 import io
 import os
 import threading
+import time
+import urllib.request
 from ctypes import wintypes
 from pathlib import Path
 
@@ -16,6 +19,24 @@ from PIL import Image
 from .windows import _Header, _load
 
 SIZE = 64
+SITES = {"youtube": "https://www.google.com/s2/favicons?domain=youtube.com&sz=128"}     # fixed. The phone cannot name one
+
+
+def site(key):
+    """PNG bytes of a site's own icon, or None."""
+    try:
+        with urllib.request.urlopen(SITES[key], timeout=4) as answer:
+            data = answer.read(100_001)
+        if len(data) > 100_000:
+            return None
+        with Image.open(io.BytesIO(data), formats=("PNG", "ICO")) as im:
+            if max(im.size) > 512:
+                return None
+            out = io.BytesIO()
+            im.convert("RGBA").save(out, "PNG")
+        return out.getvalue()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
 
 
 def code(path):
@@ -37,6 +58,10 @@ def preset(key):
     elif key == "ableton":
         found = [p for k in ("ProgramData", "ProgramFiles") if k in os.environ
                  for p in (Path(os.environ[k]) / "Ableton").glob("Live */Program/Ableton Live *.exe")]
+    elif key == "stremio" and "LOCALAPPDATA" in os.environ:      # version 5, then 4
+        programs = Path(os.environ["LOCALAPPDATA"]) / "Programs"
+        found = [p for p in (programs / "Stremio" / "stremio-shell-ng.exe", programs / "Stremio" / "stremio.exe",
+                             programs / "LNV" / "Stremio-4" / "stremio.exe") if p.is_file()][:1]
     else:
         return None
     return str(max(found, key=lambda p: p.stat().st_mtime)) if found else None
@@ -81,13 +106,21 @@ def picture(path):
 
 
 class Icons:
-    def __init__(self, paths, presets=("discord", "ableton", "browser", "explorer"), find=preset, draw=picture):
+    def __init__(self, paths, presets=("discord", "ableton", "stremio", "browser", "explorer"), find=preset, draw=picture, fetch=site):
         """paths: {code: program path}, filled by the app list."""
         self._paths, self._presets, self._find, self._draw = paths, presets, find, draw
         self._lock, self._done = threading.Lock(), {}
+        self._fetch, self._sites, self._online = fetch, {}, threading.Lock()
 
     def get(self, name):
         """PNG bytes, or None."""
+        if name in SITES:
+            with self._online:      # apart from the others, which need not wait for the internet
+                png, again = self._sites.get(name, (None, 0))
+                if not png and time.monotonic() >= again:
+                    png = self._fetch(name)
+                    self._sites[name] = png, time.monotonic()+60
+                return png
         with self._lock:
             path = self._find(name) if name in self._presets else self._paths.get(name)
             if not path:
