@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 DRIVER = """
 window.sim={room:15,own:30,need:.4,hand:true,t:0,move:0,noise:0,flicker:0,track:true,log:[]}
 const pose=()=>{const m=Array.from({length:21},()=>({x:.5,y:.5,z:0}));m[0].y+=.16;m[5].x-=.04;m[17].x+=.04;m[20].y+=.15;m[4].x-=.05;m[8].x+=.05;return m}
-window.setup=(o={})=>{halt=true;Object.assign(sim,o);const cam=$('cam'),pic=document.createElement('canvas');pic.width=64;pic.height=48;const c=pic.getContext('2d'),real=glowEye.drawImage
+window.setup=(o={})=>{halt=true;sim.t=performance.now();Object.assign(sim,o);const cam=$('cam'),pic=document.createElement('canvas');pic.width=64;pic.height=48;const c=pic.getContext('2d'),real=glowEye.drawImage
  Object.defineProperties(cam,{videoWidth:{value:640},videoHeight:{value:480},readyState:{value:4},currentTime:{get:()=>sim.track?sim.t/1000:0}})
  glowEye.drawImage=(from,...r)=>{if(from!==cam)throw Error('not the camera');sim.looks=(sim.looks||0)+1;const b=Math.min(255,sim.room+sim.own*glow.level)
   c.fillStyle=`rgb(${b},${b},${b})`;c.fillRect(0,0,64,48);if(sim.move){sim.at=((sim.at||0)+17)%40;c.fillStyle=`rgb(${b+sim.move},${b+sim.move},${b+sim.move})`;c.fillRect(sim.at,5,24,40)}
@@ -134,6 +134,8 @@ with sync_playwright() as p:
         assert got["end"] == 0 and not got["shown"] and not page.evaluate("poke('stage.classList.contains(\"glowing\")')"), (name, got)
         assert name in ("hide everything",) or got["fastDown"] <= 1.01, (name, got)
         page.evaluate("f=>poke(f)", on)
+        if name == "hidden page":
+            page.wait_for_function("poke('!recovering')", polling=50, timeout=5000)
         again = go(page, 8)
         assert again["end"] > .6, (name, again)
     page = fresh(body=html.replace("<script>", "<script>window.spliceWatch=true</script><script>", 1), hand=False)
