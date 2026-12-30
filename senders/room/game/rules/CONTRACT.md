@@ -40,7 +40,7 @@ Skins belong to the page. The rules know nothing about them, and these lines kee
 
 | Call | Result |
 | --- | --- |
-| `createGame({seed, teams, first?})` | A game. `seed` is a whole number: use a new one for each game. `teams` is two of `{name, computer?, level?}`. `first` is the team that starts, 0 unless given |
+| `createGame({seed, teams, first?})` | A game. `seed` is a whole number: use a new one for each game. `teams` is two of `{name, computer?, level?, loadout?}`. `first` is the team that starts, 0 unless given |
 | `command(game, cmd)` | `{ok: true, reason: ""}` or `{ok: false, reason}`. A refused command changes nothing |
 | `step(game)` | Advances 1/60 s and returns an array of events |
 | `preview(game, fire)` | `[{x, y, z}, …]`, one point per 3 steps. Last is the explosion, or where a digger enters the ground. Never changes the game. `[]` if `fire` would be refused |
@@ -48,6 +48,11 @@ Skins belong to the page. The rules know nothing about them, and these lines kee
 | `restore(data)` | A new game that continues exactly. Throws on data it does not know |
 
 The team that starts has an advantage, so let the other one start a rematch.
+
+`loadout` is `{weapon: level}` with levels 1 to 3. `rocket` and `mortar` are always there, and at most 2 more may be named.
+Without it a team has every hand weapon at level 1. Each level above the first adds 12% damage and 6% blast radius. Big weapons
+have no levels. A team earns a point for each health the other team loses in its turn, 25 for each soldier and 50 for the win.
+Prices, and what is always there, are in `settings.js`. Keeping points between games is the page's work.
 
 A team with `computer: true` plays by itself inside `step`. The page sends nothing for it.
 `level` is how well it aims: `easy`, `normal` (unless given) or `hard`.
@@ -68,7 +73,7 @@ A team with `computer: true` plays by itself inside `step`. The page sends nothi
 `id` is the unit's id and must be the active unit. `preview` takes the same fields as `fire`.
 
 Reasons: `bad-command`, `unknown-unit`, `game-over`, `not-your-turn`, `computer-turn`, `wrong-phase`,
-`falling`, `unknown-weapon`, `no-station` (not near, or not the owner), `carried`, `too-soon`, `empty` (no rounds left), `no-walk-left`, `no-route` (not reachable on foot), and for the jet pack `no-fuel`,
+`falling`, `unknown-weapon`, `not-packed` (not in the loadout), `no-station` (not near, or not the owner), `carried`, `too-soon`, `empty` (no rounds left), `no-walk-left`, `no-route` (not reachable on foot), and for the jet pack `no-fuel`,
 `too-far`, `blocked` (ground or a unit is in the way), `no-footing` (nothing to stand on there).
 
 A walk stops at the target, at walls, at other units, when the metres run out, and before any drop of
@@ -122,7 +127,7 @@ game.ticksLeft  of the 45 s turn; counts down only in "aim"
 game.walkLeft   metres, 12 a turn
 game.jet        what is left of a flight, or null
 game.wind       {x, z}, a push in m/s². Changes every turn
-game.teams[i]   {name, computer, level}
+game.teams[i]   {name, computer, level, loadout, points}
 game.units[i]   {id, team, x, y, z, yaw, health, alive, weapon, jets, station (id or null), falling}    ids a1 a2 b1 b2
 game.stations[i]  {id, weapon, x, y, z, yaw, pitch, rounds, owner (unit id or null), carried, since}    big weapons on the map
 game.wood[i]    {id, kind: "tree" | "bush", x, y, z, size, turn, state: "whole" | "burning" | "burnt" | "gone"}

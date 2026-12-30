@@ -15,7 +15,11 @@ horizontal range to the end of the preview.
 
 **Jet pack** arms a flight: tap where to land. Each soldier has three a game. Tap ground without it to walk there.
 
-Six weapons are always at hand: rocket, grenade, mortar (always fires steeply, over cover), flak (goes off above the ground), pulse (throws people, little harm) and
+**Armory** opens before each game, and the game waits for it. Rocket and mortar are always packed. Pick two more. A finished
+game pays a point for each health taken, 25 for each soldier and 50 for a win. Points unlock flak, pulse and drone, and
+upgrade any weapon twice (12% more damage and 6% more reach each time). They are kept in this browser only.
+
+There are six hand weapons: rocket, grenade, mortar (always fires steeply, over cover), flak (goes off above the ground), pulse (throws people, little harm) and
 drone. **Big weapons** stand on the map with a few rounds each: two mortars, two rocket racks and one rail gun. Stand next to
 one and tap **Take**. From then on its button is in the weapon row, wherever that soldier is: the view goes to the gun, and you
 pull the gun to aim. Next to it, **Pick up** carries it along and **Put down** works from the soldier's next turn. The other

@@ -22,6 +22,11 @@ export const WEAPONS = {
   salvo:   {speed: 26, wind: 1,   crater: 1.6, blast: 3,   damage: 22, knock: 5,  station: true, rounds: 2, fan: [-.1, -.05, 0, .05, .1]},
   rail:    {speed: 70, wind: 0,   crater: 1.2, blast: 2.5, damage: 60, knock: 14, station: true, rounds: 3, drop: .1, bore: {metres: 5, speed: 36, radius: .9, every: .6}},
 }
+// Loadouts: these weapons are always there, and SLOTS more can be picked. Levels run from 1 to TOP.
+export const ALWAYS = ["rocket", "mortar"], SLOTS = 2, TOP = 3
+export const UPGRADE = {damage: .12, blast: .06}      // more for each level above the first
+export const POINTS = {kill: 25, win: 50}             // on top of one point for each health taken from the other team
+export const PRICES = {unlock: {flak: 200, pulse: 300, digger: 400}, upgrade: [250, 500]}
 export const FIRE = {turns: 3, damage: 8, reach: 1.5, spread: 4}   // how long wood burns, and what it does each turn
 export const REACH = 2.5                         // how near a big weapon must be to take it or lift it
 export const LOOSE = 3000                       // ground cut off in pieces of fewer samples than this falls apart

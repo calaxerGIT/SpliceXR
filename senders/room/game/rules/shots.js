@@ -1,7 +1,7 @@
 // How shots move. The game, the preview and the computer opponent all use this, so an aim line never lies.
 import {inside, outward} from "./terrain.js"
 import {sin, cos} from "./math.js"
-import {BODY, DT, GRAVITY, WEAPONS} from "./settings.js"
+import {BODY, DT, GRAVITY, UPGRADE, WEAPONS} from "./settings.js"
 
 /** How far up a weapon really points when it is aimed at `pitch`: mortars only fire steeply. */
 export const rise = (weapon, pitch) => Math.max(pitch, WEAPONS[weapon].steep ?? pitch)
@@ -10,6 +10,12 @@ export function launch(unit, {yaw, pitch: aimed, power}) {
   const pitch = rise(unit.weapon, aimed), c = cos(pitch), dir = {x: sin(yaw)*c, y: sin(pitch), z: cos(yaw)*c}, v = WEAPONS[unit.weapon].speed*power
   return {owner: unit.id, weapon: unit.weapon, x: unit.x, y: unit.y+BODY.chest, z: unit.z, vx: dir.x*v, vy: dir.y*v, vz: dir.z*v,
     age: 0, clear: false, resting: false, bore: null}
+}
+
+/** A weapon as strong as its team has made it. Big weapons have no levels. */
+export function strength(team, weapon) {
+  const w = WEAPONS[weapon], more = (team.loadout[weapon] ?? 1)-1
+  return {...w, damage: w.damage*(1+more*UPGRADE.damage), blast: w.blast*(1+more*UPGRADE.blast)}
 }
 
 /** Distance from a point to a unit's skin, 0 inside. */

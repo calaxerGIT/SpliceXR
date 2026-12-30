@@ -22,7 +22,7 @@ with sync_playwright() as p:
     errors, requests = [], []
     page.on("pageerror",lambda e: errors.append(str(e)))
     page.on("console",lambda e: print(e.text[:180]) if e.type=="warning" else None)
-    page.add_init_script("window.spliceLive=true;window.spliceControl='synthetic';window.spliceApps=true")
+    page.add_init_script("localStorage.setItem('splice-sky-armory',JSON.stringify({levels:{digger:1},picks:['grenade','digger']}));window.spliceLive=true;window.spliceControl='synthetic';window.spliceApps=true")
     def route(r):
         path = r.request.url.split("127.0.0.1/")[1]
         requests.append(path)
@@ -49,6 +49,7 @@ with sync_playwright() as p:
     if os.getenv("SHOT"):
         page.screenshot(path=os.environ["SHOT"])
     page.wait_for_function("!!testSky.sky.view")
+    page.locator("#sky .start").tap()
     requests.clear()
     page.evaluate("""()=>{
       window.v=testSky.sky.view
@@ -126,6 +127,7 @@ with sync_playwright() as p:
     page.emulate_media(reduced_motion="reduce")
     page.evaluate("testSky.openSky()")
     page.wait_for_function("!!testSky.sky.view")
+    page.locator("#sky .start").tap()
     # Touch walk, pull, return to cancel, then fire into nearby ground.
     page.evaluate("window.v=testSky.sky.view")
     page.touchscreen.tap(355,242)
@@ -173,6 +175,7 @@ with sync_playwright() as p:
     before=page.evaluate(memory)
     for _ in range(4):
         menu.nth(order["new"]).tap()
+        page.locator("#sky .start").tap()
         page.wait_for_timeout(120)
     assert page.evaluate(memory)<before+40
     page.wait_for_function("v.state.phase==='aim'")

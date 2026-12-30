@@ -6,6 +6,7 @@ import {rise} from '../rules/shots.js'
 import {WEAPONS} from '../rules/settings.js'
 import {terrain} from './terrain.js'
 import {STEPS,effects,governor} from './effects.js'
+import {armory} from './armory.js'
 import {sound} from './sound.js'
 
 // Every colour, word, model, effect and sound comes from the skin. Only the chosen one is loaded.
@@ -18,12 +19,26 @@ export async function mount(root, room) {
   const skin=(await (Object.hasOwn(skins,room.skin) ? skins[room.skin] : skins.warfare)()).default
   if (!root.isConnected) return null
   const {words}=skin
-  let first=0, level='easy'
-  const create=()=>createGame({seed:crypto.getRandomValues(new Uint32Array(1))[0],first,
-    teams:[{name:words.teams[0]},level==='friend' ? {name:words.teams[1]} : {name:words.teams[1],computer:true,level}]})
+  let first=0, level='easy', fresh=true, banked=false
+  const armoury=armory(root,skin,{
+    start(){
+      if (fresh && level+JSON.stringify(armoury.loadout())===packed) fresh=false      // the islands behind the armory are still unplayed
+      else renew()
+      armoury.hide()
+    },
+    back:()=>armoury.hide(),
+    rival(){difficulty.click();return rivalName()}
+  })
+  let packed
+  const create=()=>{
+    const loadout=armoury.loadout()
+    packed=level+JSON.stringify(loadout)
+    return createGame({seed:crypto.getRandomValues(new Uint32Array(1))[0],first,
+    teams:[{name:words.teams[0],loadout},level==='friend' ? {name:words.teams[1],loadout} : {name:words.teams[1],computer:true,level}]})
+  }
   let state=create()
   const unit=()=>state.units.find(u=>u.id===state.active) || state.units[0]
-  const playable=()=>state.phase==='aim' && !state.teams[unit().team].computer
+  const playable=()=>!armoury.open && state.phase==='aim' && !state.teams[unit().team].computer
   const fire=aim=>({type:'fire',id:state.active,...aim})
   const send=cmd=>playable() && command(state,{id:state.active,...cmd})
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -146,8 +161,10 @@ export async function mount(root, room) {
     if (input.frozen()) return
     level=modes[(modes.indexOf(level)+1)%modes.length]
     difficulty.textContent=modeNames[level]
-    room.message('Next game · '+difficulty.textContent)
+    if (!armoury.open) room.message('Next game · '+difficulty.textContent)
   })
+  const rivalName=()=>words.armory.rival(difficulty.textContent)
+  armoury.show(false,rivalName())
   const endTurn=option('End turn',()=>{
     if (input.frozen()) return
     input.cancel()
@@ -156,9 +173,13 @@ export async function mount(root, room) {
   option('New game',()=>{
     if (input.frozen()) return
     input.cancel()
+    armoury.show(!fresh && state.phase!=='over',rivalName())
+  })
+  function renew() {
     land.dispose()
     fort?.dispose()
-    first=1-first
+    if (!fresh) first=1-first
+    fresh=banked=false
     state=create()
     land=terrain(scene,state.terrain,ground.level(tier))
     fort=skin.base?.(scene,land.solid,state.terrain.plan,state.wood)
@@ -172,7 +193,7 @@ export async function mount(root, room) {
     tilt=.31
     smooth=null
     room.message(difficulty.textContent+" · "+state.teams[first].name+" starts")
-  })
+  }
   const speaker=option('Sound on',()=>{
     audio.set(!audio.on)
     speaker.textContent=audio.on ? 'Sound on' : 'Sound off'
@@ -265,6 +286,7 @@ export async function mount(root, room) {
   let settled=false
   try { if (looks.includes(localStorage.getItem('splice-sky-quality'))) choice=localStorage.getItem('splice-sky-quality') } catch {}
   setLook(choice)
+  const earned=()=>state.teams.filter(t=>!t.computer).reduce((most,t)=>Math.max(most,t.points),0)
   function happened(event) {
     const {type}=event, i=state.units.findIndex(u=>u.id===event.id), u=state.units[i]
     if (type==='exploded') {
@@ -304,6 +326,10 @@ export async function mount(root, room) {
       fx.play(type,{x:u.x,y:u.y+.8,z:u.z})
       room.message(event.id.toUpperCase()+' · '+words.causes[event.cause])
     }
+    if (type==='gameOver' && !banked) {
+      banked=true
+      armoury.earn(earned())
+    }
     if (type==='turnStarted') {
       fx.play(type,{x:u.x,y:u.y+.1,z:u.z})
       announce(event.team)
@@ -315,7 +341,7 @@ export async function mount(root, room) {
     const dt=Math.min(.1,(now-(previous??now))/1000)
     previous=now
     input.tick(now)
-    accumulator=Math.min(5/60,accumulator+dt)
+    accumulator=armoury.open ? 0 : Math.min(5/60,accumulator+dt)       // the game waits while the armory is open
     const changed=new Set()
     while (accumulator>=1/60) {
       accumulator-=1/60
@@ -479,12 +505,15 @@ export async function mount(root, room) {
       timer.style.setProperty('--left',left/45*100+'%')
       timer.classList.toggle('late',left<=10)
     }
-    label(action,state.phase==='over' ? (state.winner==null?words.draw:words.wins(state.teams[state.winner].name)) :
+    label(action,state.phase==='over' ? (state.winner==null?words.draw:words.wins(state.teams[state.winner].name))+' · '+words.armory.earned(earned()) :
       aim ? `${input.powerLocked()?words.locked+" ":""}${Math.round(aim.power*100)}%  ·  ${Math.round(aim.pitch*180/Math.PI)}° · ${range.toFixed(1)} m` :
       shot ? words.flight : state.phase!=='aim' ? words.settle : state.teams[unit().team].computer ? words.waiting : big() ? words.readyBig : words.ready)
     weapons.forEach(b=>{
       const name=b.dataset.weapon, selected=name===unit().weapon
-      if (WEAPONS[name].station) {
+      if (!WEAPONS[name].station) {
+        const out=!state.teams[state.teams[unit().team].computer ? 1-unit().team : unit().team].loadout[name]
+        if (b.hidden!==out) b.hidden=out
+      } else {
         const s=stationOf(state,unit()), text=words.weapons[name]+' '+(s?.rounds??0)
         if (b.hidden!==(s?.weapon!==name)) b.hidden=!b.hidden
         if (b.lastChild.textContent!==text) b.lastChild.textContent=text

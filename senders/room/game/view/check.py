@@ -43,9 +43,27 @@ with sync_playwright() as p:
         run([60,60,30,30,60,60,...twice(60,40)]), run(twice(30,60)), run(twice(0,60).map((_,i)=>10*1.02**i)).length<STEPS.length]
     }""") == [[], [], [1], [1, 2], True]
 
-    page.evaluate("localStorage.setItem('splice-sky-quality','high');test.openSky()")
+    page.evaluate("localStorage.setItem('splice-sky-quality','high');localStorage.setItem('splice-sky-armory',JSON.stringify({points:520,levels:{grenade:1,digger:1},picks:['grenade','digger']}));test.openSky()")
     page.wait_for_function("!!test.sky.view")
     page.evaluate("window.v=test.sky.view")
+
+    # The armory: the game waits, points buy what they can pay for, two picks at most, and all of it is kept.
+    print("armory", page.evaluate("""async()=>{
+      const wait=()=>new Promise(r=>setTimeout(r,300)), $=s=>document.querySelector('#sky '+s), kept=()=>JSON.parse(localStorage.getItem('splice-sky-armory'))
+      const tick=v.state.tick;await wait()
+      if($('.armory').hidden||v.state.tick!==tick)throw Error('the game did not wait')
+      if(!$('[data-buy=pulse]')||$('[data-pick=pulse]').disabled===false||!$('[data-pick=rocket]').disabled)throw Error('locks')
+      $('[data-buy=pulse]').click()                     // 520-300
+      if(kept().points!==220||!$('[data-buy=rocket]').disabled||$('[data-buy=flak]').disabled)throw Error('prices '+kept().points)
+      $('[data-buy=rocket]').click();if(kept().points!==220)throw Error('bought without points')
+      $('[data-pick=pulse]').click();if(kept().picks.join()!=='digger,pulse')throw Error(kept().picks)
+      $('[data-pick=grenade]').click();$('[data-pick=digger]').click()
+      if(kept().picks.join()!=='grenade,digger')throw Error(kept().picks)
+      $('[data-pick=pulse]').click();$('.start').click();await wait()
+      const packed=Object.keys(v.state.teams[0].loadout).join(), shown=[...document.querySelectorAll('#sky footer button:not([hidden])')].map(b=>b.dataset.weapon).join()
+      if(packed!=='rocket,mortar,pulse,digger'||shown!==packed||!v.state.tick)throw Error(packed+' '+shown)
+      return packed
+    }"""))
     page.wait_for_timeout(700)
 
     # A crater where eight chunks meet: only those are rebuilt, and afterwards shape and light match a new build.
@@ -126,8 +144,10 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     assert page.evaluate(memory) == first, (first, page.evaluate(memory))
     new = page.get_by_text("New game", exact=True)
+    start = page.get_by_text("Start game", exact=True)
     for _ in range(4):                          # an even number, so that a player starts
         new.tap()
+        start.tap()
         page.wait_for_timeout(300)
     after = page.evaluate(memory)
     assert after[0] < first[0]+45 and after[1] <= first[1] and after[2] <= first[2], (first, after)
@@ -148,6 +168,7 @@ with sync_playwright() as p:
     assert lively[0] and not calm[0] and calm[1] < lively[1]/2 and calm[2] == lively[2], (lively, calm)
     for _ in range(2):
         new.tap()
+        start.tap()
         page.wait_for_timeout(300)
     page.wait_for_function("!v.shake&&v.state.phase==='aim'", timeout=20000)
     page.evaluate("window.shaken=0;(function look(){shaken=Math.max(shaken,v.shake);requestAnimationFrame(look)})()")

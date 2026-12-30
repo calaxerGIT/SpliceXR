@@ -74,6 +74,30 @@ test("every soldier has a mortar, and it lobs over a wall that stops a rocket", 
   assert.ok(Math.hypot(boom.x-end.x, boom.y-end.y) < .1, "the aim line is true")
 })
 
+test("loadouts: what is packed, how strong it is, and what a team earns", () => {
+  const teams = [{name: "One", loadout: {pulse: 2, rocket: 3}}, {name: "Two"}], game = createGame({seed: 1, teams})
+  assert.deepEqual(game.teams[0].loadout, {rocket: 3, mortar: 1, pulse: 2})
+  assert.equal(act(game, "weapon", {name: "digger"}).reason, "not-packed")
+  assert.ok(act(game, "weapon", {name: "pulse"}).ok && act(game, "weapon", {name: "mortar"}).ok)
+  for (const loadout of [{siege: 1}, {flak: 4}, {flak: 0}, {flak: 1.5}, {toString: 1}, {flak: 1, pulse: 1, digger: 1}, null, 3]) assert.throws(() => createGame({seed: 1, teams: [{name: "One", loadout}, {name: "Two"}]}))
+  const harm = loadout => {
+    const g = lab(flat(10), {b1: [-14, 0], b2: [20, -10]}, {teams: [{name: "One", loadout}, {name: "Two"}]})
+    g.wood = []
+    act(g, "fire", {yaw: Math.PI/2, pitch: .05, power: 1})
+    const events = nextTurn(g)
+    assert.equal(g.teams[0].points, only(events, "damaged").filter(e => e.id[0] === "b").reduce((n, e) => n+e.amount, 0))
+    assert.equal(g.teams[1].points, 0)
+    return only(events, "damaged").filter(e => e.id === "b1" && e.cause === "blast")[0].amount
+  }
+  assert.ok(harm({rocket: 3}) > harm({rocket: 1}))
+  const end = lab(flat(10), {b1: [-14, 0], b2: [-14, 1.5]})
+  end.wood = []
+  for (const id of ["b1", "b2"]) unit(end, id).health = 5
+  act(end, "fire", {yaw: Math.PI/2, pitch: .05, power: 1})
+  until(end, g => g.phase === "over")
+  assert.equal(end.teams[0].points, 5+5+25+25+50)
+})
+
 test("flak goes off above the ground and pulse throws without much harm", () => {
   let game = lab(flat(10), {b1: [0, 0]})
   act(game, "weapon", {name: "flak"}); act(game, "fire", {yaw: Math.PI/2, pitch: .7, power: .6})

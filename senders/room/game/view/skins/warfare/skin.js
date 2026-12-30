@@ -15,6 +15,8 @@ const FINISH={[CONCRETE]:[.88,0,0],[WORN]:[.92,0,0],[HAZARD]:[.6,0,0],[LAMP]:[.4
 const words={
   teams:['Blue Force','Red Force'],
   weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',mortar:'Field Mortar',flak:'Flak Burst',pulse:'Pulse Charge',digger:'Breach Drone',siege:'Siege Mortar',salvo:'Salvo Rack',rail:'Rail Lance'},
+  armory:{title:'Armory',hint:n=>'Pick '+n+' for the next game',points:n=>n+' points',earned:n=>'+'+n+' points',start:'Start game',rival:name=>'vs '+name,back:'Back',always:'Always',locked:'Locked',pack:'Equip',packed:'Equipped',
+    unlock:'Unlock',upgrade:'Upgrade',top:'Max level',level:(n,top)=>'Level '+n+' of '+top,about:{rocket:'Explodes on contact',grenade:'Bounces, then explodes after 3 s',mortar:'Lobs over walls and cliffs',flak:'Explodes above the ground',pulse:'Throws people far, little damage',digger:'Tunnels 8 m, then explodes'}},
   take:'Take',lift:'Pick up',place:'Put down',taken:(team,gun)=>team+' has the '+gun,readyBig:'Pull the big gun to aim',
   wind:'Wind',
   ready:'Pull the operator to aim',
@@ -53,6 +55,26 @@ const css=`
 #sky footer button[hidden],#sky .grab[hidden]{display:none}
 #sky footer button[data-big]{border-color:#ffb52e}
 #sky .grab{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ffb52e}
+#sky .armory{position:absolute;inset:0;padding:calc(max(6px,env(safe-area-inset-top)) + 52px) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:auto;touch-action:pan-y;background:#0b1a26e8;font:600 12px ui-monospace,Menlo,monospace;color:#e8f8ff}
+#sky .armory[hidden],#sky .armory button[hidden]{display:none}
+#sky .top{display:flex;align-items:center;gap:8px}
+#sky .top>b{flex:1;font-size:16px}
+#sky .top small{display:block;font-size:11px;font-weight:400;opacity:.8}
+#sky .purse{color:#ffb52e;font-size:14px}
+#sky .armory .start{background:#ffb52e;color:#101820}
+#sky .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1;max-height:320px}
+#sky .card{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:8px;border:1px solid var(--edge);border-radius:4px;background:var(--panel)}
+#sky .card.locked :is(.name,p){opacity:.6}
+#sky .name{display:flex;align-items:center;gap:6px}
+#sky .name svg{width:22px;height:22px;flex:none}
+#sky .name b{flex:1}
+#sky .level{color:#ffb52e;letter-spacing:1px}
+#sky .card p{margin:0;font-size:11px;font-weight:400}
+#sky .row{display:grid;grid-template-columns:1fr 1.25fr;gap:6px}
+#sky .row button{height:38px;padding:0 4px;font-size:11px}
+#sky header{z-index:1}
+#sky :is(i,aside){z-index:2}
+#sky.packing :is(nav,output,strong,footer,.grab,.clock,.mark,.tag,.scan){display:none}
 #sky .tag{position:absolute;left:0;top:0;width:90px;margin:-14px 0 0 -45px;pointer-events:none;color:var(--team,#fff);font:600 10px ui-monospace,Menlo,monospace;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
 #sky footer svg{width:22px;height:22px;display:block}
 #sky :is(output,strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:4px;color:#e8f8ff}
@@ -76,7 +98,7 @@ const css=`
 @keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
 @media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}}
-@media(max-width:600px){#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(25% - 5px);min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
+@media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr;max-height:480px}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(25% - 5px);min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
 @media(max-width:410px){#sky output{gap:5px}}
 `
 

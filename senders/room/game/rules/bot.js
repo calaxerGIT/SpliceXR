@@ -1,10 +1,10 @@
 // A simple computer opponent. It tries a few shots each step so no single step is slow, keeps the best, adds a
 // small error and fires. Its thinking lives on the game, so a snapshot can be taken in the middle of it.
-import {reach, trace} from "./shots.js"
+import {reach, strength, trace} from "./shots.js"
 import {flight} from "./paths.js"
 import {atan2, clamp, random} from "./math.js"
 import {gun, near, ready, stationOf} from "./stations.js"
-import {LEVELS, WEAPONS} from "./settings.js"
+import {LEVELS} from "./settings.js"
 
 const EACH = 4, ARMS = ["rocket", "grenade", "mortar", "flak"], PITCHES = [.15, .4, .65, .85, 1.05, 1.25], POWERS = [.35, .45, .53, .6, .67, .74, .81, .88, .95, 1], TURNS = [0, -.12, .12]
 const EVERY = PITCHES.length*POWERS.length*TURNS.length, REFINE = 60
@@ -15,7 +15,7 @@ export function think(game, me) {
   if (game.target || game.climb || game.jet || me.falling) return null
   const beside = near(game, me)
   if (beside && beside.id !== me.station && beside.rounds && !stationOf(game, me)?.rounds) return {type: "take", id: me.id}
-  const own = stationOf(game, me), arms = own && !ready(game, me, own.weapon) ? [own.weapon, ...ARMS] : ARMS, GRID = arms.length*EVERY
+  const own = stationOf(game, me), mine = ARMS.filter(n => game.teams[me.team].loadout[n]), arms = own && !ready(game, me, own.weapon) ? [own.weapon, ...mine] : mine, GRID = arms.length*EVERY
   const foes = game.units.filter(u => u.alive && u.team !== me.team)
   const far = u => (u.x-me.x)**2 + (u.z-me.z)**2
   const foe = foes.reduce((a, u) => far(u) < far(a) ? u : a)
@@ -63,7 +63,7 @@ function candidate(game, b, me, foe, arms, GRID) {
 }
 
 function judge(game, me, foe, fire) {
-  const hit = trace(game, gun(game, me, fire.weapon), fire), w = WEAPONS[fire.weapon]
+  const hit = trace(game, gun(game, me, fire.weapon), fire), w = strength(game.teams[me.team], fire.weapon)
   if (hit.end === "out") return -30
   let score = -Math.min(25, reach(foe, hit.x, hit.y, hit.z))*.5
   for (const u of game.units) {
