@@ -77,7 +77,7 @@ class Proxy(BaseHTTPRequestHandler):
     def go(self):
         c = http.client.HTTPConnection("127.0.0.1", srv.server_port)
         h = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "origin")}
-        h |= {"Host": "pc", "Tailscale-User-Login": "me@example.com"} | ({"Origin": ORIGIN} if self.command == "POST" else {})
+        h |= {"Host": "my.pc", "Tailscale-User-Login": "me@example.com"} | ({"Origin": ORIGIN} if self.command == "POST" else {})
         n = int(self.headers.get("Content-Length", 0))
         c.request(self.command, self.path, self.rfile.read(n) if n else None, h)
         r = c.getresponse()

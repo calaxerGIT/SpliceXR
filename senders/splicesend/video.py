@@ -31,8 +31,16 @@ ENCODERS = [
 ]
 
 
+SOFTWARE = "libx264"
+SMALL = 256          # graphics cards refuse pictures with an edge below about this
+
+
 class NoEncoder(Exception):
     pass
+
+
+class Broken(NoEncoder):
+    """This encoder stopped doing what it did in its test."""
 
 
 def units(data):
@@ -72,6 +80,7 @@ class Encoder:
         self.bitrate, self.fps, self.name = bitrate, fps, None
         self._encoders, self._codec, self._raw, self._size = list(encoders), None, None, None
         self.tried = {}      # why an encoder was passed over
+        self._small = False  # whether they were last tried with a small picture
         self._set, self._pts = (bitrate, fps), 0
 
     def close(self):
@@ -92,6 +101,9 @@ class Encoder:
     def _open(self, size):
         """The first encoder that turns out small pictures of the right kind, one for one and at once."""
         was, self._codec = self.name, None
+        if was == SOFTWARE and self._small and min(size) >= SMALL:  # maybe only the size was in the way of a graphics card
+            was = None
+        self._small = min(size) < SMALL
         order = sorted(self._encoders, key=lambda e: e[0] != was)   # the one that worked before goes first
         for name, pixels, live, pictures, tries in order:
             for options in tries:
@@ -153,6 +165,18 @@ class Encoder:
                                   interpolation="FAST_BILINEAR" if size == (w, h) else "BILINEAR", threads=2)
 
     def encode(self, width, height, bgrx, key=False):
+        while True:
+            try:
+                return self._encode(width, height, bgrx, key)
+            except (av.FFmpegError, Broken) as e:    # a driver restarted, say. Go on with the next encoder
+                if self.name is None:
+                    raise
+                self.tried[self.name] = f"it stopped working: {type(e).__name__}: {e}"
+                self._encoders = [x for x in self._encoders if x[0] != self.name]
+                self.close()
+                self.name, key = None, True
+
+    def _encode(self, width, height, bgrx, key):
         size = fitted(width, height)
         if self._codec is None or size != self._size:
             self._open(size)
@@ -170,7 +194,7 @@ class Encoder:
             self._open(size)
             made = self._run(self._codec, frame, True)
             if not (made and made[1]):
-                raise NoEncoder(f"{self.name} makes no key pictures")
+                raise Broken(f"{self.name} makes no key pictures")
         return made
 
 
@@ -194,16 +218,21 @@ class Rate:
             self._sent.popleft()
         return sum(n for _, n in self._sent) * 8
 
-    def heard(self, now, remb=None, loss=0.0):
-        """Returns the target."""
+    def cut(self, now, by=.8):
+        self.target, self._calm, self._cut = max(self.LEAST, self.target * by), now, now
+
+    def heard(self, now, remb=None, loss=0.0, rough=False, bad=False, hold=False):
+        """Returns the target. rough, bad: what latency.Path says. hold: others gave way first, so wait for what that does."""
         sending, want = self.sending(now), self.target
         if remb and remb < .9 * sending:
             want = min(want, remb * .95)
-        if loss > .1 and now - self._cut > 1:
-            want = min(want, self.target * .8)
+        if hold:
+            self._calm = now
+        elif (loss > .1 or rough) and now - self._cut > 1:
+            want = min(want, self.target * (.5 if bad else .8))
         if want < self.target:
             self._calm = self._cut = now
-        elif now - self._calm > 3 and now - self._raised > 1 and sending > .5 * self.target and loss < .02:
+        elif now - self._calm > 3 and now - self._raised > 1 and sending > .5 * self.target and loss < .02 and not rough:
             want, self._raised = self.target * 1.1, now
         self.target = max(self.LEAST, min(self.MOST, want))
         return self.target

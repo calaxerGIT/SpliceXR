@@ -10,20 +10,24 @@ import threading
 import time
 
 from .assist import Assist, Refused
-from .catalog import Catalog
+from .catalog import Catalog, NotApproved
 from .consent import Consent
 from .events import Busy, Hub
 from .health import LEVELS, VIEWER, Health
+from .launched import NOTHING, Launches
 from .media import Media, MediaError
 from .monitors import CaptureError
+from .pairing import ROUTES, Pairing
 from .sound import SoundError
-from .store import Conflict, Store, only, text
+from .store import Conflict, Full, Store, Unusable, number, only, text
+from .sunshine import Sunshine
+from .thumbs import Thumbs
 
 VERSION = 1
 PREFIX = "/halo/v1/"
 LONGEST = 262_144
-STATUS = dict(bad_request=400, forbidden=403, not_approved=403, not_granted=403, level=403, ai_disabled=403, not_found=404, conflict=409,
-              busy=409, blocked=409, limit=409, unavailable=409, not_supported=409, owner_active=409, slow_down=429, failed=500)
+STATUS = dict(bad_request=400, forbidden=403, not_approved=403, not_granted=403, not_paired=403, level=403, ai_disabled=403, not_found=404,
+              conflict=409, busy=409, blocked=409, limit=409, unavailable=409, not_supported=409, owner_active=409, slow_down=429, failed=500, timed_out=504)
 RETRY = ("busy", "slow_down", "owner_active", "failed")
 SLOTS = {0: "monitor", 1: "monitor", 2: "monitor", 3: "linux", 4: "phone", 5: "program", **dict.fromkeys(range(6, 11), "window")}
 
@@ -48,18 +52,35 @@ class Lease:
     LASTS = 10       # seconds without input or a renewal
 
     def __init__(self, let_go=lambda: None):
-        self._lock, self._now, self._let_go = threading.Lock(), None, let_go
+        self._lock, self._now, self._let_go = threading.RLock(), None, let_go
 
     def choose(self, viewer, slot, hand=None):
         with self._lock:
             was = self._live()
             self._now = None if slot is None else dict(viewer=viewer, slot=slot, hand=hand, until=time.monotonic() + self.LASTS)
             changed = (was and (was["viewer"], was["slot"], was["hand"])) != (self._now and (viewer, slot, hand))
-        if changed:
-            self._let_go()       # a button held on the panel before must not stay down
+            if changed:
+                self._let_go()       # a button held on the panel before must not stay down
+
+    def drop(self, slot):
+        """The panel is gone. Another window may get its number, and nobody has chosen that one."""
+        with self._lock:
+            if self._now and self._now["slot"] == slot:
+                self._now = None
+
+    def use(self, viewer, slot, hand, do):
+        """(why not, None) or (None, do()). Nobody can choose another panel between the check and the input."""
+        with self._lock:
+            why = self.refuses(viewer, slot, hand)
+            return (why, None) if why else (None, do())
 
     def _live(self):
         return self._now if self._now and time.monotonic() < self._now["until"] else None
+
+    def slot(self):
+        """Without the lock, because the network's thread asks and must not wait for a click to finish."""
+        now = self._now
+        return now["slot"] if now and time.monotonic() < now["until"] else None
 
     def state(self):
         with self._lock:
@@ -81,35 +102,52 @@ class Lease:
 
 
 class Halo:
-    def __init__(self, srv, store=None, catalog=None, media=None, consent=None, machine=None):
+    def __init__(self, srv, store=None, catalog=None, media=None, consent=None, machine=None, sunshine=None):
         self.srv, self.hub = srv, Hub()
+        self.sunshine = sunshine or Sunshine()
         self.store = store or Store()
         self.consent = consent or Consent(freeze=lambda on: srv.mouse and srv.mouse.freeze(on))
         self.consent._tell = lambda state: self.hub.publish("consent", state)
         self.catalog = catalog if catalog is not None else Catalog(self.store) if srv.apps else None
         # What is playing is part of the "sound" permission, like the wrist player.
         self.media = media if media is not None else Media(mixer=srv.mixer) if srv.music else None
-        self.health = Health(srv.speed.now, lambda: [s for source in srv.speed.sources for s in source()], machine)
+        self.health = Health(srv.speed.now, lambda: [s for source in srv.speed.sources for s in source()], machine,
+                             lambda: srv.video)
         self.assist = Assist(self.consent, lambda state: self.hub.publish("ai", state), self._look, self._act, self._alive)
         self.lease = Lease(lambda: srv.mouse and srv.mouse.release())
-        for topic, read, every in (("streams", self._streams, 1), ("health", self.health.read, 1), ("devices", self._devices, 2)):
+        self._telling = threading.RLock()
+        self.pairing = srv.pairing = Pairing(self.store, self.consent, lambda state: self.hub.publish("pairing", state), self._dropped)
+        if srv.popouts:
+            srv.popouts.closed = self.lease.drop
+        if srv.video:
+            srv.video.chosen = self.lease.slot
+        for topic, read, every in (("ai", self.assist.state, 1), ("input", self.lease.state, 1), ("streams", self._streams, 1),
+                                   ("health", self.health.read, 1), ("devices", self._devices, 2)):
             self.hub.source(topic, read, every)
         if srv.apps:
             self.hub.source("windows", self._windows, 1)
+            self.hub.source("apps", self._running, 2)
+            self.hub.publish("launch", NOTHING)
+            self.launches, self.thumbs = Launches(self.catalog, srv.apps, self._launched), Thumbs(srv.apps)
         if self.media:
-            self.hub.source("media", self._media, .5)
+            self.media.on_change(lambda: self.hub.poke("media"))
+            self.hub.source("media", self._media, self.media.every)
         self.hub.publish("consent", self.consent.state)
         self.hub.publish("ai", self.assist.state())
-        self.hub.publish("workspaces", self.store.workspaces())
-        self.hub.publish("shortcuts", self.store.get("shortcuts"))
-        self.hub.publish("prefs", self.store.get("prefs"))
         self.hub.publish("input", self.lease.state())
+        for topic in ("workspaces", "shortcuts", "prefs"):
+            self._say(topic)
+        self.hub.publish("pairing", self.pairing.state())
         self.routes = {name[3:].replace("__", "/"): getattr(self, name) for name in dir(self) if name.startswith("do_")}
 
+    def _say(self, topic):
+        with self._telling:      # read and told in one go, so that an older value never comes last
+            self.hub.publish(topic, self.store.workspaces() if topic == "workspaces" else self.store.get(topic))
+
     # Called by phone.py
-    def answer(self, route, body):
+    def answer(self, route, body, do=None):
         """(HTTP status, JSON object)"""
-        do = self.routes.get(route)
+        do = do or self.routes.get(route)
         if do is None:
             return problem("not_found", "There is no such route.")
         try:
@@ -120,7 +158,11 @@ class Halo:
             return problem(e.code, str(e), **getattr(e, "more", {}))
         except Conflict as e:
             return problem("conflict", "It was changed somewhere else.", current=e.current)
-        except PermissionError:
+        except Full as e:
+            return problem("limit", str(e))
+        except Unusable as e:
+            return problem("unavailable", str(e))
+        except NotApproved:
             return problem("not_approved", "Approve this app on the PC first.")
         except KeyError:
             return problem("not_found", "That is not there any more.")
@@ -130,23 +172,36 @@ class Halo:
             return problem("blocked", str(e))
         except OSError as e:
             return problem("failed", "Windows refused." if not e.args or type(e.args[0]) is int else str(e))
+        except Exception as e:       # the page always gets an answer. Only the kind is told: the text may hold a path
+            return problem("failed", f"Something went wrong on the PC ({type(e).__name__}).")
 
     def listen(self, body):
         """The events for one page: a generator, or an answer like answer()'s."""
         try:
-            only(body, ("topics",))
-            topics = body["topics"]
+            only(body, ("topics",), ("viewer",))
+            topics, viewer = body["topics"], body.get("viewer")
+            if viewer is not None and (type(viewer) is not str or not VIEWER.fullmatch(viewer)):
+                raise ValueError("viewer")
             if type(topics) is not list or not topics or not all(type(t) is str for t in topics):
                 raise ValueError("topics")
             if unknown := sorted(set(topics) - set(self.hub.topics())):
                 return problem("unavailable", "Not offered on this PC: " + ", ".join(t[:20] for t in unknown[:5]))
-            return self.hub.listen(topics)
+            return self.hub.listen(topics, viewer=viewer)
         except Busy:
             return problem("busy", "Too many pages are listening.")
         except (ValueError, TypeError) as e:
             return problem("bad_request", f"Not understood: {e}")
 
     # Parts
+    def _dropped(self):
+        """A device lost its right: end what it may hold. Events and sound look for themselves."""
+        self.lease.choose(None, None)
+        if self.srv.mouse:
+            self.srv.mouse.release()
+        if self.srv.video:
+            for s in self.srv.video.sessions():
+                self.srv.video.stop(s.viewer)
+
     def _need(self, part, why):
         if not part:
             raise Problem("unavailable", why)
@@ -167,6 +222,15 @@ class Halo:
     def _aumid(self, card):
         key, ask = self.srv.apps.key(card["id"]), getattr(self.srv.apps.desktop, "aumid", None)
         return key and ask and ask(*key)
+
+    def _running(self):
+        everything = self.srv.apps.everything()
+        return dict(running=sorted(self.catalog.running(everything)), approved=self.store.get("approved"))
+
+    def _launched(self, now):
+        self.hub.publish("launch", now)
+        self.hub.poke("windows")
+        self.hub.poke("apps")
 
     def _live(self, slot):
         if slot < 5:
@@ -189,7 +253,8 @@ class Halo:
     def _devices(self):
         """What programs and screens belong to. Only this PC has a program list; the others send pictures."""
         return dict(devices=[
-            dict(id="pc", kind="windows", online=True, slots=[0, 1, 2] + ([5] if self.srv.side else []) + [6, 7, 8, 9, 10], apps=bool(self.srv.apps)),
+            dict(id="pc", kind="windows", online=True, slots=[0, 1, 2] + ([5] if self.srv.side else []) + [6, 7, 8, 9, 10], apps=bool(self.srv.apps),
+                 sunshine=self.sunshine.read()),
             dict(id="linux", kind="linux", online=self._live(3), slots=[3], apps=False),
             dict(id="phone", kind="phone", online=self._live(4), slots=[4], apps=False)])
 
@@ -198,6 +263,8 @@ class Halo:
             return self.media.read()
         except MediaError as e:
             return dict(sessions=[], error=dict(code=e.code, message=str(e)))
+        except OSError:          # also a player that does not answer in time
+            return dict(sessions=[], error=dict(code="failed", message="Windows did not say what is playing."))
 
     # For the assistant's gate
     def _alive(self, window):
@@ -226,7 +293,7 @@ class Halo:
         def can(part, why):     # noqa: E306
             return dict(available=bool(part), why=None if part else why)
         return dict(
-            version=VERSION, boot=self.hub.boot, topics=self.hub.topics(), routes=sorted([*self.routes, "events"]),
+            version=VERSION, boot=self.hub.boot, topics=self.hub.topics(), routes=sorted([*self.routes, *ROUTES, "events"]),
             can=dict(input=can(srv.mouse, no), apps=can(srv.apps, no), window_streams=can(srv.popouts, no),
                      media=can(self.media, "Sound was not allowed on this PC."), mixer=can(srv.mixer, "Sound was not allowed on this PC."),
                      sound=can(srv.sound, "Sound was not allowed on this PC."), clipboard=can(srv.clip, "The clipboard was not allowed on this PC."),
@@ -249,7 +316,8 @@ class Halo:
         only(e, (), ("refresh",))
         self._need(self.srv.apps, "Control was not chosen on this PC.")
         cards = self._cards()
-        return dict(self.catalog.listing(cards, self._aumid, e.get("refresh") is True), device="pc", windows=cards)
+        everything = self.srv.apps.everything()
+        return dict(self.catalog.listing(cards, self._aumid, e.get("refresh") is True, everything), device="pc", windows=cards)
 
     def do_apps__icon(self, e):
         only(e, ("id",))
@@ -277,9 +345,11 @@ class Halo:
         self._need(self.catalog, "Control was not chosen on this PC.").approve(e["id"], False)
 
     def do_apps__launch(self, e):
-        only(e, ("id",))
+        """wait: seconds to wait for its window, 0 if not given. The launch topic tells the same without waiting."""
+        only(e, ("id",), ("wait",))
         self._control()
-        return dict(started=self.catalog.launch(e["id"]))
+        self.catalog.one(e["id"])
+        return self.launches.start(e["id"], number(e.get("wait", 0), 0, 15))
 
     def do_windows(self, e):
         only(e, ())
@@ -298,6 +368,21 @@ class Halo:
         window = self._window(e)
         self.srv.mouse.release()
         return dict(slot=self.srv.apps.focus(window))
+
+    def do_windows__restore(self, e):
+        """Only un-minimize it. Unlike focus it does not fail when Windows keeps another window in front."""
+        window = self._window(e)
+        self.srv.mouse.release()
+        card = self.srv.apps.restore(window)
+        self.hub.poke("windows")
+        return dict(window=card)
+
+    def do_windows__thumbnail(self, e):
+        """jpeg is null when tag is still the newest."""
+        only(e, ("id",), ("tag",))
+        window = self._window(dict(id=e["id"]))
+        jpeg, tag, age = self.thumbs.get(window)
+        return dict(jpeg=None if e.get("tag") == tag else base64.b64encode(jpeg).decode(), tag=tag, age=round(age, 1))
 
     def do_windows__stream(self, e):
         window = self._window(e)
@@ -318,7 +403,9 @@ class Halo:
         only(e, ("viewer", "slot", "measures"))
         if type(e["slot"]) is not int or e["slot"] not in SLOTS:
             raise ValueError("slot")
-        return self.health.report(e["viewer"], e["slot"], e["measures"])
+        now = self.lease.state()
+        chosen = self.srv.desk.asked.selected if now["viewer"] != e["viewer"] else lambda slot: slot == now["slot"]
+        return self.health.report(e["viewer"], e["slot"], e["measures"], chosen)
 
     def do_input__select(self, e):
         only(e, ("viewer", "slot"), ("hand",))
@@ -349,23 +436,31 @@ class Halo:
 
     def do_media__command(self, e):
         only(e, ("session", "action"), ("value",))
-        self._players().command(e["session"], e["action"], e.get("value"))
-        self.hub.refresh("media")
+        try:
+            self._players().command(e["session"], e["action"], e.get("value"))
+        except TimeoutError:         # it may still happen, so asking again could skip two tracks
+            raise Problem("timed_out", "The player did not answer in time.") from None
+        try:
+            self.hub.refresh("media")
+        except Exception:            # the command itself worked, and the topic follows by itself
+            pass
 
     def do_shortcuts(self, e):
         only(e, (), ("set",))
         if "set" in e:
-            self.hub.publish("shortcuts", self.store.shortcuts(e["set"]))
+            self.store.shortcuts(e["set"])
+            self._say("shortcuts")
         return dict(shortcuts=self.store.get("shortcuts"))
 
     def do_prefs(self, e):
         only(e, (), ("set",))
         if "set" in e:
-            self.hub.publish("prefs", self.store.prefs(e["set"]))
+            self.store.prefs(e["set"])
+            self._say("prefs")
         return dict(prefs=self.store.get("prefs"))
 
     def _told(self, result):
-        self.hub.publish("workspaces", self.store.workspaces())
+        self._say("workspaces")
         return result
 
     def do_workspaces(self, e):
@@ -450,11 +545,20 @@ def handle(request, path):
         size = int(request.headers["Content-Length"])
         if not 0 < size <= LONGEST:
             raise ValueError
-        body = json.loads(request.rfile.read(size), parse_constant=lambda _: 1 / 0)
+        body = json.loads(request.body(size), parse_constant=lambda _: 1 / 0)
     except (ValueError, TypeError, ZeroDivisionError, RecursionError):
         status, body = problem("bad_request", "Not JSON, or too long.")
         return request.reply(json.dumps(body).encode(), status)
     route = path[len(PREFIX):]
+    if route in ROUTES:
+        cookies = []
+
+        def pair(e):
+            made, cookie = halo.pairing.answer(route, e, request.headers)
+            cookies.extend([cookie] if cookie else [])
+            return made
+        status, body = halo.answer(route, body, pair)
+        return request.reply(json.dumps(body).encode(), status, **({"Set-Cookie": cookies[0]} if cookies else {}))
     if route != "events":
         status, body = halo.answer(route, body)
         return request.reply(json.dumps(body).encode(), status)
@@ -470,6 +574,8 @@ def handle(request, path):
         request.wfile.write(json.dumps(dict(topic="hello", version=VERSION, boot=halo.hub.boot)).encode() + b"\n")
         request.wfile.flush()
         for item in made:
+            if not request.known():      # it was unpaired meanwhile
+                break
             request.wfile.write(json.dumps(item or dict(topic="beat")).encode() + b"\n")
             request.wfile.flush()
     except OSError:

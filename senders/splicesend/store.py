@@ -4,7 +4,6 @@ One small JSON file on this PC. It is replaced in one step, so a power cut leave
 """
 import copy
 import json
-import math
 import os
 import re
 import secrets
@@ -14,10 +13,18 @@ from pathlib import Path
 
 VERSION = 1
 MOST_WORKSPACES, MOST_PANELS, MOST_GROUPS, MOST_SHORTCUTS = 24, 32, 16, 64
-FREE = 16_384            # bytes for settings the PC does not look into
-EMPTY = dict(version=VERSION, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[])
+FREE, DEEP = 16_384, 20   # bytes and levels for settings the PC does not look into
+EMPTY = dict(version=VERSION, paired_only=False, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[], known={}, devices=[])
 IDENT = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 KINDS = ("monitor", "app", "window", "shortcut", "media", "widget", "stream")
+
+
+class Unusable(OSError):
+    """The file is there but must not be written. Trying again does not help."""
+
+
+class Full(Exception):
+    """No room for another one."""
 
 
 class Conflict(Exception):
@@ -30,7 +37,7 @@ class Conflict(Exception):
 
 def folder():
     base = os.environ.get("LOCALAPPDATA")
-    return (Path(base) if base else Path.home() / ".local" / "share") / "SpliceXR"
+    return (Path(base) if base else Path.home() / ".local" / "share") / "SpliceXR-Halo"      # its own folder, because an installer may replace or remove "SpliceXR"
 
 
 def text(value, longest=80):
@@ -47,7 +54,7 @@ def ident(value):
 
 def numbers(value, count, low, high):
     if type(value) is not list or len(value) != count or \
-            not all(type(n) in (int, float) and math.isfinite(n) and low <= n <= high for n in value):
+            not all(type(n) in (int, float) and low <= n <= high for n in value):      # false for NaN too
         raise ValueError("numbers")
     return [round(n, 4) for n in value]
 
@@ -56,9 +63,14 @@ def number(value, low, high):
     return numbers([value], 1, low, high)[0]
 
 
+def shallow(value, left=DEEP):
+    inner = value.values() if type(value) is dict else value if type(value) is list else ()
+    return left > 0 and all(shallow(v, left - 1) for v in inner)
+
+
 def free(value):
-    """Anything the page wants to keep for itself: a JSON object of limited size."""
-    if type(value) is not dict or len(json.dumps(value, allow_nan=False).encode()) > FREE:
+    """Anything the page wants to keep for itself: a JSON object of limited size and depth."""
+    if type(value) is not dict or not shallow(value) or len(json.dumps(value, allow_nan=False).encode()) > FREE:
         raise ValueError("ext")
     return value
 
@@ -115,6 +127,46 @@ def shortcut(s):
                 ext=free(s.get("ext", {})))
 
 
+def workspace(w, key):
+    only(w, ("id", "name", "rev", "updated", "panels", "groups", "prefs"))
+    if w["id"] != ident(key) or type(w["rev"]) is not int or type(w["updated"]) is not int:
+        raise ValueError("workspace")
+    return dict(id=key, name=text(w["name"]), rev=w["rev"], updated=w["updated"], panels=several(w["panels"], MOST_PANELS, panel),
+                groups=several(w["groups"], MOST_GROUPS, group), prefs=free(w["prefs"]))
+
+
+def device(d):
+    only(d, ("id", "name", "hash", "added"))
+    if type(d["hash"]) is not str or not re.fullmatch(r"[0-9a-f]{64}", d["hash"]) or type(d["added"]) is not int:
+        raise ValueError("device")
+    return dict(id=ident(d["id"]), name=text(d["name"]), hash=d["hash"], added=d["added"])
+
+
+def saved(data):
+    """What a file holds, checked as strictly as what a page sends. ValueError, TypeError or KeyError if it is not ours."""
+    data = {**EMPTY, **data}
+    if type(data["devices"]) is not list or type(data["known"]) is not dict or not all(type(n) is str for n in data["known"].values()):
+        raise ValueError("file")
+    if type(data["workspaces"]) is not dict or type(data["approved"]) is not list or not all(type(a) is str for a in data["approved"]):
+        raise ValueError("file")
+    spaces = {k: workspace(w, k) for k, w in data["workspaces"].items()}
+    active = data["active"] if type(data["active"]) is str and data["active"] in spaces else None
+    return dict(version=VERSION, paired_only=flag(data["paired_only"]), shortcuts=several(data["shortcuts"], MOST_SHORTCUTS, shortcut), prefs=free(data["prefs"]),
+                workspaces=spaces, active=active, approved=list(data["approved"]), known=dict(data["known"]),
+                devices=[device(d) for d in data["devices"]])
+
+
+def put(new, path):
+    """Windows refuses this for a moment while a virus scanner or a sync program reads the old file."""
+    for left in range(5, -1, -1):
+        try:
+            return os.replace(new, path)
+        except PermissionError:
+            if not left:
+                raise OSError("Another program is using the saved Halo settings.") from None
+            time.sleep(.05)
+
+
 class Store:
     def __init__(self, path=None):
         self.path, self._lock = Path(path) if path else folder() / "halo.json", threading.RLock()
@@ -122,41 +174,45 @@ class Store:
         self._data = self._read()
 
     def _read(self):
+        raw, none = "", copy.deepcopy(EMPTY)
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            if type(data) is not dict or type(data.get("version")) is not int or \
-                    any(type(data.get(k, v)) is not type(v) for k, v in EMPTY.items() if v is not None):
+            raw = self.path.read_bytes().decode("utf-8", "replace")
+            data = json.loads(raw)
+            if type(data) is not dict or type(data.get("version")) is not int:
                 raise ValueError
             if data["version"] > VERSION:       # written by a newer Splice XR: look, but do not touch
-                self.trouble = "saved by a newer version"
-            return {**copy.deepcopy(EMPTY), **data}
+                self.trouble = "were saved by a newer version."
+            return saved(data)
         except FileNotFoundError:
             pass
         except OSError:
-            self.trouble = "cannot be read"
-        except ValueError:
-            try:        # keep what is there, for somebody to look at
-                os.replace(self.path, self.path.with_suffix(".broken"))
-            except OSError:
-                self.trouble = "is damaged"
-        return copy.deepcopy(EMPTY)
+            self.trouble = "cannot be read."
+        except (ValueError, TypeError, KeyError, RecursionError):
+            if not self.trouble:
+                try:        # keep what is there, for somebody to look at
+                    os.replace(self.path, self.path.with_suffix(f".{time.time_ns()}.broken"))
+                except OSError:
+                    self.trouble = "are damaged."
+            # Damage must not open a door that the owner closed. A device can still ask to be paired again.
+            none["paired_only"] = bool(re.search(r'"paired_only"\s*:\s*true', raw))
+        return none
 
     def _change(self, edit):
         """edit(data) changes a copy. Only once that is on the disk does it count."""
         with self._lock:
             if self.trouble:
-                raise OSError("The saved Halo settings " + self.trouble)
+                raise Unusable("The saved Halo settings " + self.trouble)
             data = copy.deepcopy(self._data)
-            result = edit(data)
+            result = copy.deepcopy(edit(data))
             self.path.parent.mkdir(parents=True, exist_ok=True)
             new = self.path.with_suffix(".new")
             with open(new, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=1)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(new, self.path)
+            put(new, self.path)
             self._data = data
-            return copy.deepcopy(result)
+            return result
 
     def get(self, key):
         with self._lock:
@@ -176,11 +232,38 @@ class Store:
             return d["prefs"]
         return self._change(edit)
 
-    def approve(self, app, on):
+    def approve(self, app, on, name=None):
         def edit(d):
             d["approved"] = sorted({*d["approved"], app} if on else {*d["approved"]} - {app})
+            if on and name:
+                d["known"][app] = name
             return d["approved"]
         return self._change(edit)
+
+    def know(self, names):
+        """Keep the names of the apps that are approved or in a shortcut, for when they are uninstalled. Written only if one changed."""
+        with self._lock:
+            d = self._data
+            used = {*d["approved"], *(s["app"] for s in d["shortcuts"])}
+            made = {key: names.get(key, d["known"].get(key)) for key in sorted(used) if key in names or key in d["known"]}
+            if made != d["known"] and not self.trouble:
+                try:
+                    self._change(lambda d: d.update(known=made))
+                except OSError:          # only a label is lost
+                    pass
+    def pair(self, device):
+        self._change(lambda d: d["devices"].append(device))
+
+    def unpair(self, key):
+        def edit(d):
+            kept = [x for x in d["devices"] if type(x) is dict and x.get("id") != key]
+            if len(kept) == len(d["devices"]):
+                raise KeyError(key)
+            d["devices"] = kept
+        self._change(edit)
+
+    def paired_only(self, on):
+        self._change(lambda d: d.update(paired_only=on))
 
     # Workspaces
     def workspaces(self):
@@ -210,7 +293,7 @@ class Store:
             if old and w.get("rev") != old["rev"]:
                 raise Conflict(copy.deepcopy(old))
             if not old and len(d["workspaces"]) >= MOST_WORKSPACES:
-                raise ValueError("too many workspaces")
+                raise Full("There are 24 workspaces already.")
             new = key or "ws_" + secrets.token_hex(6)
             d["workspaces"][new] = dict(made, id=new, rev=old["rev"] + 1 if old else 1, updated=round(time.time() * 1000))
             return d["workspaces"][new]

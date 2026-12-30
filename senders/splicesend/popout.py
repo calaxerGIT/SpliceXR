@@ -166,6 +166,7 @@ class Popouts:
     def __init__(self, apps, mouse, priority=None, window=OneWindow, fps=45):
         self._apps, self._mouse, self._priority, self._window, self._fps = apps, mouse, priority, window, fps
         self._lock, self._out = threading.RLock(), {}
+        self.closed = lambda slot: None      # told before the slot can be given to another window
 
     def _welcome(self, key):
         try:
@@ -207,9 +208,11 @@ class Popouts:
     def close(self, slot):
         with self._lock:
             out = self._out.pop(slot, None)
+            if out:
+                self._mouse.detach(slot)
+                self.closed(slot)
         if out:
             out["feed"].close()
-            self._mouse.detach(slot)
             out["window"].thin(False)
             out["stream"].stop(0)
         return bool(out)

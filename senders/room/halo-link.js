@@ -2,6 +2,7 @@
 // Halo.link.state[topic] is the newest value the PC sent. Without a PC it stays empty and Halo shows its demo.
 window.Halo={pages:{},fx:null,link:(()=>{
  const TOPICS=['workspaces','shortcuts','prefs','consent','ai','input','streams','health','devices','windows','media']
+ const viewer=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>n.toString(16).padStart(2,'0')).join('') // so a new stream takes the place of this page's old one
  const listeners=new Map(),state={},offered=!!window.spliceHalo&&!!window.spliceControl&&!window.spliceWatch
  let status=offered?'connecting':'demo',can={},boot=null,running=null,retry=0,timer,ahead=Infinity
  const emit=(topic,value)=>{for(const f of listeners.get(topic)||[])try{f(value)}catch(e){console.error(e)}}
@@ -29,7 +30,7 @@ window.Halo={pages:{},fx:null,link:(()=>{
    const hello=await(await post('hello',{},me.signal)).json()
    if(!hello.ok){if(['forbidden','not_paired'].includes(hello.error?.code))become('refused');throw trouble(hello.error)}
    can=hello.data.can
-   const r=await post('events',{topics:TOPICS.filter(t=>hello.data.topics.includes(t))},me.signal)
+   const r=await post('events',{topics:TOPICS.filter(t=>hello.data.topics.includes(t)),viewer},me.signal)
    if(!r.ok)throw trouble((await r.json()).error)
    const reader=r.body.getReader(),text=new TextDecoder();let rest=''
    for(;;){

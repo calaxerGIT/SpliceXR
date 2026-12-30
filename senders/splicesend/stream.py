@@ -315,6 +315,8 @@ class Stream:
             except RelayError as e:
                 self.stats.errors += 1
                 self.stats.state = str(e)
+                if time.monotonic()-began > self.interval:   # too slow, not absent. Smaller pictures may get through
+                    self.control.record(time.monotonic()-began)
                 delay = min(5, max(.25, delay*2))
                 self._halt.wait(delay*random.uniform(.8, 1.2))
                 continue

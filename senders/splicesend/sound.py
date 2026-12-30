@@ -151,7 +151,13 @@ class Listener:
         q = queue.Queue(KEPT)
         with self._lock:
             if len(self._out) >= MOST:
-                raise SoundError("Too many pages are listening already.")
+                if time.monotonic() - self._out[0].began < 30:
+                    raise SoundError("Too many pages are listening already.")
+                old = self._out.pop(0)       # its phone may be long gone without a word
+                with old.mutex:
+                    old.queue.clear()
+                old.put_nowait(None)
+            q.began = time.monotonic()
             self._out.append(q)
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="sound", daemon=True)

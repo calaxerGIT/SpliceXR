@@ -56,13 +56,14 @@ class Tracker{
   if(seen.length>1){ // the tracker sometimes finds the same hand twice
    seen.sort((a,b)=>b.score-a.score)
    seen=seen.filter((a,i)=>!seen.slice(0,i).some(b=>[0,5,9,13,17].reduce((n,k)=>n+Math.hypot(a.q[k].x-b.q[k].x,a.q[k].y-b.q[k].y),0)/5<b.palm*.4))}
+  // Let go before pairing: after a gap nobody knows what the hand did meanwhile
+  for(const h of this.hands.filter(h=>now-h.at>o.lost)){this.end(h,say,'lost');say('lost',h);this.hands.splice(this.hands.indexOf(h),1)}
   // The nearest pairs first, so that two hands that pass each other are not mixed up by their order in the list.
   const pairs=[],free=new Set(this.hands),fresh=new Set(seen)
   for(const h of this.hands)for(const m of seen){const far=Math.hypot((m.center.x-h.center.x-(h.vx||0))*o.aspect,m.center.y-h.center.y-(h.vy||0))/Math.max(m.palm,h.palm)
    if(far<3)pairs.push([far+(m.name&&h.side!=='unknown'&&m.name.toLowerCase()!==h.side&&m.score>.8?.8:0),h,m])}
   pairs.sort((a,b)=>a[0]-b[0])
   for(const[,h,m]of pairs)if(free.has(h)&&fresh.has(m)){free.delete(h);fresh.delete(m);this.follow(h,m,now)}
-  for(const h of free)if(now-h.at>o.lost){this.end(h,say,'lost');say('lost',h);this.hands.splice(this.hands.indexOf(h),1)}
   if(o.handed===1&&this.hands.length)fresh.clear()
   for(const m of [...fresh].sort((a,b)=>Math.hypot(a.center.x-.5,a.center.y-.5)-Math.hypot(b.center.x-.5,b.center.y-.5)).slice(0,(o.handed===1?1:2)-this.hands.length)){
    const h={id:'h'+ ++this.count,side:'unknown',vote:0,pose:'open',fx:new Euro(o.steady,o.quick),fy:new Euro(o.steady,o.quick),fr:new Euro(.8,2),
@@ -72,6 +73,7 @@ class Tracker{
   const rush=close&&this.apart!==undefined&&this.apart-Math.hypot(a.center.x-b.center.x,a.center.y-b.center.y)>.006
   this.apart=here.length===2?Math.hypot(a.center.x-b.center.x,a.center.y-b.center.y):undefined
   if(rush)this.clapped=now
+  for(const h of here)this.intend(h,now)
   for(const h of here)this.gesture(h,now,say,now-(this.clapped??-1e9)<300)
   this.together(now,say)
   // While both hands are open the owner is whoever acted last, so that a resting second hand steals nothing.
@@ -86,27 +88,31 @@ class Tracker{
   h.roll=h.fr.next(h.turned,dt)
   if(m.name&&m.score>.6){h.vote=clamp(h.vote+(m.name==='Left'?-1:1),-6,6);if(Math.abs(h.vote)>1)h.side=h.vote<0?'left':'right'}
   h.pinch=clamp((.9-m.gap)/(.9-this.o.enter));h.grab=m.curl.reduce((a,b)=>a+b,0)/4}
- // Exactly one hand may press at a time. The other one's pinch only counts as part of a two-hand gesture.
- gesture(h,now,say,clapping){
+ // What each hand seems to do, for all hands before any of them acts on it
+ intend(h,now){
   const o=this.o,m=h.m,fist=m.curl.filter(c=>c>.62).length===4
   const loose=m.curl.filter(c=>c<.45).length>=3
   // In a fist the thumb lies near the index finger too, so a fist is never a pinch
-  const want=h.pose==='pinch'?(m.gap>o.leave?'open':'pinch'):h.pose==='fist'?(loose?'open':'fist'):fist?'fist':m.gap<o.enter?'pinch':'open'
+  const want=h.want=h.pose==='pinch'?(m.gap>o.leave?'open':'pinch'):h.pose==='fist'?(loose?'open':'fist'):fist?'fist':m.gap<o.enter?'pinch':'open'
   if(want==='open'&&m.gap>o.leave&&!fist)h.armed=true // a hand that comes into view closed has not chosen anything
   if(want===h.pose){h.next=null}
-  else if(h.next?.pose!==want)h.next={pose:want,since:now,x:h.pointer.x,y:h.pointer.y}
+  else if(h.next?.pose!==want)h.next={pose:want,since:now,x:h.pointer.x,y:h.pointer.y}}
+ // Exactly one hand may press at a time. The other one's pinch only counts as part of a two-hand gesture.
+ gesture(h,now,say,clapping){
+  const o=this.o,want=h.want
+  // The other hand may have begun to close within that time and only need another picture to be sure.
+  const other=this.hands.find(k=>k!==h&&k.next?.pose==='pinch'&&k.armed&&now-k.at<=o.lost&&k.next.since-h.start?.time<=o.together),joining=!!other
   if(h.next&&(want==='open'||now-h.next.since>=o.hold)){
    const from=h.next;h.next=null
-   if(want==='open')this.end(h,say,'open')
+   if(want==='open'){if(h.pending&&joining)h.spent=other.next.spent=true // two hands tapped together, too quickly for a gesture: no click at all
+    this.end(h,say,'open')}
    else if(h.armed&&!clapping&&h.confidence>=o.least){
     h.pose=want;h.start={time:from.since,x:from.x,y:from.y,roll:h.roll};h.turning=false
-    h.owns=!this.owner||!this.owner.start||this.owner===h
+    h.spent=!!from.spent;h.owns=!h.spent&&(!this.owner||!this.owner.start||this.owner===h)
     if(h.owns)this.owner=h
     if(want==='fist')say('fiststart',h,{owner:h.owns,x:from.x,y:from.y})
     else if(h.owns)h.pending=true}            // told after `together`, when it is sure to be one hand's own
    else h.armed=false}
-  // The other hand may have begun to close within that time and only need another picture to be sure.
-  const joining=this.hands.some(k=>k!==h&&k.next?.pose==='pinch'&&now-k.at<=o.lost&&k.next.since-h.start?.time<=o.together)
   if(h.pending&&now-h.start.time>=o.together&&!joining){h.pending=false;say('pinchstart',h,{x:h.start.x,y:h.start.y})}
   if(h.start&&!h.pending&&h.owns){
    const turn=near(h.roll-h.start.roll)
@@ -135,12 +141,14 @@ class Tracker{
  select(panel,now=this.time??0){
   const events=[]
   if(panel!==this.panel){const say=(type,h,more)=>events.push({type,hand:h.id,side:h.side,time:now,panel:this.panel,...more})
-   for(const h of this.hands)if(h.start){this.end(h,say,'panel')}
+   // also a pinch that has only just begun to close: the hand has to open on the new panel first
+   for(const h of this.hands){if(h.start)this.end(h,say,'panel');h.next=null;if(!(h.m.gap>this.o.leave))h.armed=false}
    if(this.pair){say('twoend',{id:this.pair.hands[0],side:'unknown'},{hands:this.pair.hands});this.pair=null}
    this.panel=panel}
   return events}
  reset(now=this.time??0){const events=[],say=(type,h,more)=>events.push({type,hand:h.id,side:h.side,time:now,panel:this.panel,...more})
   for(const h of this.hands){this.end(h,say,'reset');say('lost',h)}
+  if(this.pair)say('twoend',{id:this.pair.hands[0],side:'unknown'},{hands:this.pair.hands})
   this.hands=[];this.owner=this.pair=null;this.time=this.apart=this.clapped=undefined;return events}
  frame(now,events){
   return{version:1,time:now,panel:this.panel,owner:this.owner?.id??null,events,hands:this.hands.map(h=>({

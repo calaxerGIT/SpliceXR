@@ -146,6 +146,7 @@ class PC:
         self.srv = srv = phone.phone_server(desk, LOGIN, self.port, mouse=Mock(admin=False))
         srv.mouse.act.return_value, srv.mouse.where.return_value = True, ""
         self.port = srv.server_address[1]
+        self.token = srv.token = getattr(self, "token", srv.token)      # the sender keeps it when it restarts itself
         srv.origin = self.url = f"http://127.0.0.1:{self.port}"
         srv.apps, srv.popouts, mixer = (self.apps, self.popouts, Mock()) if self.control else (None, None, Mock())
         mixer.listing.side_effect = lambda: dict(apps=[dict(self.row)])

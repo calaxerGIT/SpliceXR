@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:networkSecurityConfig="@xml/moon_network"
+        tools:replace="android:networkSecurityConfig">
+        <activity android:name="dev.splice.moon.MoonPanel" android:exported="false"
+            android:process=":moonlight" android:launchMode="singleTask"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode">
+            <!-- One attempt per activity: a recreation, such as for a new keyboard, would end the stream. -->
+            <property android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
+                android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_UNMANAGED"/>
+        </activity>
+        <activity-alias android:name=".MoonTest" android:targetActivity="dev.splice.moon.MoonPanel"
+            android:exported="true" android:label="Splice XR · Stream test">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

@@ -34,6 +34,15 @@ test('two hands that pinch together give one gesture and no click',()=>{for(cons
  const r=new Run(),L=o=>hand({x:.3,side:'Left',...o}),R=o=>hand({x:.7,...o});r.for(6,L(),R());r.types()
  r.for(8,L({gap:.1}),i=>R({gap:i>=late?.1:1}));r.for(3,L(),R())
  assert.deepEqual(r.types().filter(t=>t!=='release'),['twostart','twoend'],'late '+late)}})
+const clicks=r=>r.all.filter(e=>e.type==='pinchend'&&!e.cancelled).length
+test('two quick taps that overlap are no click',()=>{for(const flip of[0,1]){const r=new Run(),L=o=>hand({x:.3,side:'Left',...o}),R=o=>hand({x:.7,...o});r.for(6,L(),R())
+ for(let i=0;i<12;i++){const a=L({gap:i<3?.1:1}),b=R({gap:i>=2&&i<5?.1:1});r.step(...(flip?[b,a]:[a,b]))}assert.equal(clicks(r),0)
+ for(let i=0;i<8;i++)r.step(L(),R({gap:i<4?.1:1}));assert.equal(clicks(r),1,'the next tap works')}})
+test('a pinch held across a gap in the pictures is not a click',()=>{const r=new Run();r.for(5,hand());r.for(6,hand({gap:.1}));r.now+=5000;r.for(3,hand());assert.equal(clicks(r),0)})
+test('a pinch that begins on one panel does nothing on the next',()=>{for(const n of[1,2,3,6]){const r=new Run();r.t.select('a');r.for(5,hand());r.for(n,hand({gap:.1}));r.all.push(...r.t.select('b',r.now))
+ r.for(6,hand({gap:.1}));r.for(3,hand());assert.equal(r.all.filter(e=>e.panel==='b'&&/pinch/.test(e.type)).length,0);assert.equal(clicks(r),0);r.for(4,hand({gap:.1}));r.for(3,hand());assert.equal(clicks(r),1)}})
+test('reset ends a two-hand gesture',()=>{const r=new Run(),h=[hand({x:.3,side:'Left'}),hand({x:.7})],p=[hand({x:.3,side:'Left',gap:.1}),hand({x:.7,gap:.1})];r.for(6,...h);r.for(6,...p)
+ assert.deepEqual(r.t.reset().map(e=>e.type),['lost','lost','twoend'])})
 test('a second pinch turns a held one into a cancelled one',()=>{
  const r=new Run(),L=o=>hand({x:.3,side:'Left',...o}),R=o=>hand({x:.7,...o});r.for(6,L(),R());r.types()
  r.for(8,L({gap:.1}),R());r.for(6,L({gap:.1}),R({gap:.1}));const end=r.all.find(e=>e.type==='pinchend');assert.equal(end.cancelled,true)
