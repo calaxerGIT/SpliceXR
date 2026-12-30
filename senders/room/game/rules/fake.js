@@ -1,6 +1,10 @@
 // A small stand-in with the interface in CONTRACT.md, for building the page before the real rules.
 // Flat islands, plain arcs, no bounces, wind, falling damage or computer. Not for playing.
-export {LABELS} from "./settings.js"
+export const LABELS = {
+  weapons: {rocket: "Ion Rocket", grenade: "Pulse Grenade", digger: "Bore Drone"},
+  wind: "Solar wind",
+  causes: {blast: "Blasted", fall: "Hard landing", lost: "Lost in space"},
+}
 
 const DT = 1/60, G = 9.8, NAMES = ["rocket", "grenade", "digger"]
 const no = reason => ({ok: false, reason}), yes = () => ({ok: true, reason: ""})

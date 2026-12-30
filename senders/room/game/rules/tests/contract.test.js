@@ -1,12 +1,17 @@
 // What CONTRACT.md promises, checked against the stand-in and, once it exists, the real rules.
 import test from "node:test"
 import assert from "node:assert/strict"
-import {existsSync} from "node:fs"
+import {existsSync, readFileSync} from "node:fs"
 
 const FIELDS = {turnStarted: ["id", "team", "turn", "wind", "seconds", "walk"], fired: ["id", "shot", "weapon", "x", "y", "z", "vx", "vy", "vz"],
   exploded: ["shot", "weapon", "x", "y", "z", "radius"], terrainChanged: ["chunks", "carve"], damaged: ["id", "amount", "health", "cause"],
   died: ["id", "cause"], gameOver: ["winner"]}
 const files = ["fake.js", "index.js"].filter(f => existsSync(new URL("../" + f, import.meta.url)))
+
+test("the stand-in needs no other file and shows the same words", async () => {
+  assert.ok(!/from "/.test(readFileSync(new URL("../fake.js", import.meta.url), "utf8")))
+  assert.deepEqual((await import("../fake.js")).LABELS, (await import("../settings.js")).LABELS)
+})
 
 for (const file of files) test(`contract: ${file}`, async () => {
   const {createGame, command, step, preview, snapshot, restore, LABELS} = await import("../" + file)
