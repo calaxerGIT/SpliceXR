@@ -46,6 +46,8 @@ button,input{font:inherit;color:inherit}
 #shade{position:absolute;inset:0;z-index:30;background:#070c14;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--soft)}#shade[hidden],#stats[hidden]{display:none}#shade p{margin:0}#shade button{min-height:48px;padding:0 22px;border:1px solid #ffffff38;border-radius:99px;background:#ffffff14;color:#fff}
 #stats{position:absolute;z-index:11;left:50%;top:8px;transform:translateX(-50%);padding:5px 12px;border-radius:12px;background:#070c14c8;color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none}#stage:not(.wide):not(.bare) #stats{top:52px}
 #cards.plans .pick{display:flex;align-items:center;gap:7px;width:auto;padding:0 11px 0 7px;font-size:13px}#cards.plans b{background:#ffffff24!important;color:#fff!important}#cards.plans span{display:inline!important}#cards.plans>div{display:flex;align-items:center}#cards.plans .pick:not(.kept)::after{display:none}#cards.plans .on2 b{background:#fff!important;color:#0c1420!important}
+#cards.plans .out{display:block!important}
+#ballName{width:150px;height:36px;padding:0 10px;border:1px solid #ffffff60;border-radius:10px;background:#0c1420;color:#fff;font-size:16px}
 #dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
 #appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
 @keyframes unfold{from{opacity:0;transform:translateY(12px)}}
@@ -795,7 +797,11 @@ function browseApps(){
    const t=tile('sphere',b.name,()=>{if(saving){packBall(b)?(dismissApps(),hint('Saved as '+b.name)):note('No screens are on')}else{dismissApps();if(open)closeBall(b);else openBall(b,[yaw,pitch])}},(saving?'Save over ':open?'Put away ':'Open ')+what)
    t.firstChild.innerHTML=ballFace(b);t.classList.toggle('on2',open)
    if(!saving)wares.set(t,{ball:b})
-   else{const x=document.createElement('button');x.className='out';x.textContent='✕';x.setAttribute('aria-label','Delete '+b.name);x.onclick=()=>{balls.splice(balls.indexOf(b),1);ballsOut.delete(b);keepBalls();renderPlans();note(b.name+' deleted')};t.parentNode.append(x)}}
+   else{const x=document.createElement('button');x.className='out';x.textContent='✕';x.setAttribute('aria-label','Delete '+b.name);x.onclick=()=>{balls.splice(balls.indexOf(b),1);ballsOut.delete(b);keepBalls();renderPlans();note(b.name+' deleted')};const pen=document.createElement('button');pen.className='out';pen.textContent='✎';pen.setAttribute('aria-label','Rename '+b.name);pen.onclick=()=>{
+     const i=document.createElement('input');i.id='ballName';i.value=b.name;i.maxLength=24;i.setAttribute('aria-label','Sphere name');let done=false
+     const end=keep=>{if(done)return;done=true;const n=i.value.trim();if(keep&&n&&n!==b.name){if(balls.some(o=>o!==b&&o.name===n))note('Another sphere is called '+n);else{b.name=n;keepBalls();note('Renamed to '+n)}}renderPlans()}
+     i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')end(true);if(e.key==='Escape')end(false)};i.onblur=()=>{if(session===owner)end(true)}
+     t.parentNode.replaceChildren(i);i.focus();i.select()};t.parentNode.append(pen,x)}}
   if(saving)tile('sphere','New sphere',()=>{const b=packBall();if(!b){note('No screens are on');return}dismissApps();hint('Saved as '+b.name+'. Drag it out of Layouts to open it anywhere.')})
   if(!saving){tile('save','Save',()=>{saving=true;renderPlans();tree.scrollLeft=0;note('Save what is out now as a layout or a sphere')},'Save this layout');const g=tile('speed','Speed',()=>{setStats(!gauge);g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)});g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)}
  }

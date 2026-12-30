@@ -188,9 +188,11 @@ To keep your own arrangement, tap **Save**, then a name. The ✕ beside a saved 
 
 - Drag a sphere into the room. Outlines show where each screen will land. Let go and they open around that spot, with the same angles between them.
 - Tap it to open it in the middle of the view. Tap again to put its screens away.
-- To change one, arrange the screens and choose it under **Save**. All screens that are on are saved. The ✕ there deletes it.
+- To change one, arrange the screens and choose it under **Save**. All screens that are on are saved. The ✎ there renames it and the ✕ deletes it.
 
 Screens outside the sphere stay out. Near an edge the whole group moves over. Windows that are closed on the PC are named, not started. Spheres are stored on the phone only, under `splice-spheres`: per screen `y` and `p` in degrees from the group's middle, `k` for size, and its `w` and `h`. `node tools/check_spheres.cjs` checks the geometry.
+
+**Agent screen.** `python agents.py` in `senders` serves a page on this PC, http://127.0.0.1:8769/, listing your Claude Code sessions: working, needs you, or finished. Open it in its own browser window, pull that window out in Splice XR, and it can be saved in a sphere like any other. `python agents.py setup` prints the hooks to add to Claude Code's settings. It only watches. It cannot start, answer or stop an agent. It shows folder names, tool names and file names, never prompts, commands or file contents, and keeps them in memory only. Anyone you share that screen with can see them.
 
 **Hide everything** (the crossed-out eye) covers all screens, stops loading them, lets go of the mouse and ignores your hands. The live view for friends goes dark too. It stays on after a reload, until you tap **Show my screens**. The PC keeps capturing its own monitors in its memory, but nothing is sent to the phone or the live view.
 
