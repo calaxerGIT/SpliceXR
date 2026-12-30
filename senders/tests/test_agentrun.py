@@ -22,19 +22,25 @@ class ResultMessage(Box):
 class Client:
     """Stands in for the SDK. Each message is a list of tool calls to try."""
 
+    briefs = []
+
     def __init__(self, path, gate):
-        self.gate, self.seen = gate, []
+        self.path, self.gate = path, gate
 
     async def query(self, text):
         if not isinstance(text, str):
             (m,) = [m async for m in text]
             Client.sent = m["message"]["content"]
             text = Client.sent[-1]["text"]
+            Client.briefs.append(text)
+            text = text if text[0] == "[" else "[]"
         self.calls = json.loads(text)
 
     async def receive_response(self):
         for tool, given in self.calls:
             out = (await self.gate({"tool_name": tool, "tool_input": given}, "t", None))["hookSpecificOutput"]
+            if tool == "Write" and out["permissionDecision"] == "allow":
+                (self.path/given["file_path"]).write_text(given.get("content", ""))
             yield AssistantMessage(content=[Box(text=out["permissionDecision"])])
         yield ResultMessage(is_error=False)
 
@@ -134,6 +140,7 @@ class AgentRunTest(unittest.TestCase):
         self.store.remember(str(self.work), "change files")
         run = self.start(["Write", {"file_path": "a.html"}])
         self.until(run, "finished")
+        (self.work/"a.html").unlink()
         with self.assertRaises(Refused):
             self.crew.ask({"do": "open", "id": run.id})
         (self.work/"a.html").write_text("x")
@@ -158,6 +165,61 @@ class AgentRunTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=str(bad)[:40]):
                 self.crew.ask({**start, "screen": "x", **bad})
         self.assertEqual(len(self.crew.runs), 1)
+
+    def test_undo_goes_back_one_message_at_a_time(self):
+        self.store.remember(str(self.work), "change files")
+        self.store.remember(str(self.work), "read files")
+        old, new = self.work/"old.txt", self.work/"new.txt"
+        old.write_text("mine")
+
+        def write(name, text):
+            return ["Write", {"file_path": name, "content": text}]
+        run = self.start(write("old.txt", "one"), write("old.txt", "two"), write("new.txt", "n"))
+        self.until(run, "finished")
+
+        def say(*calls):
+            self.crew.ask({"do": "say", "id": run.id, "text": json.dumps(calls)})
+            self.until(run, "finished")
+        say(write("old.txt", "three"))
+        say(["Read", {"file_path": "old.txt"}])      # changed nothing, so it is not a step
+        self.assertEqual(run.show()["undo"], 2)
+        undo = {"do": "undo", "id": run.id}
+        self.crew.ask(undo)
+        self.assertEqual((old.read_text(), new.read_text()), ("two", "n"))
+        new.write_text("edited by the user")
+        with self.assertRaises(Refused):
+            self.crew.ask(undo)
+        self.assertEqual((old.read_text(), new.read_text()), ("two", "edited by the user"))
+        new.write_text("n")
+        self.crew.ask(undo)
+        self.assertEqual((old.read_text(), new.exists()), ("mine", False))
+        with self.assertRaises(Refused):
+            self.crew.ask(undo)
+
+    def test_board_starts_several_directions(self):
+        import base64
+        pic = {"pic": base64.b64encode(b"\xff\xd8\xff1").decode(), "note": "the green"}
+        ask = {"do": "start", "folder": 0, "name": "work", "text": "a price card", "pics": [pic, {**pic, "note": ""}], "ways": 3,
+               "colours": ["#00ff88"]}
+        Client.briefs.clear()
+        self.crew.ask(ask)
+        for r in self.crew.runs.values():
+            self.until(r, "finished")
+        self.assertEqual(len(self.crew.runs), 3)
+        self.assertEqual(len({b.split("file, ")[1].split(".html")[0] for b in Client.briefs}), 3)
+        self.assertTrue(all("a price card" in b and "#00ff88" in b for b in Client.briefs))
+        for bad in ({"pics": []}, {"pics": [pic]*7}, {"ways": 4}, {"ways": True}, {"colours": ["red; do x"]}, {"pics": [{**pic, "note": 5}]}):
+            with self.assertRaises(ValueError, msg=str(bad)[:50]):
+                self.crew.ask({**ask, **bad})
+
+    def test_one_answer_covers_the_same_question_elsewhere(self):
+        a, b = (self.start(["Write", {"file_path": f, "content": "x"}]) for f in ("a.txt", "b.txt"))
+        self.until(a, "needs you")
+        self.until(b, "needs you")
+        self.answer(a, True)
+        self.until(a, "finished")
+        self.until(b, "finished")
+        self.assertEqual(b.said, "allow")
 
     def test_three_at_most(self):
         for _ in range(3):

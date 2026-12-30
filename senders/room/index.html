@@ -48,17 +48,21 @@ button,input{font:inherit;color:inherit}
 #cards.plans .pick{display:flex;align-items:center;gap:7px;width:auto;padding:0 11px 0 7px;font-size:13px}#cards.plans b{background:#ffffff24!important;color:#fff!important}#cards.plans span{display:inline!important}#cards.plans>div{display:flex;align-items:center}#cards.plans .pick:not(.kept)::after{display:none}#cards.plans .on2 b{background:#fff!important;color:#0c1420!important}
 #cards.plans .out{display:block!important}
 #agentPill{position:absolute;z-index:12;left:50%;top:52px;transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:99px;background:#ffd179;color:#0c1420;font-weight:600;white-space:nowrap}#agentPill[hidden]{display:none}
-#agentBox{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0c1420;color:#fff;overflow:auto}
-#agentBox>*{max-width:720px;margin-inline:auto}#agentBox header{display:flex;justify-content:space-between;align-items:center;padding:0 0 12px}#agentBox h2{margin:0;font-size:24px}
-#agentBox :is(select,textarea){width:100%;box-sizing:border-box;padding:11px 12px;border:2px solid #385072;border-radius:10px;background:var(--card);color:#fff;font-family:inherit;font-size:16px;line-height:1.4}#agentBox textarea{min-height:84px;resize:vertical}
-#agentBox form{display:grid;gap:10px}#agentBox button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}#agentBox button.go{background:var(--on);color:#0c1420}#agentBox button:disabled{opacity:.5}
+:is(#agentBox,#boardBox){width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0c1420;color:#fff;overflow:auto}
+:is(#agentBox,#boardBox)>*{max-width:720px;margin-inline:auto}:is(#agentBox,#boardBox) header{display:flex;justify-content:space-between;align-items:center;padding:0 0 12px}:is(#agentBox,#boardBox) h2{margin:0;font-size:24px}
+:is(#agentBox,#boardBox) :is(select,textarea,input:not([type])){width:100%;box-sizing:border-box;padding:11px 12px;border:2px solid #385072;border-radius:10px;background:var(--card);color:#fff;font-family:inherit;font-size:16px;line-height:1.4}:is(#agentBox,#boardBox) textarea{min-height:84px;resize:vertical}
+:is(#agentBox,#boardBox) form{display:grid;gap:10px}#agentBox button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}#agentBox button.go{background:var(--on);color:#0c1420}#agentBox button:disabled{opacity:.5}
 #pointBox{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0c1420;color:#fff;overflow:auto}
-#pointBox p{margin:0 0 12px}#pointList,#pointDo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}:is(#pointBox,#agentBox) button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}#pointBox button.go,#pointList [aria-pressed=true]{background:var(--on);color:#0c1420}#pointBox button:disabled{opacity:.5}
+#pointBox p{margin:0 0 12px}#pointList,#pointDo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}:is(#pointBox,#agentBox,#boardBox) button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}#pointBox button.go,#pointList [aria-pressed=true]{background:var(--on);color:#0c1420}#pointBox button:disabled{opacity:.5}
 #pointPic{display:block;max-width:100%;max-height:68vh;margin:0 auto 12px;border-radius:8px;touch-action:none;cursor:crosshair}#pointPic[hidden]{display:none}
 .pointed{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pointed img{height:88px;max-width:55%;object-fit:contain;border-radius:8px;background:#070c14}
 #agentRuns{display:grid;gap:12px;margin-top:18px!important}#agentRuns article{padding:14px 16px;border-radius:14px;background:var(--card)}#agentRuns article.needs{box-shadow:inset 0 0 0 2px #ffd179}
 #agentRuns h3{margin:0;font-size:17px;overflow-wrap:anywhere}#agentRuns p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;color:var(--soft)}#agentRuns pre{margin:10px 0 0;padding:10px;border-radius:8px;background:#070c14;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.45 ui-monospace,Menlo,monospace}
-#agentRuns .do{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}#agentWhy{min-height:1.4em;margin-block:8px;color:#ffd179}
+#agentRuns .do{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}:is(#agentBox,#boardBox) button.go{background:var(--on);color:#0c1420}#boardBox button:disabled{opacity:.5}
+#boardList{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-block:14px!important}#boardList article{display:grid;gap:8px;padding:8px;border-radius:14px;background:var(--card)}#boardList article.on{box-shadow:inset 0 0 0 2px var(--on)}
+#boardBox #boardList .pick{padding:0;background:#070c14;height:130px;position:relative;overflow:hidden}#boardList .pick img{width:100%;height:100%;object-fit:contain;display:block}#boardList .pick::after{content:'';position:absolute;right:8px;top:8px;width:24px;height:24px;border:2px solid #fff;border-radius:50%;background:#0c1420b0;box-sizing:border-box}#boardList .on .pick::after{content:'✓';background:var(--on);color:#0c1420;border-color:var(--on);font:700 15px/20px system-ui;text-align:center}
+#boardColours{display:flex;flex-wrap:wrap;gap:8px;margin-block:0 16px}#boardColours span{padding:9px 12px;border-radius:10px;font-size:14px;box-shadow:inset 0 0 0 1px #ffffff30}#boardWhy{min-height:1.4em;margin-block:8px;color:#ffd179}
+#agentWhy{min-height:1.4em;margin-block:8px;color:#ffd179}
 #ballName{width:150px;height:36px;padding:0 10px;border:1px solid #ffffff60;border-radius:10px;background:#0c1420;color:#fff;font-size:16px}
 #dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
 #appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
@@ -131,9 +135,16 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
-<dialog id="agentBox" aria-labelledby="agentHead"><header><h2 id="agentHead">Agents</h2><button id="agentShut">Close</button></header>
+<dialog id="agentBox" aria-labelledby="agentHead"><header><h2 id="agentHead">Agents</h2><div class="pointed"><button id="boardOpen">Board</button><button id="agentShut">Close</button></div></header>
 <form id="agentForm"><div><label for="agentFolder">Folder on your PC</label><select id="agentFolder"></select><p class="hint" id="agentKnown"></p><button type="button" id="agentForget" hidden>Ask about everything again</button></div><div><label for="agentText">What should it do?</label><textarea id="agentText" maxlength="4000" placeholder="Type, or use the microphone on your keyboard"></textarea></div><div class="pointed" id="agentPoint"></div><button id="agentGo" class="go">Start agent</button></form>
 <p id="agentWhy" role="status"></p><div id="agentRuns"></div></dialog>
+<dialog id="boardBox" aria-labelledby="boardHead"><header><h2 id="boardHead">Reference board</h2><button id="boardShut">Close</button></header>
+<p class="hint">Collect pictures, tick up to six, and describe what to build from them. They stay on this phone until you start.</p>
+<div class="pointed"><button id="boardAdd" class="go">Add pictures</button><button id="boardScreen">Add from a screen</button><input id="boardFile" type="file" accept="image/*" multiple hidden></div>
+<div id="boardList"></div><p id="boardColours" role="group" aria-label="Colours in the ticked pictures"></p>
+<form id="boardForm"><div><label for="boardText">What should it build?</label><textarea id="boardText" maxlength="2000" placeholder="For example: a price card with a monthly and yearly switch"></textarea></div>
+<div><label for="boardFolder">Folder on your PC</label><select id="boardFolder"></select></div><div><label for="boardWays">Directions</label><select id="boardWays"><option value="1">One, close to the pictures</option><option value="2">Two, one of them bolder</option><option value="3">Three: close, bolder and quieter</option></select></div>
+<button id="boardGo" class="go">Build it</button></form><p id="boardWhy" role="status"></p></dialog>
 <dialog id="pointBox" aria-label="Point at a screen"><p id="pointHelp" role="status"></p><div id="pointList"></div><canvas id="pointPic" hidden></canvas><div id="pointDo"><button id="pointUse" class="go" disabled>Use this</button><button id="pointNo">Cancel</button></div></dialog>
 <div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit"></button><button id="fresh" hidden></button><div id="now" aria-live="polite">PC 2</div>
 <div id="zoom"><button id="zout" aria-label="Zoom out"></button><button id="zin" aria-label="Zoom in"></button></div><button id="live" hidden aria-label="Stop camera"></button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
@@ -629,7 +640,7 @@ async function usePlan(n){
 if(!window.spliceAgents||!window.spliceControl||WATCH)$('agentsb').remove()
 let agentsWait=0,agentsSeen='',agentSaying=null
 async function agentCall(e){
- const res=await fetch('/agents',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(e.pic?30000:8000),headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(e)})
+ const res=await fetch('/agents',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(e.pic||e.pics?60000:8000),headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(e)})
  const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(out.why||'The PC did not accept that');return out}
 const agentWhy=t=>$('agentWhy').textContent=t
 async function agentDo(e){try{const out=await agentCall(e);agentWhy('');return out}catch(x){agentWhy(x.message)}finally{agentsSeen='';loadAgents()}}
@@ -650,11 +661,11 @@ function pointButton(parent){ // a button that takes one picture for the message
  function show(){parent.replaceChildren();const b=document.createElement('button');b.type='button';b.textContent=got?'Point again':'Point at a screen';b.onclick=async()=>{const g=await pointAt();if(g){got=g;show()}}
   if(got){const i=document.createElement('img'),x=document.createElement('button');i.src=got.url;i.alt='The part of '+got.screen+' that will be sent';x.type='button';x.textContent='Remove';x.onclick=o.clear;parent.append(i,b,x)}else parent.append(b)}
  show();return o}
-function pointAt(){return new Promise(done=>{
+function pointAt(area){return new Promise(done=>{ // area: take a plain piece of the screen, or all of it, without a ring
  const box=$('pointBox'),c=$('pointPic'),g=c.getContext('2d'),slot=s=>s.pop?s.slot:s.side?5:S.indexOf(s)
  const list=shade?[]:S.filter(s=>s.live&&!hid(s));let pic=null,from=null,ring=null,on=null,turnNo=0
  const help=t=>$('pointHelp').textContent=t
- const paint2=()=>{g.drawImage(pic,0,0);if(ring)circle(g,ring,c.width)}
+ const paint2=()=>{g.drawImage(pic,0,0);if(ring&&area){g.fillStyle='#0c1420a0';g.beginPath();g.rect(0,0,c.width,c.height);g.rect(ring.x-ring.a,ring.y-ring.b,ring.a*2,ring.b*2);g.fill('evenodd')}else if(ring)circle(g,ring,c.width)}
  const circle=(g,r,w)=>{const n=Math.max(3,w/320);for(const[col,k]of[['#0c1420',n*2],['#ff3d71',n]]){g.strokeStyle=col;g.lineWidth=k;g.beginPath();g.ellipse(r.x,r.y,r.a,r.b,0,0,7);g.stroke()}}
  const take=async s=>{const no=++turnNo;on=s;ring=null;$('pointUse').disabled=true;let got=null
   for(const b of $('pointList').children)b.setAttribute('aria-pressed',b.textContent===s.n)
@@ -662,12 +673,13 @@ function pointAt(){return new Promise(done=>{
   if(no!==turnNo||!box.open)return got?.close()
   const src=got||(s.live&&!hid(s)?s.live:null);if(!src)return help(s.n+' has no picture right now.')
   pic?.close();const w=src.width,h=src.height;pic=got||await createImageBitmap(src);if(no!==turnNo||!box.open)return
-  c.width=w;c.height=h;c.hidden=false;paint2();help('Tap a spot, or draw across something larger. Only the part around it is sent.')}
+  c.width=w;c.height=h;c.hidden=false;paint2();if(area)$('pointUse').disabled=false;help(area?'Draw across the part you want, or use the whole screen.':'Tap a spot, or draw across something larger. Only the part around it is sent.')}
  const at=e=>{const b=c.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-b.left)/b.width))*c.width,y:Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))*c.height}}
  c.onpointerdown=e=>{if(!pic||from||!e.isPrimary)return;from=at(e);c.setPointerCapture(e.pointerId);c.onpointermove(e)}
  c.onpointermove=e=>{if(!from||!e.isPrimary)return;const q=at(e),low=c.width*.035;ring={x:(from.x+q.x)/2,y:(from.y+q.y)/2,a:Math.max(low,Math.abs(q.x-from.x)/2),b:Math.max(low,Math.abs(q.y-from.y)/2)};paint2()}
- c.onpointerup=c.onpointercancel=e=>{if(!from||!e.isPrimary)return;from=null;$('pointUse').disabled=!ring}
+ c.onpointerup=c.onpointercancel=e=>{if(!from||!e.isPrimary)return;from=null;if(area&&ring&&ring.a<=c.width*.036){ring=null;paint2()}$('pointUse').disabled=!ring&&!area}
  const cut=()=>{ // the ring with room around it, at least two fifths of the screen wide
+  if(area){const r=ring||{x:c.width/2,y:c.height/2,a:c.width/2,b:c.height/2},x=Math.max(0,r.x-r.a),y=Math.max(0,r.y-r.b);return{url:shrink(pic,x,y,Math.min(c.width,r.x+r.a)-x,Math.min(c.height,r.y+r.b)-y),screen:on.n}}
   const w=Math.min(c.width,Math.max(ring.a*3,c.width*.4)),h=Math.min(c.height,Math.max(ring.b*3,c.height*.4)),x=Math.max(0,Math.min(c.width-w,ring.x-w/2)),y=Math.max(0,Math.min(c.height-h,ring.y-h/2)),k=Math.min(1,1400/Math.max(w,h))
   const o=document.createElement('canvas');o.width=Math.round(w*k);o.height=Math.round(h*k);const p=o.getContext('2d');p.scale(k,k);p.translate(-x,-y);p.drawImage(pic,0,0);circle(p,ring,c.width)
   for(const q of[.88,.7,.5,.3]){const url=o.toDataURL('image/jpeg',q);if(url.length<780000)return{url,screen:on.n}}return null}
@@ -679,6 +691,51 @@ function pointAt(){return new Promise(done=>{
  c.hidden=true;$('pointUse').disabled=true;help(list.length?'Which screen?':'No live screen is showing. Turn one on first.');box.showModal()
  const first=list.length===1?list[0]:solo&&list.includes(S[cur])?S[cur]:null;if(first)take(first)})}
 const agentPoint=pointButton($('agentPoint'))
+// The reference board. Pictures are made small again as JPEG, which also drops the place a photo was taken.
+function shrink(pic,x=0,y=0,w=pic.width,h=pic.height){
+ const k=Math.min(1,1000/Math.max(w,h)),o=document.createElement('canvas');o.width=Math.max(1,Math.round(w*k));o.height=Math.max(1,Math.round(h*k))
+ const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.drawImage(pic,x,y,w,h,0,0,o.width,o.height)
+ let url;for(const q of[.85,.7,.5,.3]){url=o.toDataURL('image/jpeg',q);if(url.length<380000)break}return url}
+let board=null,boardDb=null
+const boardWhy=t=>$('boardWhy').textContent=t
+const boardStore=act=>{try{act(boardDb.transaction('items','readwrite').objectStore('items'))}catch{}}
+const loadBoard=()=>new Promise(done=>{board=[];const end=()=>done()
+ try{const r=indexedDB.open('splice-board',1);r.onupgradeneeded=()=>r.result.createObjectStore('items',{keyPath:'id'});r.onerror=end
+  r.onsuccess=()=>{boardDb=r.result;const q=boardDb.transaction('items').objectStore('items').getAll();q.onsuccess=()=>{board=q.result.sort((a,b)=>a.id-b.id);end()};q.onerror=end}}catch{end()}})
+async function boardPut(url){
+ if(board.length>=24)return boardWhy('The board is full. Remove a picture first.')
+ const it={id:Math.max(Date.now(),(board.at(-1)?.id||0)+1),url,note:'',on:board.filter(b=>b.on).length<6,colours:await coloursOf(url)};board.push(it);boardStore(s=>s.put(it))}
+async function coloursOf(url){ // [share, red, green, blue] of the main colours, by counting similar pixels
+ const i=new Image();i.src=url;await i.decode();const o=document.createElement('canvas');o.width=o.height=64;const g=o.getContext('2d');g.drawImage(i,0,0,64,64)
+ const d=g.getImageData(0,0,64,64).data,m=new Map();for(let n=0;n<d.length;n+=4){const k=d[n]>>4<<8|d[n+1]>>4<<4|d[n+2]>>4,v=m.get(k)||[0,0,0,0];v[0]++;for(let j=0;j<3;j++)v[j+1]+=d[n+j];m.set(k,v)}
+ return[...m.values()].map(([n,...c])=>[n/4096,...c.map(v=>Math.round(v/n))]).sort((a,b)=>b[0]-a[0]).slice(0,40)}
+function paletteOf(items){ // large areas first, but a small strong colour still counts
+ const all=items.flatMap(i=>i.colours||[]).filter(([n])=>n>.008).map(([n,...c])=>({c,w:Math.sqrt(n)*(1+2.5*(Math.max(...c)-Math.min(...c))/255)})).sort((a,b)=>b.w-a.w),out=[]
+ for(const{c}of all)if(out.length<6&&out.every(o=>Math.hypot(...o.map((v,j)=>v-c[j]))>60))out.push(c)
+ return out}
+const hex=c=>'#'+c.map(v=>v.toString(16).padStart(2,'0')).join('')
+const lum=c=>c.map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,j)=>n+v*[.2126,.7152,.0722][j],0)
+function showBoard(){
+ $('boardList').replaceChildren(...board.map((it,n)=>{
+  const a=document.createElement('article'),p=document.createElement('button'),i=document.createElement('img'),t=document.createElement('input'),x=document.createElement('button')
+  a.className=it.on?'on':'';p.className='pick';p.setAttribute('aria-pressed',!!it.on);p.setAttribute('aria-label','Picture '+(n+1)+(it.note?', '+it.note:''));i.src=it.url;i.alt='';p.append(i)
+  p.onclick=()=>{if(!it.on&&board.filter(b=>b.on).length>=6)return boardWhy('Six pictures at most. Untick one first.');it.on=!it.on;boardWhy('');boardStore(s=>s.put(it));showBoard()}
+  t.value=it.note;t.maxLength=200;t.placeholder='What you like';t.setAttribute('aria-label','Note on picture '+(n+1));t.oninput=()=>{it.note=t.value};t.onchange=()=>boardStore(s=>s.put(it))
+  x.textContent='Remove';x.onclick=()=>{board.splice(board.indexOf(it),1);boardStore(s=>s.delete(it.id));showBoard()}
+  a.append(p,t,x);return a}))
+ $('boardColours').replaceChildren(...paletteOf(board.filter(b=>b.on)).map(c=>{const e=document.createElement('span'),l=lum(c),w=1.05/(l+.05),k=(l+.05)/.05;e.style.background=hex(c);e.style.color=w>k?'#fff':'#000';e.textContent=hex(c)+' · '+Math.max(w,k).toFixed(1)+':1';e.title='Contrast with '+(w>k?'white':'black')+' text';return e}))}
+$('boardOpen').onclick=async()=>{if(!board)await loadBoard();boardWhy('');showBoard();$('boardFolder').replaceChildren(...[...$('agentFolder').options].map(o=>o.cloneNode(true)));$('boardFolder').value=$('agentFolder').value;$('boardGo').disabled=!$('boardFolder').options.length;if(!$('boardFolder').options.length)boardWhy('No folders are allowed. On the PC, run: python agents.py allow FOLDER');$('boardBox').showModal()}
+$('boardShut').onclick=()=>$('boardBox').close();$('boardAdd').onclick=()=>$('boardFile').click()
+$('boardFile').onchange=async()=>{const files=[...$('boardFile').files];$('boardFile').value='';boardWhy('');let bad=0
+ for(const f of files)try{const pic=await createImageBitmap(f);const url=shrink(pic);pic.close();await boardPut(url)}catch{bad++}
+ if(bad)boardWhy(bad===1?'One picture could not be read.':bad+' pictures could not be read.');showBoard()}
+$('boardScreen').onclick=async()=>{const g=await pointAt(true);if(g){boardWhy('');await boardPut(g.url);showBoard()}}
+$('boardForm').onsubmit=async e=>{e.preventDefault();const on=board.filter(b=>b.on),text=$('boardText').value.trim(),f=$('boardFolder')
+ if(!on.length||!text)return boardWhy(on.length?'Say what it should build.':'Tick at least one picture.')
+ $('boardGo').disabled=true;boardWhy('Sending…')
+ try{await agentCall({do:'start',folder:+f.value,name:f.selectedOptions[0].textContent,text,ways:+$('boardWays').value,colours:paletteOf(on).map(hex),pics:on.map(b=>({pic:b.url.split(',')[1],note:b.note}))})
+  $('boardText').value='';boardWhy('');$('boardBox').close();agentWhy('');agentsSeen='';loadAgents()}catch(x){boardWhy(x.message)}
+ $('boardGo').disabled=false}
 function showAgents({folders,runs}){
  const make=(tag,text,parent,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
  const list=$('agentFolder'),old=list.value;list.replaceChildren();folders.forEach((f,i)=>{const o=make('option',f.name,list);o.value=i});if(old&&old<folders.length)list.value=old
@@ -695,6 +752,7 @@ function showAgents({folders,runs}){
   if(q){make('pre',q.what+(q.more?'\n… and '+q.more+' more characters':''),a);make('p',q.keep?'If you allow this, it can "'+q.kind+'" in '+r.folder+' without asking again.':'This is asked every time.',a)
    b(q.keep?'Allow from now on':'Allow once',{do:'answer',call:q.call,ok:true},'go');b('No',{do:'answer',call:q.call,ok:false})}
   if(r.page)b('Open '+r.page+' on the PC',{do:'open'})
+  if(r.undo)b('Undo last change',{do:'undo'})
   if(r.state==='finished')b('Reply',()=>{const f=document.createElement('form'),t=document.createElement('textarea');t.maxLength=4000;t.setAttribute('aria-label','Reply');f.append(t);const w=make('div','',f,'pointed'),at=pointButton(w),s=make('button','Send',f,'go');const no=make('button','Cancel',f);no.type='button';no.onclick=()=>{agentSaying=null;agentsSeen='';loadAgents()}
    agentSaying=f;row.replaceWith(f);t.focus();f.onsubmit=async e=>{e.preventDefault();if(!t.value.trim())return;s.disabled=true;if(await agentDo({do:'say',id:r.id,text:t.value.trim(),...at.get()})){agentSaying=null;agentsSeen='';loadAgents()}else s.disabled=false}})
   b(r.state==='working'||q?'Stop':'Close',{do:'stop'});a.append(row);return a}))}
