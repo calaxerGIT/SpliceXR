@@ -12,7 +12,9 @@ def exercise(browser):
     page.set_default_timeout(4000)
     source = Path("senders/room/index.html").read_text(encoding="utf8")
     # Expose room functions only inside the synthetic test document.
+    page.evaluate("Object.defineProperty(navigator,'hardwareConcurrency',{value:8})")
     page.set_content(source.replace("function readHands(list,now){", """
+        window.fxState = () => [sparks.length, Boolean(dustFrame)]
         window.testHands = (list,now) => { active=true; readHands(list,now) }
         window.testPair = (a,b) => {
             const now=performance.now()
@@ -49,7 +51,16 @@ def exercise(browser):
         testPair(center('Wrist'),center('Settings'))
     }""")
     assert dock.get_attribute("data-page") == "Wrist"
-    choose("Music", "Play", "Next", "Float")
+    page.wait_for_function("fxState()[0] > 0")
+    assert page.evaluate("fxState()[0] <= 90")
+    page.emulate_media(reduced_motion="reduce")
+    page.wait_for_function("!fxState()[1]")
+    choose("Assistant", "Spaces")
+    assert page.evaluate("fxState()") == [0, False]
+    assert page.locator("#appTree").evaluate("n=>n.scrollHeight===n.clientHeight")
+    page.emulate_media(reduced_motion="no-preference")
+    choose("Wrist", "Music", "Play", "Next", "Float")
+    assert page.evaluate("fxState()") == [0, False]
     widget = page.locator("#floatHalo")
     assert widget.is_visible() and "Tidal" in widget.inner_text()
     grip = widget.locator("strong").bounding_box()
@@ -80,6 +91,7 @@ def exercise(browser):
     dock = page.locator("#halo")
     page.click("#apps")
     choose("All windows")
+    assert page.locator(".instrument:visible").count() == 0
     page.click("#moreApps")
     page.locator("#cards").get_by_text("Example").wait_for()
     page.keyboard.press("Escape")
