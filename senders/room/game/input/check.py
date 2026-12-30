@@ -22,6 +22,8 @@ with sync_playwright() as p:
     page.set_default_timeout(120000)  # Software WebGL can take seconds per frame.
     # On CPU-only runners the input suite can skip pixel shading. Three still
     # submits every draw, including shadows. Keep screenshots on the normal path.
+    # Aim from behind the operator, who is then on the screen to pull. First person has its own check below.
+    page.add_init_script("if (!localStorage.getItem('splice-sky-view')) localStorage.setItem('splice-sky-view','{\"first\":false}')")
     if os.getenv("INPUT_ONLY") and not os.getenv("SHOT"):
         page.add_init_script("""{
           const get=HTMLCanvasElement.prototype.getContext
@@ -46,7 +48,7 @@ with sync_playwright() as p:
             if path.endswith("/sky.js"):
                 # Stable terrain only in this fixture. Real games use fresh seeds.
                 body = body.replace("crypto.getRandomValues(new Uint32Array(1))[0]", "7")
-                body = body.replace("return {input,turn,dispose", "return {input,turn,rig,scout,project,renderer,scene,camera,audio,get state(){return state},get land(){return land},get yaw(){return rig.yaw},get aim(){return aim},dispose")
+                body = body.replace("return {input,turn,dispose", "return {input,turn,get unit(){return unit()},rig,scout,project,renderer,scene,camera,audio,get state(){return state},get land(){return land},get yaw(){return rig.yaw},get aim(){return aim},dispose")
             r.fulfill(content_type="text/javascript",body=body)
         else:
             r.fulfill(status=404)
@@ -377,6 +379,20 @@ with sync_playwright() as p:
     page.wait_for_function("!!testSky.sky.view")
     page.evaluate("window.v=testSky.sky.view")
     assert page.evaluate("v.state.test && v.state.units.every(u=>u.kit.jet)")
+    # First person is a switch: on moves the camera to the eyes and a drag turns the gun, off goes back.
+    page.set_viewport_size({"width":844,"height":390})
+    action("lay").tap()
+    far="Math.hypot(v.camera.position.x-v.unit.x,v.camera.position.z-v.unit.z)"
+    page.wait_for_function(far+">2")
+    page.locator("#sky .eye").tap()
+    page.wait_for_function(far+"<.3")
+    assert page.locator("#sky .eye").get_attribute("aria-pressed")=="true"
+    yaw=page.evaluate("v.aim.yaw")
+    page.mouse.move(420,150); page.mouse.down(); page.mouse.move(470,150,steps=5); page.mouse.up()
+    assert page.evaluate("v.aim.yaw")<yaw-.1
+    page.locator("#sky .eye").tap()
+    page.wait_for_function(far+">2")
+    page.keyboard.press("Escape")
     for size in [(320,568),(390,844),(844,390)]:
         layout(*size)
         assert page.locator("#sky .clock").inner_text()=="∞"

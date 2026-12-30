@@ -8,7 +8,7 @@ import {gun, near, ready, stationOf} from "./stations.js"
 import {advance, assign, barred, deliver, kept, PACKED} from "./research.js"
 import {burn, plant, scorch} from "./wood.js"
 import {flight, footing, route} from "./paths.js"
-import {ALWAYS, BASE, BODY, CALM, DT, FIRE, GRAVITY, HEALTH, JET, LEVELS, LOOSE, MAP, PAUSE, POINTS, SLOTS, TECH, TOP, TURN_TICKS, WALK, WEAPONS, WIND, spec} from "./settings.js"
+import {ALWAYS, BASE, BODY, CALM, DT, FIRE, GRAVITY, HEALTH, JET, LEVELS, LOOSE, MAP, PAUSE, POINTS, SLOTS, SQUAD, TECH, TOP, TURN_TICKS, WALK, WEAPONS, WIND, spec} from "./settings.js"
 
 const VERSION = 6, SETTLE_LIMIT = 20*60
 const say = (game, type, more) => { game.pending.push({type, tick: game.tick, ...more}) }
@@ -24,7 +24,7 @@ function kit(loadout) {                      // {weapon: tier} for one team. Wit
   return Object.fromEntries(Object.keys(WEAPONS).filter(n => ALWAYS.includes(n) || names.includes(n)).map(n => [n, loadout[n] ?? 1]))
 }
 
-export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}], first = 0, size = 2, test = false} = {}) {
+export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}], first = 0, size = 2, test = false, squad = false, setup = false} = {}) {
   if (!Number.isSafeInteger(seed)) throw new Error("seed must be a whole number")
   if (!Array.isArray(teams) || teams.length !== 2 || !teams.every(t => t && typeof t === "object")) throw new Error("teams must be two teams")
   if (!teams.every(t => t.level === undefined || typeof t.level === "string" && Object.hasOwn(LEVELS, t.level))) throw new Error("level must be easy, normal or hard")
@@ -46,7 +46,9 @@ export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}], fi
       falling: false, vx: 0, vy: 0, vz: 0, peak: y, still: 0, hop: 0})
   }
   game.wood = plant(game.terrain, game.land, game.units)
-  begin(game, first)
+  if (squad) game.squad = true
+  if (setup) Object.assign(game, {phase: "setup", first, placed: [false, false], active: "ab"[first]+1})
+  else begin(game, first)
   return game
 }
 
@@ -65,6 +67,41 @@ function place(game, side, height) {           // level ground with room around 
   }
 }
 
+/** Why a team cannot start from these places, or "". One place for each of its units, on its own half. */
+function unfit(game, {team, places}) {
+  if (team !== 0 && team !== 1 || !Array.isArray(places)) return "bad-command"
+  const mine = game.units.filter(u => u.team === team), side = team ? 1 : -1
+  if (places.length !== mine.length || !places.every(p => p && real(p.x, p.y, p.z))) return "bad-command"
+  if (game.placed[team]) return "already-placed"
+  for (const [n, p] of places.entries()) {
+    if (p.x*side < SQUAD.line) return "other-half"
+    const y = footing(game.terrain, p.x, p.y, p.z)
+    if (y === null) return "no-room"
+    if (game.bases.some(b => gap(b, p.x, y+.8, p.z) < BODY.radius+.2) || places.slice(0, n).some(o => (o.x-p.x)**2 + (o.z-p.z)**2 < SQUAD.apart**2)) return "no-room"
+  }
+  return ""
+}
+
+function deploy(game, {team, places, ready}) {
+  const mine = game.units.filter(u => u.team === team)
+  mine.forEach((u, n) => {
+    const {x, z} = places[n], y = footing(game.terrain, x, places[n].y, z)
+    Object.assign(u, {x, y, z, peak: y})
+  })
+  say(game, "deployed", {team, ready: !!ready})
+  if (!ready) return
+  game.placed[team] = true
+  if (game.placed[0] && game.placed[1]) begin(game, game.first)
+}
+
+/** Nothing happens until the next command. Only in a squad game: there no clock runs. */
+export const idle = game => {
+  if (game.pending.length) return false
+  if (game.phase === "setup" || game.phase === "over") return true
+  const u = game.phase === "aim" && !!game.squad && find(game, game.active)
+  return !!u && !game.target && !game.climb && !game.jet && !u.hop && !u.falling && !game.teams[u.team].computer
+}
+
 function begin(game, team) {
   const mine = game.units.filter(u => u.team === team), busy = game.teams[team].lab?.id, alone = mine.filter(u => u.alive).length < 2
   for (let n = 1; n <= mine.length; n++) {
@@ -72,18 +109,21 @@ function begin(game, team) {
     if (mine[at].alive && (mine[at].id !== busy || alone)) { game.last[team] = at; break }
   }
   const angle = random(game)*2*Math.PI, push = random(game)*WIND
-  Object.assign(game, {active: mine[game.last[team]].id, turn: game.turn+1, phase: "aim", ticksLeft: TURN_TICKS, walkLeft: WALK.metres,
+  Object.assign(game, {active: mine[game.last[team]].id, turn: game.turn+1, phase: "aim", ticksLeft: TURN_TICKS, walkLeft: game.squad ? SQUAD.metres : WALK.metres,
     wind: {x: sin(angle)*push, z: cos(angle)*push}, target: null, route: null, climb: null, jet: null, bot: null, quiet: 0, settling: 0})
   const u = find(game, game.active)
   Object.assign(u, {waited: u.dug, dug: false})
-  say(game, "turnStarted", {id: game.active, team, turn: game.turn, wind: {...game.wind}, seconds: TURN_TICKS*DT, walk: WALK.metres})
+  if (game.squad) for (const o of game.units) o.went = 0       // metres of the shared stamina each one used this turn
+  say(game, "turnStarted", {id: game.active, team, turn: game.turn, wind: {...game.wind}, seconds: game.squad ? null : TURN_TICKS*DT, walk: game.walkLeft})
 }
 
 function refuse(game, cmd, inner) {            // the reason a command is not allowed, or ""
-  if (!cmd || typeof cmd !== "object" || !["walk", "jet", "weapon", "fire", "take", "lift", "place", "research", "recall", "package", "select", "endTurn"].includes(cmd.type)) return "bad-command"
+  if (!cmd || typeof cmd !== "object" || !["walk", "jet", "weapon", "fire", "take", "lift", "place", "research", "recall", "package", "select", "endTurn", "deploy"].includes(cmd.type)) return "bad-command"
+  if (cmd.type === "deploy") return game.phase === "setup" ? unfit(game, cmd) : "wrong-phase"
   const u = find(game, cmd.id)
   if (!u) return "unknown-unit"
   if (game.phase === "over") return "game-over"
+  if (game.phase === "setup") return "wrong-phase"
   if (cmd.id !== game.active) return "not-your-turn"
   if (game.teams[u.team].computer && !inner) return "computer-turn"
   if (game.phase !== "aim") return "wrong-phase"
@@ -98,7 +138,7 @@ function refuse(game, cmd, inner) {            // the reason a command is not al
     if (!to.alive) return "dead"
     if (game.teams[u.team].lab?.id === to.id) return "researching"
     if (u.falling || to.falling) return "falling"
-    return to !== u && !game.test && (game.walkLeft < WALK.metres || game.flown === game.turn) ? "already-moved" : ""
+    return to !== u && !game.test && !game.squad && (game.walkLeft < WALK.metres || game.flown === game.turn) ? "already-moved" : ""
   }
   if (cmd.type === "recall") return game.teams[u.team].lab ? "" : "no-researcher"
   if (cmd.type === "take") return u.falling ? "falling" : near(game, u) ? "" : "no-station"
@@ -116,6 +156,7 @@ export const command = (game, cmd) => obey(game, cmd, false)
 function obey(game, cmd, inner) {
   const reason = refuse(game, cmd, inner)
   if (reason) return {ok: false, reason}
+  if (cmd.type === "deploy") { deploy(game, cmd); return {ok: true, reason: ""} }
   const u = find(game, cmd.id)
   if (cmd.type === "walk") {
     const way = cmd.y === undefined ? [{x: cmd.x, z: cmd.z}] : route(game.terrain, u, cmd, game.units)
@@ -127,6 +168,7 @@ function obey(game, cmd, inner) {
     if (reason) return {ok: false, reason}
     Object.assign(game, {target: null, route: null, climb: null, jet: path})
     u.jets--
+    if (game.squad) u.went += JET.range
     game.flown = game.turn
     u.falling = true
     say(game, "jet", {id: u.id, x: end.x, y: end.y, z: end.z, left: u.jets})
@@ -145,9 +187,10 @@ function obey(game, cmd, inner) {
   } else if (cmd.type === "select") {
     const to = find(game, cmd.to)
     if (to !== u) {                              // as if it had been their turn from the start; the other one stays as they were
-      u.dug = u.waited
+      u.dug = u.waited && !u.went
       Object.assign(to, {waited: to.dug, dug: false})
-      Object.assign(game, {active: to.id, walkLeft: WALK.metres, flown: 0, target: null, route: null, climb: null, jet: null})
+      if (!game.squad) Object.assign(game, {walkLeft: WALK.metres, flown: 0})
+      Object.assign(game, {active: to.id, target: null, route: null, climb: null, jet: null})
       game.last[to.team] = game.units.filter(o => o.team === to.team).indexOf(to)
       say(game, "selected", {id: to.id, team: to.team})
     }
@@ -221,7 +264,7 @@ function leaveAim(game, phase) {
 }
 
 /** How far, in radians, a shot of the active unit may stray now. 0 when it took its time. */
-export const stray = (game, u) => WALK.metres-game.walkLeft > CALM.metres || game.flown === game.turn ? CALM.stray*(u.waited ? .5 : 1) : 0
+export const stray = (game, u) => (game.squad ? u.went > CALM.metres : WALK.metres-game.walkLeft > CALM.metres || game.flown === game.turn) ? CALM.stray*(u.waited ? .5 : 1) : 0
 
 export function preview(game, fire) {
   if (refuse(game, {...fire, type: "fire"}, false)) return []
@@ -231,7 +274,7 @@ export function preview(game, fire) {
 }
 
 export function step(game) {
-  if (game.phase !== "over") {
+  if (game.phase !== "over" && game.phase !== "setup") {
     game.tick++
     if (game.phase === "aim") aim(game)
     else {
@@ -257,14 +300,15 @@ function aim(game) {
     if (cmd) obey(game, cmd, true)
     if (game.phase !== "aim") return
   }
-  const went = walk(game, u)
+  const left = game.walkLeft, went = walk(game, u)
+  if (game.squad) u.went += left-game.walkLeft
   if (game.test) game.walkLeft = Math.max(game.walkLeft, WALK.metres-CALM.metres-.5)      // no end to walking, but a long walk still costs accuracy
   if (went) {
     moved(game, u)
     const s = stationOf(game, u)
     if (s?.carried) Object.assign(s, {x: u.x, y: u.y, z: u.z})
   }
-  if (!game.test && --game.ticksLeft <= 0) leaveAim(game, "settle")
+  if (!game.test && !game.squad && --game.ticksLeft <= 0) leaveAim(game, "settle")
 }
 
 function fire(game) {

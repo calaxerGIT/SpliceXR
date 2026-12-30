@@ -157,7 +157,7 @@ let known=[], asked=0, shape=''
 export function placeLabels(root,labels,width,height) {
   const now=performance.now(), key=width+' '+height+' '+root.className, look=now-asked>160 || shape!==key
   if (look) { known=[]; asked=now; shape=key }
-  if (look) for (const el of root.querySelectorAll('header,output,nav,.peek,.squad,.wrist,.stick,.load,.pad,.drop,.grab,.labopen,.fcs,footer,strong,aside,.system,.lab,.finder,.lock')) {
+  if (look) for (const el of root.querySelectorAll('header,output,nav,.peek,.eye,.squad,.wrist,.stick,.load,.pad,.drop,.grab,.labopen,.fcs,footer,strong,aside,.system,.lab,.finder,.lock')) {
     const r=el.getBoundingClientRect()
     if (r.width && getComputedStyle(el).visibility!=='hidden') known.push(r)
   }

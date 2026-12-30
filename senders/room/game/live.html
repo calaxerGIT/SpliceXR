@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Sky Lobbers live</title>
+<meta name="claude:search" content="A 3D turn-based artillery game for two players, each on their own device, set on floating desert rock in 2030. One player hosts and the other joins. Both place four operators, then take turns walking, aiming in first person and firing. It can also be played by two people on one device.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<!-- Two players, each on their own device. link/link.js keeps both games the same over the page's room. -->
+<style>
+html,body{margin:0;height:100%;background:#b7a684;overflow:hidden;color-scheme:dark}
+button{cursor:pointer}
+button:focus-visible{outline:2px solid #fff}
+#sky{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:none;padding:0;margin:0;background:#090f2a;color:white;touch-action:none;user-select:none;overflow:hidden}
+#sky aside:not(:empty){position:absolute;top:32%;left:50%;transform:translateX(-50%);background:#102740;color:white;padding:8px 14px;border-radius:10px;font:600 14px system-ui;pointer-events:none}
+#sky nav{position:absolute;display:grid;gap:5px;top:50%;left:max(5px,env(safe-area-inset-left));transform:translateY(-50%)}
+#sky nav button{font-size:12px;padding:0 9px}
+#sky button:disabled{opacity:.55}
+#sky canvas{display:block;position:absolute;inset:0}
+#sky :is(header,footer,output,strong){display:flex;position:absolute;left:50%;transform:translateX(-50%);gap:5px;white-space:nowrap;padding:4px;border-radius:20px;background:#102740eb;font:600 13px system-ui}
+#sky header{top:max(6px,env(safe-area-inset-top))}
+#sky output{top:calc(max(6px,env(safe-area-inset-top)) + 54px);padding:6px 14px}
+#sky footer{bottom:max(6px,env(safe-area-inset-bottom))}
+#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 54px);padding:6px 14px}
+#sky button{border:0;border-radius:18px;height:42px;background:#25405b;color:white;padding:0 14px;font:600 13px system-ui}
+#sky button[aria-pressed=true]{background:#ffda78;color:#132443}
+#sky i{position:absolute;left:-11px;top:-11px;width:22px;height:22px;border-radius:50%;border:3px solid white;box-shadow:0 0 0 2px #102740;pointer-events:none}
+@media(min-width:720px){#sky header{left:max(8px,env(safe-area-inset-left));transform:none}#sky output{left:auto;right:max(8px,env(safe-area-inset-right));top:12px;transform:none}}
+#sky :is(output,strong){pointer-events:none}
+#sky output{font-size:clamp(10px,3vw,13px);align-items:center}
+#sky output span:nth-child(2){color:#ffda78;font-size:18px;line-height:14px}
+@media(max-width:410px){#sky output{font-size:10px;padding:6px;gap:3px}#sky button{font-size:12px;padding:0 8px}}
+
+#lobby{position:fixed;inset:0;z-index:5;display:grid;place-content:center;justify-items:stretch;gap:10px;padding:24px;background:#12181d;color:#e6eef0;font:15px/1.45 system-ui;overflow:auto}
+#lobby>*{width:min(340px,86vw);margin:0}
+#lobby h1{font-size:26px;letter-spacing:.02em}
+#lobby p{color:#a9b9bf}
+#lobby button{min-height:48px;border:1px solid #5f757e;border-radius:4px;background:#1d2930;color:#e6eef0;font:600 15px system-ui}
+#lobby button.main{background:#ffb547;border-color:#ffb547;color:#14191d}
+#lobby [hidden],#lobby[hidden]{display:none}
+#lobby button:disabled{opacity:.45}
+#lobby claude-share{justify-self:start;width:auto}
+</style></head><body>
+<main id="sky" aria-label="Sky Lobbers"><header hidden></header><output></output><strong></strong><footer></footer><aside role="status"></aside><i hidden></i></main>
+<section id="lobby" aria-label="Start a game">
+<h1>Sky Lobbers</h1>
+<p id="note" role="status">Connecting…</p>
+<div id="open" style="display:grid;gap:10px"></div>
+<button id="host" class="main" disabled>Host a game</button>
+<button id="resume" hidden>Resume last game</button>
+<button id="leave" hidden>Cancel</button>
+<claude-share></claude-share>
+<button id="local">Two players on this device</button>
+<p>Place your operators, then take turns. Your team shares 24 m of stamina a turn. There is no clock, and one shot ends the turn.</p>
+</section>
+<script type="module">
+import {link} from './link/link.js'
+const $=id=>document.getElementById(id), root=$('sky'), lobby=$('lobby'), aside=root.querySelector('aside')
+let timer, game=null, started=false, dead=false
+const message=text=>{
+  aside.textContent=text
+  clearTimeout(timer)
+  timer=setTimeout(()=>aside.textContent='',3000)
+}
+async function play(more) {
+  if (started) return
+  started=true
+  $('note').textContent='Loading the map…'
+  for (const b of lobby.querySelectorAll('button')) b.disabled=true
+  try {
+    const {mount}=await import('./view/sky.js')
+    window.view=await mount(root,{message,filter:(was,h,v,time)=>({h:{pos:h,time},v:{pos:v,time}}),...more})
+    lobby.hidden=true
+  } catch (e) {
+    console.error(e)
+    $('note').textContent='The game needs WebGL. Try another browser.'
+  }
+}
+function draw() {
+  if (started || !game) return
+  if (game.ready) return play({live:game})
+  const hosting=!!game.match, open=hosting ? [] : game.open
+  $('note').textContent=dead ? 'Live play is not available here. Sign in to Claude and open the page from the invitation.' : hosting ? 'Waiting for your friend. They open this same page and tap Join.' :
+    open.length ? 'Your friend is waiting.' : 'Both players open this page. One hosts, the other joins.'
+  $('host').hidden=hosting || open.length>0
+  $('host').disabled=dead
+  $('leave').hidden=!hosting
+  $('resume').hidden=hosting || !game.old || dead
+  const list=$('open')
+  if (list.dataset.now===JSON.stringify(open)) return
+  list.dataset.now=JSON.stringify(open)
+  list.replaceChildren(...open.map(o=>{
+    const b=document.createElement('button')
+    b.className='main'
+    b.textContent=o.seat ? 'Join as Red Force' : 'Join as Blue Force'
+    b.onclick=()=>{ b.disabled=true; $('note').textContent='Joining…'; game.join(o) }
+    return b
+  }))
+}
+$('host').onclick=()=>game.host()
+$('leave').onclick=()=>game.leave()
+$('resume').onclick=()=>game.resume()
+$('local').onclick=()=>play({squad:true})
+const off=()=>{ dead=true; $('note').textContent='Live play is not available here. Sign in to Claude and open the page from the invitation.'; $('host').disabled=true }
+const room=await window.claude?.use('room').catch(()=>null)
+if (!room) off()
+else {
+  game=link({presence:p=>room.presence(p),onPeers:fn=>room.onPeers(fn,()=>{ if (!started) off(); else message('Connection lost. Reload the page') })},{teams:[{name:'Blue Force'},{name:'Red Force'}],changed:()=>draw()})
+  window.game=game
+  draw()
+}
+</script></body></html>

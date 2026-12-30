@@ -465,7 +465,7 @@ function operator(team) {
   }
   root.add(mesh)
   let run=0, last=0, before=0
-  return {root,pose(stride,pitch,up=0) {
+  return {root,behead(off) { head.scale.setScalar(off ? .001 : 1) },pose(stride,pitch,up=0) {      // behead: nothing in the way when the camera is at the eyes
     const now=performance.now(), dt=Math.min(.1,(now-before)/1000), going=up || Math.abs(stride-last)>1e-4 && stride>.03
     before=now
     last=stride

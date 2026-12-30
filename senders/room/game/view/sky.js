@@ -1,19 +1,19 @@
 import * as T from './three.module.min.js'
 import {controls} from '../input/pull.js'
 import {keyboard,laying} from '../input/lay.js'
-import {createGame,command,step,stray} from '../rules/index.js'
+import {createGame,command,idle,step,stray} from '../rules/index.js'
 import {STRONG,bearing,marks,solve} from '../rules/ballistics.js'
 import {near,ready,stationOf} from '../rules/stations.js'
 import {reach,rise,strength} from '../rules/shots.js'
 import {wrist} from './map.js'
 import {PACKED,atHome,barred,kept} from '../rules/research.js'
-import {BASE,TECH,WALK,WEAPONS,spec} from '../rules/settings.js'
+import {BASE,SQUAD,TECH,WALK,WEAPONS,spec} from '../rules/settings.js'
 import {terrain} from './terrain.js'
 import {simpler} from './shapes.js'
 import {BEGIN,STEPS,effects,governor} from './effects.js'
 import {armory} from './armory.js'
 import {sound} from './sound.js'
-import {tactical} from './camera.js'
+import {scope,tactical} from './camera.js'
 import {display,placeLabels} from './hud.js'
 import {recon} from './recon.js'
 
@@ -27,8 +27,8 @@ const modes=['easy','normal','hard','friend'], modeNames={easy:'Easy',normal:'No
 export async function mount(root, room) {
   const skin=(await (Object.hasOwn(skins,room.skin) ? skins[room.skin] : skins.warfare)()).default
   if (!root.isConnected) return null
-  const {words}=skin
-  let first=0, level=room.test ? 'friend' : 'easy', fresh=true, banked=false
+  const {words}=skin, live=room.live, squadGame=!!(live || room.squad), direct=!!(room.test || squadGame)      // live: a game with someone on another device
+  let first=0, level=direct ? 'friend' : 'easy', fresh=true, banked=false
   const armoury=armory(root,skin,{
     start(){
       if (fresh && armoury.seed===null && level+JSON.stringify(armoury.loadout())===packed) fresh=false      // the islands behind the armory are still unplayed
@@ -42,14 +42,37 @@ export async function mount(root, room) {
   const create=()=>{
     const loadout=armoury.loadout()
     packed=level+JSON.stringify(loadout)
+    if (live) return live.start()
+    if (squadGame) return createGame({size:4,squad:true,setup:true,first,seed:crypto.getRandomValues(new Uint32Array(1))[0],teams:words.teams.map(name=>({name}))})
     return createGame({size:4,test:!!room.test,seed:armoury.seed ?? crypto.getRandomValues(new Uint32Array(1))[0],first,
     teams:[{name:words.teams[0],loadout},level==='friend' ? {name:words.teams[1],loadout} : {name:words.teams[1],computer:true,level}]})
   }
   let state=create()
   const unit=()=>state.units.find(u=>u.id===state.active) || state.units[0]
-  const playable=()=>!armoury.open && state.phase==='aim' && !state.teams[unit().team].computer
+  const playable=()=>!armoury.open && state.phase==='aim' && !state.teams[unit().team].computer && (!live || live.side===unit().team && live.even)
+  // Before a squad game: the team that is being placed on this device, or null.
+  const placing=()=>{ if (state.phase!=='setup') return null; const team=live ? live.side : state.placed[state.first] ? 1-state.first : state.first; return state.placed[team] ? null : team }
+  const known=u=>state.phase!=='setup' || u.team===(live ? live.side : placing())      // where the others stand stays secret until the game begins
+  const tidy=cmd=>Object.fromEntries(Object.entries(cmd).map(([k,v])=>[k,typeof v==='number' ? Math.round(v*1e4)/1e4 : v]))
   const fire=aim=>({type:'fire',id:state.active,...aim})
-  const send=cmd=>playable() && command(state,{id:state.active,...cmd})
+  const send=cmd=>{
+    if (!playable()) return false
+    const full={id:state.active,...cmd}
+    if (!live) return command(state,full)
+    const exact=tidy(full), tick=state.tick, result=command(state,exact)
+    if (result.ok) live.say(tick,exact)
+    return result
+  }
+  function stand(at,ready=false) {             // puts the chosen operator somewhere, or fixes the whole team
+    const team=placing(), places=state.units.filter(u=>u.team===team).map(({id,x,y,z})=>at && id===state.active ? tidy(at) : {x,y,z})
+    const result=command(state,{type:'deploy',team,places,ready})
+    if (!result.ok) { room.message(words.refused[result.reason]||''); return false }
+    audio.play('select')
+    if (!ready) return true
+    if (live) live.place(places)
+    if (placing()!==null) { state.active='ab'[placing()]+1; room.message(words.setup.next(state.teams[placing()].name)) }
+    return true
+  }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const renderer = new T.WebGLRenderer({antialias:true})
   const canvas = renderer.domElement
@@ -104,6 +127,8 @@ export async function mount(root, room) {
     return {...look,mark,name,bar,hurt,hurtFor:0,walls:0}
   })
   const big=()=>!!WEAPONS[unit().weapon].station
+  const wall=squadGame && new T.Mesh(new T.PlaneGeometry(56,26),new T.MeshBasicMaterial({color:skin.aim.arc.good,transparent:true,opacity:.13,side:T.DoubleSide,depthWrite:false,toneMapped:false}))      // where the own half ends
+  if (wall) { wall.rotation.y=Math.PI/2; wall.position.y=15; scene.add(wall) }
   const ring=new T.Mesh(new T.TorusGeometry(.72,.045,6,32),new T.MeshBasicMaterial({color:skin.aim.active,toneMapped:false}))
   ring.rotation.x=Math.PI/2
   // The same ring once more where something stands in front of it. It is painted after the ground and before the operators,
@@ -276,6 +301,7 @@ export async function mount(root, room) {
   const hud=display(root,words.hud,{
     press:(axis,way)=>lay.press(axis,way), release:(axis,way)=>lay.release(axis,way), nudge:(axis,way)=>lay.nudge(axis,way), fire:release, close:()=>lie(false)
   })
+  if (squadGame) root.querySelector('output .clock').setAttribute('aria-label',words.setup.stamina)
   function announce(team) {
     root.querySelector('.scan')?.remove()
     if (reduced.matches) return
@@ -305,20 +331,21 @@ export async function mount(root, room) {
     const b=element('',squad,'button'), name=element('',b), bar=element('',b,'u')
     b.onclick=()=>{
       if (input.frozen() || b.dataset.id===state.active) return
+      if (placing()!==null) { state.active=b.dataset.id; return }
       const reason=send({type:'select',to:b.dataset.id})?.reason
       if (reason) room.message(words.refused[reason]||'')
     }
     return {b,name,bar}
   })
   function muster() {
-    const team=state.teams[0].computer ? 1 : state.teams[1].computer ? 0 : unit().team, mine=state.units.filter(u=>u.team===team), busy=state.teams[team].lab?.id
+    const team=live ? live.side : state.teams[0].computer ? 1 : state.teams[1].computer ? 0 : unit().team, mine=state.units.filter(u=>u.team===team), busy=state.teams[team].lab?.id
     squad.style.setProperty('--team',skin.teams[team].css)
     picks.forEach(({b,name,bar},n)=>{
       const u=mine[n], id=u?.id ?? ''
       if (b.hidden!==!u) b.hidden=!u
       if (!u) return
       if (b.dataset.id!==id) { b.dataset.id=id; name.textContent=id.toUpperCase(); bar.style.width='' }
-      const off=!u.alive || busy===id || !playable(), on=String(id===state.active)
+      const off=!u.alive || busy===id || !playable() && placing()===null, on=String(id===state.active)
       if (b.disabled!==off) b.disabled=off
       if (b.getAttribute('aria-pressed')!==on) b.setAttribute('aria-pressed',on)
       const health=(u.alive ? Math.ceil(u.health) : 0)+'%'
@@ -400,6 +427,7 @@ export async function mount(root, room) {
     else room.message(words.recon.spent)
   },menu,'recon')
   function go({x,y,z}) {                   // a tapped place: walk there, or fly when the jet pack is armed. Fire control turns the gun to it
+    if (placing()!==null) return void stand({x,y,z})
     if (lay.aim) return lay.open({...lay.aim,yaw:Math.atan2(x-guide.from.x,z-guide.from.z)})
     rig.centre()
     const result=send({type:armed ? 'jet' : 'walk',x,y,z})
@@ -408,7 +436,9 @@ export async function mount(root, room) {
   }
   // The map on the wrist: a tap is a place to go to. Under a roof there are several, so the first that can be reached counts.
   const map=wrist(root,{colours:skin.map,css:skin.teams.map(t=>t.css),label:words.map,go(spots) {
-    if (input.frozen() || !playable()) return
+    if (input.frozen()) return
+    if (placing()!==null) return void (spots[0] && stand(spots.at(-1)))
+    if (!playable()) return
     if (lay.aim && spots.length) return go(spots[0])
     let reason='no-route'
     for (const p of spots) {
@@ -421,6 +451,7 @@ export async function mount(root, room) {
   map.draw(state.terrain)
   const endTurn=option(words.dig,()=>{
     if (input.frozen()) return
+    if (placing()!==null) return void stand(null,true)
     input.cancel()
     lay.close()
     send({type:'endTurn'})
@@ -433,17 +464,24 @@ export async function mount(root, room) {
     if (!armoury.open) room.message('Next game · '+difficulty.textContent)
   },system,'level')
   const rivalName=()=>words.armory.rival(difficulty.textContent)
-  root.classList.toggle('testing',!!room.test)
-  difficulty.hidden=!!room.test
-  if (!room.test) armoury.show(false,rivalName())
+  root.classList.toggle('testing',direct)
+  difficulty.hidden=direct
+  if (!direct) armoury.show(false,rivalName())
   else { armoury.hide(); fresh=false }
-  option('New game',()=>{
+  const newGame=option('New game',()=>{
     if (input.frozen()) return
+    if (live && state.phase!=='over' && newGame.textContent!==words.setup.sure) {      // it ends the game on both devices, so ask once more
+      newGame.textContent=words.setup.sure
+      setTimeout(()=>{ newGame.textContent='New game' },4000)
+      return
+    }
+    newGame.textContent='New game'
     input.cancel()
     lay.close()
     system.hidden=true
     more.setAttribute('aria-pressed',false)
-    if (room.test) return renew()
+    if (live) return live.again()
+    if (direct) return renew()
     armoury.show(!fresh && state.phase!=='over',rivalName())
   },system,'new')
   function renew() {
@@ -464,10 +502,11 @@ export async function mount(root, room) {
     warden.rest()
     for (const a of [...actors,...posts]) a.hurtFor=0
     rig.reset()
+    if (state.phase==='setup') rig.above(true)
     last.clear()
     scout.reset()
     smooth=null
-    room.message(difficulty.textContent+" · "+state.teams[first].name+" starts")
+    room.message(squadGame ? words.setup.hint : difficulty.textContent+" · "+state.teams[first].name+" starts")
   }
   const speaker=option('Sound on',()=>{
     audio.set(!audio.on)
@@ -483,9 +522,12 @@ export async function mount(root, room) {
     try { localStorage.setItem('splice-sky-quality',choice) } catch {}
   },system,'look')
   // How the picture behaves. Kept for the next game.
-  const view={follow:true,lock:false,map:true,crt:false}
+  const view={first:true,follow:true,lock:false,map:true,crt:false}
   try { const kept=JSON.parse(localStorage.getItem(VIEW)); for (const k in view) if (typeof kept?.[k]==='boolean') view[k]=kept[k] } catch {}
-  const crt=element('crt',root,'div'), switches={}
+  const crt=element('crt',root,'div'), switches={}, scoped=scope(camera)
+  const sightButton=element('eye',root,'button')      // while aiming: through the operator's eyes, or from behind
+  sightButton.textContent=words.eye
+  sightButton.onclick=()=>flip('first')
   function adjust(name,on) {
     view[name]=on
     rig.follow=view.follow
@@ -493,6 +535,7 @@ export async function mount(root, room) {
     map.el.hidden=!view.map
     crt.hidden=!view.crt
     for (const k in view) switches[k]?.setAttribute('aria-pressed',view[k])
+    sightButton.setAttribute('aria-pressed',view.first)
   }
   const flip=(name,on=!view[name])=>{ adjust(name,on); room.message(words.system[name]+' · '+(on ? words.system.on : words.system.off)); try { localStorage.setItem(VIEW,JSON.stringify(view)) } catch {} }
   for (const name in view) switches[name]=toggle(words.system[name],name,on=>flip(name,on))
@@ -556,10 +599,12 @@ export async function mount(root, room) {
       const under=document.elementFromPoint(x,y), b=under?.closest('button')
       if (map.el.contains(under)) return ()=>map.tapped(x,y)
       if (b && root.contains(b)) return ()=>b.click()
-      if (!playable()) return null
-      if (stick.contains(under)) return 'stick'
+      const setting=placing()!==null
+      if (!playable() && !setting) return null
+      if (!setting && stick.contains(under)) return 'stick'
+      if (view.first && lay.aim) return null       // through the eyes a drag turns the gun
       const p=project()
-      if (Math.hypot(x-p.x,y-p.y)<36 || ringed(x,y)) return 'actor'
+      if (!setting && (Math.hypot(x-p.x,y-p.y)<36 || ringed(x,y))) return 'actor'
       ray.setFromCamera({x:x/canvas.clientWidth*2-1,y:1-y/canvas.clientHeight*2},camera)
       return ray.intersectObjects([...land.meshes.values()],false)[0]?.point
     },
@@ -578,7 +623,11 @@ export async function mount(root, room) {
       return over
     },
     heading:()=>rig.yaw+Math.PI,
-    look:(dx,dy)=>rig.turn(dx,dy),
+    look:(dx,dy)=>{
+      if (!view.first || !lay.aim) return rig.turn(dx,dy)
+      lay.nudge('yaw',-dx*50)                    // to the right turns right, up raises the barrel
+      lay.nudge('pitch',-dy*50)
+    },
     pinch(by,x,y,dx,dy) {
       rig.zoomBy(by,scout.under(camera,x,y,width,height,land.solid))
       rig.slide(dx,dy,height)
@@ -637,7 +686,7 @@ export async function mount(root, room) {
     once:{
       Space:release,Enter:release,
       Escape:cancelControl,
-      KeyF:()=>flip('follow'),KeyV:()=>flip('lock'),KeyM:()=>flip('map'),KeyN:()=>speaker.click(),KeyR:()=>drone.click(),KeyC:()=>rig.centre(),KeyG:()=>lie(!lay.aim),
+      KeyF:()=>flip('follow'),KeyT:()=>flip('first'),KeyV:()=>flip('lock'),KeyM:()=>flip('map'),KeyN:()=>speaker.click(),KeyR:()=>drone.click(),KeyC:()=>rig.centre(),KeyG:()=>lie(!lay.aim),
       KeyQ:()=>another(-1),KeyE:()=>another(1),
       ...Object.fromEntries(Array.from({length:10},(_,i)=>['Digit'+((i+1)%10),choose(i)]))
     }
@@ -754,27 +803,34 @@ export async function mount(root, room) {
     }
     if (type==='gameOver' && !banked) {
       banked=true
-      if (!room.test) armoury.earn(earned())
+      if (!direct) armoury.earn(earned())
+      live?.over()
     }
     if (type==='selected') fx.play('turnStarted',{x:u.x,y:u.y+.1,z:u.z})
     if (type==='turnStarted') {
       fx.play(type,{x:u.x,y:u.y+.1,z:u.z})
       announce(event.team)
-      if (event.turn>1 && !state.teams.some(t=>t.computer)) room.message(words.pass(state.teams[event.team].name))
+      live?.mark(state)
+      if (live) room.message(event.team===live.side ? words.setup.yours : words.setup.theirs)
+      else if (event.turn>1 && !state.teams.some(t=>t.computer)) room.message(words.pass(state.teams[event.team].name))
     }
+    if (type==='deployed') return
     if (type!=='wood' || event.state==='burning') audio.play(type,Number.isFinite(event.x) ? event : u)
   }
   const label=(el,text)=>{if(el.textContent!==text)el.textContent=text}
   function render(now) {
     const dt=Math.max(0,Math.min(.1,(now-(previous??now))/1000))      // the first frame can carry an older time than the mount
     previous=now
+    if (live?.news) renew()
     input.tick(now)
     lay.tick(dt,fine)
     drive(now,dt)
     if (drop.hidden===input.frozen()) { drop.hidden=!input.frozen(); drop.classList.remove('over') }
     accumulator=armoury.open ? 0 : Math.min(5/60,accumulator+rig.pass(dt))       // the game waits while the armory is open
     const changed=new Set()
+    if (live && accumulator>=1/60 && live.lag(state)>20) accumulator+=3/60       // behind the other device: catch up
     while (accumulator>=1/60) {
+      if (squadGame && !(live ? live.may(state) : !idle(state))) { accumulator=0; break }
       accumulator-=1/60
       let blast=false
       for (const event of step(state)) {
@@ -784,6 +840,7 @@ export async function mount(root, room) {
         happened(event)
       }
     }
+    if (live && state.phase==='aim' && unit().team===live.side) live.now(state.tick)
     if (changed.size) {
       changed.forEach(id=>land.rebuild(id))
       land.relight(changed)
@@ -804,7 +861,7 @@ export async function mount(root, room) {
     state.units.forEach((u,i)=>{
       const a=actors[i], p=a.root.position, mine=aim && u.id===state.active
       const moved=Math.hypot(u.x-p.x,u.z-p.z)
-      a.root.visible=u.alive
+      a.root.visible=u.alive && known(u)
       p.copy(u)
       a.shadow.visible=!u.falling
       const up=u.id===state.active && state.climb ? 1 : 0       // hand over hand
@@ -817,7 +874,8 @@ export async function mount(root, room) {
       a.root.position.z-=Math.cos(face)*by*.14
       a.pose(a.stride,mine ? aim.pitch : still ? a.pitch+by*.3 : 0,up)
       const far=p.distanceTo(camera.position)>(a.plain.root.visible ? 11 : 13) && !mine     // two distances, so it cannot flicker
-      a.plain.root.visible=u.alive && far
+      a.plain.root.visible=u.alive && known(u) && far
+      a.behead?.(mine && scoped.on>.5 && !big())
       if (far) {
         a.root.visible=false
         a.plain.root.position.copy(p)
@@ -874,19 +932,24 @@ export async function mount(root, room) {
       const enemy=state.units.find(u=>u.alive && u.team!==unit().team)
       if (enemy) rig.face(Math.atan2(unit().x-enemy.x,unit().z-enemy.z),initial)
     }
+    if (placing()!==null && unit().team!==placing()) state.active='ab'[placing()]+1
     muster()
     const disabled=!playable()
-    if (endTurn.disabled!==disabled) endTurn.disabled=disabled
+    const setting=placing()!==null, held=disabled && !setting
+    if (endTurn.disabled!==held) endTurn.disabled=held
+    label(endTurn,setting ? words.setup.ready : words.dig)
+    if (root.classList.contains('placing')!==(state.phase==='setup')) { root.classList.toggle('placing',state.phase==='setup'); rig.above(state.phase==='setup') }
+    if (wall) { wall.visible=setting; wall.position.x=(placing() ? 1 : -1)*SQUAD.line }
     if (jet.disabled!==disabled) jet.disabled=disabled
     if (jet.hidden===!!unit().kit.jet) jet.hidden=!jet.hidden      // only with a delivered jet pack
     const jets=words.jet+' '+unit().jets
     if (jet.textContent!==jets) jet.textContent=jets
     if (jet.getAttribute('aria-pressed')!==String(armed)) jet.setAttribute('aria-pressed',armed)
-    ring.visible=playable()
+    ring.visible=(playable() || setting) && !(scoped.on>.3)
     const end=state.phase==='aim' && (state.route?.at(-1) ?? state.target)
     way.visible=!!end && end.y!==undefined
     if (way.visible) { way.position.copy(end).y+=.1; way.rotation.y=reduced.matches ? 0 : now*.002 }
-    if (view.map) map.tick(state,now,rig.yaw,aim && guide)
+    if (view.map) map.tick(state.phase==='setup' ? {...state,units:state.units.filter(known)} : state,now,rig.yaw,aim && guide)
     ring.position.copy(handle()).y+=.08
     for (const [name,models] of Object.entries(shots)) for (const [i,model] of models.entries()) {
       const s=state.shots[i]
@@ -911,6 +974,10 @@ export async function mount(root, room) {
     }
     if (input.frozen()) rig.still()
     else rig.move(dt,{subject:handle(),shot:shot || state.phase!=='over' && impact,first:initial,solid:land.solid})
+    // First person: the camera goes to the eyes of the shooter, or behind the big gun, and comes back when the aim is gone.
+    const through=view.first && aim && playable()
+    if (through && lay.aim) rig.face(aim.yaw+Math.PI,true)
+    scoped.move(dt,through && {at:handle(),yaw:aim.yaw,pitch:aim.pitch,big:big()},reduced.matches)
     const spied=scout.flying ? state.units.filter(f=>f.alive && f.team!==unit().team) : []
     spy=scout.tick(dt,spied,land.solid,eye,reduced.matches)
     for (const c of [...crates]) {             // care packages come down, stand a moment and are gone
@@ -945,7 +1012,7 @@ export async function mount(root, room) {
       point.copy(a.root.position)
       point.y+=1.85
       point.project(camera)
-      const hidden=!u.alive || Math.abs(point.z)>1
+      const hidden=!u.alive || !known(u) || Math.abs(point.z)>1 || u.id===state.active && scoped.on>.3
       if (a.mark.hidden!==hidden) a.mark.hidden=hidden
       if (!a.mark.hidden) markAt(a.mark,u.id===state.active)
       if (a.shown!==u.health) a.bar.style.setProperty('--health',(a.shown=u.health)+'%')
@@ -953,7 +1020,7 @@ export async function mount(root, room) {
       const now_=u.id===state.active, fact=facts.find(f=>f.id===u.id)
       a.mark.classList.toggle('now',now_)
       a.mark.classList.toggle('dug',!!u.dug)
-      const fuel=room.test ? '100%' : now_ ? Math.round(Math.min(1,state.walkLeft/WALK.metres)*100)+'%' : '0%'
+      const fuel=room.test ? '100%' : now_ ? Math.round(Math.min(1,state.walkLeft/(squadGame ? SQUAD : WALK).metres)*100)+'%' : '0%'
       if (a.fuel.style.width!==fuel) a.fuel.style.width=fuel
       const told=fact ? fact.metres.toFixed(0)+' m'+(fact.masked ? ' '+words.recon.masked : '') : ''
       if ((a.mark.dataset.far||'')!==told) a.mark.dataset.far=told
@@ -993,8 +1060,8 @@ export async function mount(root, room) {
     const wind=Math.hypot(state.wind.x,state.wind.z), hp=team=>state.units.filter(u=>u.team===team).reduce((sum,u)=>sum+Math.ceil(u.health),0), me=unit(), turned=360-rig.yaw/DAY
     audio.wind(wind)
     hud.bar({call:me.id.toUpperCase()+' '+words.callsigns[me.team],state:`${words.hud.health} ${Math.ceil(me.health)}${me.dug ? ' · '+words.hud.dug : ''}`,css:skin.teams[me.team].css,
-      heading:((turned%360)+360)%360,lay:solved ? solved.bearing : null,foes:state.units.filter(u=>u.alive && u.team!==me.team).map(u=>({bearing:bearing(me,u),css:skin.teams[u.team].css})),
-      clock:room.test ? '∞' : String(Math.ceil(state.ticksLeft/60)),left:room.test ? 1 : Math.min(1,state.ticksLeft/2700),late:!room.test && state.ticksLeft<=600,
+      heading:((turned%360)+360)%360,lay:solved ? solved.bearing : null,foes:state.units.filter(u=>u.alive && known(u) && u.team!==me.team).map(u=>({bearing:bearing(me,u),css:skin.teams[u.team].css})),
+      clock:room.test ? '∞' : squadGame ? (state.phase==='setup' ? SQUAD.metres : Math.floor(state.walkLeft))+' m' : String(Math.ceil(state.ticksLeft/60)),left:room.test ? 1 : squadGame ? state.phase==='setup' ? 1 : state.walkLeft/SQUAD.metres : Math.min(1,state.ticksLeft/2700),late:squadGame ? state.phase==='aim' && state.walkLeft<4 : !room.test && state.ticksLeft<=600,
       wind:{speed:wind,turn:Math.atan2(state.wind.z,state.wind.x)+rig.yaw,bearing:bearing({x:0,z:0},state.wind),high:wind>=STRONG},score:`${hp(0)} : ${hp(1)}`})
     const flags=!solved ? [] : [solved.blocked && words.hud.flags.blocked,!solved.lands && words.hud.flags.off,solved.windy && words.hud.flags.wind(solved.drift.toFixed(1)),solved.lands && !solved.blocked && !solved.sees && words.hud.flags.masked].filter(Boolean)
     hud.solution(solved && {power:aim.power,held:input.powerLocked(),pitch:aim.pitch,bearing:solved.bearing,range:solved.lands ? solved.range : null,seconds:solved.seconds,
@@ -1023,8 +1090,9 @@ export async function mount(root, room) {
       hud.find(found && {...found,...hover})
     }
     if (frames===0) label(rate,fps+' fps · '+tier)
-    label(action,state.phase==='over' ? (state.winner==null?words.draw:(state.teams[state.winner].tech.nuke>=TECH.nuke.steps ? words.nukeWon : words.wins)(state.teams[state.winner].name))+' · '+words.armory.earned(earned()) :
-      shot ? words.flight : state.phase!=='aim' ? words.settle : state.teams[unit().team].computer ? words.waiting : big() ? words.readyBig : words.ready)
+    label(action,state.phase==='over' ? (state.winner==null?words.draw:(state.teams[state.winner].tech.nuke>=TECH.nuke.steps ? words.nukeWon : words.wins)(state.teams[state.winner].name))+(direct ? '' : ' · '+words.armory.earned(earned())) :
+      live?.broken ? words.setup.broken : live && !live.here ? words.setup.gone : setting ? words.setup.hint : state.phase==='setup' ? words.setup.wait :
+      shot ? words.flight : state.phase!=='aim' ? words.settle : live && !playable() ? words.setup.theirs : state.teams[unit().team].computer ? words.waiting : big() ? words.readyBig : words.ready)
     if (drone.disabled!==disabled) drone.disabled=disabled
     if (laidOn.disabled!==disabled) laidOn.disabled=disabled
     const up2=String(scout.flying), spent=!scout.flying && !scout.can(state.turn)
@@ -1078,7 +1146,7 @@ export async function mount(root, room) {
     cancelAnimationFrame(frame)
     typed.dispose()
     hud.dispose()
-    root.classList.remove('aiming','laying','manual')
+    root.classList.remove('aiming','laying','manual','placing')
     land.dispose()
     fort?.dispose()
     ground.dispose()

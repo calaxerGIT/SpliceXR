@@ -3,6 +3,9 @@ export const DT = 1/60
 export const GRAVITY = 9.8
 export const TURN_TICKS = 45*60
 export const WALK = {metres: 10, speed: 2.4, ledge: 3}
+// A squad game: no clock, and all operators of a team share these metres of walking and climbing each turn. One shot ends the turn.
+// Before it starts each team is placed on its own half, at least `line` from the middle and `apart` from each other.
+export const SQUAD = {metres: 24, line: 3, apart: 1.2}
 export const CLIMB = {step: 1.2, reach: 4.8, speed: 1.5, cost: 1.5}     // up to `step` is a quick pull; higher walls use up `cost` metres of walking for each metre
 export const FALL = {free: 3, perMetre: 8}      // drops up to `free` do no harm
 export const WIND = 3                           // strongest push, m/s²

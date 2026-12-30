@@ -46,6 +46,8 @@ Skins belong to the page. The rules know nothing about them, and these lines kee
 | `preview(game, fire)` | `[{x, y, z}, …]`, one point per 3 steps. Last is the explosion, or where a digger enters the ground. Never changes the game. `[]` if `fire` would be refused |
 | `snapshot(game)` | Plain data, safe for `JSON.stringify`, at any moment |
 | `restore(data)` | A new game that continues exactly. Throws on data it does not know |
+`squad: true` plays without a clock. Both teams get 24 m of stamina a turn (`game.walkLeft`), shared by all their units: `select` is allowed at any time while nobody is moving, and one shot ends the turn. Accuracy counts what the shooter moved (`unit.went`), not the team. `setup: true` starts in phase "setup", where both teams are placed with `deploy`; `game.placed` says who is ready. `idle(game)` is true while nothing can happen without a command. Two devices that only step while it is false, and give the same commands at the same `game.tick`, stay the same.
+
 `test: true` unlocks everything for trying things out: every weapon at tier III, both steps of arms and a jet pack for everyone. Turns have no time limit and walking never runs out.
 
 The team that starts has an advantage, so let the other one start a rematch.
@@ -71,6 +73,7 @@ A team with `computer: true` plays by itself inside `step`. The page sends nothi
 | `{type: "fire", id, yaw, pitch, power}` | Fires the chosen weapon. `power` 0 to 1, `pitch` -π/2 to π/2. Ends walking |
 | `{type: "research", id, name}` | `walls` (2 steps), `arms` (2), `jet` (1, the jet pack) or `nuke` (4, after both of `arms`). Needs this unit within 3 m of its own base. It becomes the researcher: this turn ends, and it takes no more turns while others of its team live. A step is done after 2 turns of the team, and work goes on with the next. If the team has a researcher, this changes the subject for free |
 | `{type: "package", id, to, name}` | Drops a care package with researched `arms` or `jet` on operator `to`. Free, but the team needs an operator beside its base. Each operator gets at most one a round (one team turn), one step of `arms` each time |
+| `{type: "deploy", team, places, ready}` | Only in phase "setup": stands the team at `places`, one `{x, y, z}` for each unit, on its own half. `ready: true` fixes them, and once both teams are ready the first turn begins |
 | `{type: "select", id, to}` | Operator `to` of the same team takes this turn instead. Only before anyone walked or flew, in a test game at any time. Turns go round from the one that was chosen |
 | `{type: "recall", id}` | The researcher takes turns again. Free |
 | `{type: "endTurn", id}` | Gives up the rest of the turn |

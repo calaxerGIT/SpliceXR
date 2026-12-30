@@ -15,6 +15,7 @@ export function tactical(camera, {calm}) {
     face(value,now=false) { if (lock && !now) return; desired=value; if (now) yaw=value },
     still() { desired=yaw },
     reset() { tilt=.31; wanted=zoom=USUAL; pan.set(0,0,0); jolt=stop=0; boom=1 },
+    above(on) { tilt=on ? .95 : .31; wanted=on ? 24 : USUAL; pan.set(0,0,0) },      // from high up, to place operators
     centre() { pan.set(0,0,0) },               // back to the operator
     /** Slides the view by pixels, as if the ground were stuck to the pointer. */
     slide(dx,dy,height) {
@@ -80,4 +81,30 @@ export function tactical(camera, {calm}) {
     }
   }
   return rig
+}
+
+/** First person: moves the camera from where the rig put it to the eyes of whoever aims, and back. */
+export function scope(camera) {
+  const home=camera.fov, wide=62, at=new T.Vector3(), turn=new T.Quaternion(), look=new T.Euler(0,0,0,'YXZ')
+  let on=0, was=false
+  return {
+    get on(){return on},                       // 0 outside, 1 looking through
+    /** aim: {at, yaw, pitch, big} or null. Looks a third of the way up the barrel, so that ground and arc are both in view. */
+    move(dt,aim,calm) {
+      if (aim) {
+        const s=Math.sin(aim.yaw), c=Math.cos(aim.yaw), ahead=aim.big ? -1.3 : -.2, left=aim.big ? 0 : .07      // the launcher lies on the right shoulder
+        at.set(aim.at.x+s*ahead+c*left,aim.at.y+(aim.big ? 1.9 : 1.55),aim.at.z+c*ahead-s*left)
+        turn.setFromEuler(look.set(aim.pitch*.3-.06,aim.yaw+Math.PI,0))
+      }
+      on=calm ? +!!aim : Math.max(0,Math.min(1,on+(aim ? dt : -dt)*4.5))
+      const k=on*on*(3-2*on)
+      if (!on && !was) return
+      camera.position.lerp(at,k)
+      camera.quaternion.slerp(turn,k)
+      camera.fov=home+(wide-home)*k
+      camera.updateProjectionMatrix()
+      camera.updateMatrixWorld()
+      was=on>0
+    }
+  }
 }

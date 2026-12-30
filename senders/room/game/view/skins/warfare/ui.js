@@ -10,14 +10,17 @@ export const words={
       digger:['tunnels 13 m','stronger blast'],breaker:['a third more base damage','double crater'],thermite:['burns 3 turns','wider fire'],seeker:['sees 11 m','turns faster, hits harder'],siege:['faster, no wind','even bigger blast'],salvo:['seven rockets','stronger rockets'],rail:['through 10 m of rock','a third more damage']}},
   take:'Take',lift:'Pick up',place:'Put down',taken:(team,gun)=>team+' has the '+gun,readyBig:'Pull the big gun to aim',
   callsigns:['COBALT','RUST'],
+  eye:'First person',
+  setup:{hint:'Pick an operator, then tap where they start',ready:'Ready',next:team=>'Pass the phone to '+team,wait:'Waiting for the other team',yours:'Your turn',theirs:"Your opponent's turn",gone:'Opponent is offline',
+    broken:'The two games differ. Start a new game',sure:'Restart for both?',stamina:'Team stamina in metres'},
   stick:'Walk with joystick or WASD',
   hud:{heading:'Heading',timer:'Turn seconds',air:'Wind',teams:'Team health',speed:'m/s²',wind:'to',health:'HP',dug:'DUG IN',lock:'LOCK',own:'FRIENDLY',
     fcs:{el:'ELEVATION',az:'BEARING',rng:'RANGE',tof:'FLIGHT'},
     flags:{blocked:'SHOT BLOCKED BY TERRAIN',off:'OFF THE MAP',wind:m=>'HIGH WIND DRIFT '+m+' m',masked:'NO LOS'},
     lay:{open:'Fire control',close:'Stand down',fire:'FIRE',up:'Raise the barrel',down:'Lower the barrel',left:'Turn left',right:'Turn right',more:'More charge',less:'Less charge'}},
   recon:{open:'Recon drone',spent:'The drone flies once a turn',masked:'MASKED',clear:'CLEAR',sees:(id,far,way,hidden)=>id+' '+far+' m '+way+'° '+(hidden ? 'MASKED' : 'CLEAR')},
-  system:{open:'System',volume:n=>'Volume '+n+'%',quieter:'Quieter',louder:'Louder',follow:'Follow shot',lock:'Camera lock',map:'Map',crt:'Screen filter',on:'on',off:'off',
-    keys:'Arrows aim, − and + charge, Shift fine, Space fires, Esc stands down. WASD walks, 1–9 and 0 weapons, Q and E operator, G fire control, R drone, M map, F follow, V lock, C centre, N sound. Wheel adjusts elevation, Shift-wheel charge. Pinch or Ctrl-wheel zooms, right drag or two fingers pan.'},
+  system:{open:'System',volume:n=>'Volume '+n+'%',quieter:'Quieter',louder:'Louder',first:'First person',follow:'Follow shot',lock:'Camera lock',map:'Map',crt:'Screen filter',on:'on',off:'off',
+    keys:'Arrows aim, − and + charge, Shift fine, Space fires, Esc stands down. WASD walks, 1–9 and 0 weapons, Q and E operator, G fire control, R drone, M map, T first person, F follow, V lock, C centre, N sound. Wheel adjusts elevation, Shift-wheel charge. Pinch or Ctrl-wheel zooms, right drag or two fingers pan.'},
   ready:'Pull the operator to aim',
   waiting:'Opponent is planning',
   flight:'Tracking shot',
@@ -31,7 +34,7 @@ export const words={
   jetReady:'Tap where to fly',
   peek:{hits:list=>'Hits '+list,clear:'Hits nobody',off:'Off the map',base:'base',own:' (yours)'},
   pick:id=>'Play operator '+id,
-  refused:{'already-moved':'Only before anyone has moved','dead':'Out of action','researching':'Busy in the lab','falling':'Wait for the landing','no-route':'Out of reach on foot','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','no-jet':'No jet pack yet','not-researched':'Research it first','has-it':'Has it already','one-a-round':'One package a round for each operator','flown':'One flight a turn','not-at-base':'Go back to your base first','base-lost':'Your base is gone','needs-arms':'Finish the weapons lab first','researched':'Already done','no-researcher':'Nobody is working there','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
+  refused:{'other-half':'Only on your half','no-room':'No room to stand there','already-placed':'Already in place','already-moved':'Only before anyone has moved','dead':'Out of action','researching':'Busy in the lab','falling':'Wait for the landing','no-route':'Out of reach on foot','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','no-jet':'No jet pack yet','not-researched':'Research it first','has-it':'Has it already','one-a-round':'One package a round for each operator','flown':'One flight a turn','not-at-base':'Go back to your base first','base-lost':'Your base is gone','needs-arms':'Finish the weapons lab first','researched':'Already done','no-researcher':'Nobody is working there','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
   baseName:'BASE',nukeWon:name=>name+' finished the nuke',
   lab:{open:'Research',title:'Research',hint:'This operator stays and works while the others fight',busy:id=>id+' is working. Changing the subject is free',recall:'Recall',start:'Start',change:'Switch',left:n=>n+(n===1 ? ' turn' : ' turns')+' left',tag:'LAB',drop:'Drop to',dropped:(id,name)=>'Care package for '+id+': '+name,back:'Back',done:'Done',progress:(n,of)=>'NUKE '+n+'/'+of,
     names:{walls:'Base walls',arms:'Weapons lab',jet:'Jet pack',nuke:'Nuke'},about:{walls:'+150 base health, takes 20% less damage',arms:'+12% damage for whoever gets the package',jet:'2 flights for whoever gets the package',nuke:'Finish it first and you win. Needs the full weapons lab'},
@@ -139,6 +142,10 @@ export const css=`
 #sky .wrist{position:absolute;right:var(--safeR);top:calc(var(--safeT) + 50px);width:150px;aspect-ratio:5/3;box-sizing:border-box;border:1px solid var(--edge);border-radius:2px;background:#0b1013d9;overflow:hidden;cursor:pointer}
 #sky .wrist canvas{width:100%;height:100%}
 #sky .peek{position:absolute;left:var(--safeL);top:calc(var(--safeT) + 50px);width:min(208px,34vw);height:auto;aspect-ratio:1.56;border:1px solid var(--amber);pointer-events:none}
+#sky .eye{position:absolute;z-index:1;left:var(--safeL);top:calc(var(--safeT) + 188px);height:40px;display:none}
+#sky.aiming:not(:has(.peek.drone)) .eye{display:block}
+#sky.placing :is(footer,.stick,.grab,.labopen){display:none!important}
+#sky.placing nav button:not([data-do=end],[data-do=system]){display:none}
 #sky .peek.drone{border-color:var(--cyan)}
 #sky .peek.off{background:#0f1519d9}
 #sky .peek b{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;background:#0f1519d0;font:600 11px ${MONO};text-align:left}
@@ -217,6 +224,7 @@ export const css=`
  #sky .wrist,#sky .squad{width:169px}
  #sky .squad{top:calc(var(--safeT) + 206px)}
  #sky .peek{width:min(42vw,calc(100vw - 196px))}
+ #sky .eye{top:calc(var(--safeT) + 106px + min(42vw,100vw - 196px)/1.56)}
  #sky .system{left:var(--safeL);top:calc(var(--safeT) + 326px);max-height:calc(100% - 390px);width:min(300px,100% - 16px)}
 }
 @media(max-width:600px){
