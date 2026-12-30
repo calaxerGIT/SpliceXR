@@ -22,6 +22,8 @@ adb shell am start -n dev.five/.MoonTest
 
 Omit the Gradle property to return to the usual build. No migration is needed. The setup script stores generated sources, native libraries, the address and upstream downloads under ignored paths. Do not commit them.
 
+Both builds, with and without the Gradle property, succeed on Linux, and `.github/workflows/android.yml` repeats them. Nobody has run this on a headset or connected it to a real host yet.
+
 ## Source and review
 
 [Moonlight Android v12.2](https://github.com/moonlight-stream/moonlight-android/tree/b48494cb96bff23d8886c4775cc4f39a1075495d) supplies the pairing and connection code. The script checks SHA-256 for the source archive and matching non-root release APK. It extracts only the arm64-v8a and x86_64 Moonlight core libraries from the APK. It selects Java networking and crypto sources, excludes mDNS and disables verbose request logging and the path that would quit another host application. See the [upstream license](https://github.com/moonlight-stream/moonlight-android/blob/v12.2/LICENSE.txt) and upstream build instructions before distributing binaries. This repository change publishes integration source only.
