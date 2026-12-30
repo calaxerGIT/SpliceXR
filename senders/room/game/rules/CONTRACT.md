@@ -6,11 +6,12 @@ ChatGPT owns graphics, hand input and page integration.
 
 ```js
 import { createGame, command, step, preview, snapshot, restore } from "./game/rules/index.js"
-// Until index.js is pushed, the same names come from "./game/rules/fake.js".
+// fake.js has the same names: a small stand-in with flat islands and no computer opponent.
 ```
 
 `phone.py` on every current branch serves only `/`, `/hands/*` and fixed paths. Integration must add a
-fixed list of these files, served as `text/javascript`. Tests need not be served.
+fixed list of these files, served as `text/javascript`: `index.js`, `settings.js`, `math.js`, `terrain.js`,
+`bodies.js`, `shots.js`, `bot.js`. Tests need not be served.
 
 ## Units and axes
 
@@ -28,7 +29,7 @@ fixed list of these files, served as `text/javascript`. Tests need not be served
 | `createGame({seed, teams})` | A game. `seed` is a whole number. `teams` is two of `{name, computer?}` |
 | `command(game, cmd)` | `{ok: true, reason: ""}` or `{ok: false, reason}`. A refused command changes nothing |
 | `step(game)` | Advances 1/60 s and returns an array of events |
-| `preview(game, fire)` | `[{x, y, z}, …]`, one point per 3 steps, first contact last. Never changes the game. `[]` if `fire` would be refused |
+| `preview(game, fire)` | `[{x, y, z}, …]`, one point per 3 steps. Last is the explosion, or where a digger enters the ground. Never changes the game. `[]` if `fire` would be refused |
 | `snapshot(game)` | Plain data, safe for `JSON.stringify`, at any moment |
 | `restore(data)` | A new game that continues exactly. Throws on data it does not know |
 
@@ -49,7 +50,16 @@ Reasons: `bad-command`, `unknown-unit`, `game-over`, `not-your-turn`, `computer-
 `falling`, `unknown-weapon`, `no-walk-left`.
 
 A walk stops at the target, at walls, at other units, when the metres run out, and before any drop of
-more than 3 m. Walking therefore never kills.
+more than 3 m. Walking therefore never kills. Units climb ledges up to 1.2 m by themselves; while they climb
+or hop down, `walk` and `fire` give `falling`.
+
+| Weapon | What it does |
+| --- | --- |
+| `rocket` | Explodes on contact. Full wind |
+| `grenade` | Bounces off the ground, passes units, explodes after 3 s. A quarter of the wind |
+| `digger` | Tunnels up to 8 m straight on from where it lands, then explodes. Half the wind |
+
+Falls of more than 3 m hurt, 8 health a metre.
 
 ## Events
 
@@ -105,3 +115,11 @@ terrain.cx, cy, cz    8, 4, 4 chunks. Chunk index = a + cx * (b + cy * c)
 - `terrain.data` is changed in place. Build all 128 chunks after `createGame` and after `restore`.
 - Terrain never falls. Cut-off pieces keep floating.
 - Units below `y = 0` are lost.
+
+## Checks
+
+```
+cd senders/room/game/rules
+npm test         # Node 22 or later, nothing to install
+npm run bench    # times on this computer
+```

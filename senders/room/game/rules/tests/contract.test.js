@@ -29,7 +29,7 @@ for (const file of files) test(`contract: ${file}`, async () => {
   run(60)
   assert.ok(seen.get("moved"))
   assert.equal(command(game, {type: "weapon", id: "a1", name: "rocket"}).ok, true)
-  const fire = {type: "fire", id: "a1", yaw: 0, pitch: 1.2, power: .4}, before = JSON.stringify(snapshot(game))
+  const fire = {type: "fire", id: "a1", yaw: 0, pitch: 1.5, power: .3}, before = JSON.stringify(snapshot(game))
   const path = preview(game, fire)
   assert.ok(path.length > 5 && path.every(p => Number.isFinite(p.x+p.y+p.z)))
   assert.equal(JSON.stringify(snapshot(game)), before)
