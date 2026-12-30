@@ -74,6 +74,22 @@ button,input{font:inherit;color:inherit}
 .panel.haloFocus{box-shadow:0 0 0 2px #8deafa99,0 0 18px #36e7ff36}
 #stage.arranging .panel{transition:transform .45s cubic-bezier(.2,1.16,.35,1)}
 @media(prefers-reduced-motion:reduce){#stage.arranging .panel,#appTree #halo button,#appTree.halo{transition:none;animation:none}}
+
+#stage #windowActions{position:absolute;bottom:78px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #96edff55;border-radius:24px;background:#0e2029ed;z-index:9;font-size:12px}
+#stage #windowActions[hidden],#stage.bare #windowActions{display:none}
+#windowActions button{border:1px solid #85eeff44;background:#7aefff10;border-radius:50%;width:40px;height:40px;display:grid;place-items:center;color:#81eafb}
+#windowActions button:hover,#windowActions button:focus-visible{color:#ffbe76}
+#halo header{border:none;margin:0 auto 6px}
+#halo article:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 155% at 50% -56%,transparent 96%,#6cdcea66 96.4%,transparent 97%,#83eeff40 97.4%,transparent 98%)}
+#halo article{position:relative}
+#halo[data-page=Wrist] article{height:158px;background:repeating-radial-gradient(circle,transparent 0 55px,#7ad8ec44 56px,transparent 57px 62px,#84dae952 63px,transparent 64px 70px)}
+#halo[data-page=Wrist] .orbit{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:radial-gradient(circle,#0c1822 57%,#2f8290 62%,#111e27 64%);outline-color:#ffb778}
+#halo[data-page=Wrist] article button:first-child{margin-right:122px}
+#halo[data-page=Wrist] article button{width:72px;padding:5px}
+#dock #apps svg{transition:transform .22s,opacity .22s}
+.bare #dock:not(.open) #apps:not(:hover,:focus-visible) svg{opacity:.48}
+#halo button:active{outline:2px solid #ffbe76}
+@media(max-width:420px){#appTree.halo{padding:8px}#appTree #halo button{padding:4px 6px;font-size:12px}#halo canvas{width:76px;height:43px}}
 </style></head><body>
 <style>
 header{padding:14px 16px 10px;max-width:1240px;margin:auto}
@@ -710,14 +726,14 @@ function media(parent){
  title.className='orbit album'
  title.style.filter='hue-rotate('+track*93+'deg)'
  const change=d=>{track=(track+d+3)%3;if(!d)playing=!playing
-  if(!widget.hidden)detach('Music')
+  if(!widget.hidden&&widget.dataset.kind==='Music')detach('Music')
   if(session&&halo.dataset.page==='Music')renderHalo('Music')}
  action(parent,'Previous',()=>change(-1))
  action(parent,playing?'Pause':'Play',()=>change(0))
  action(parent,'Next',()=>change(1))
 }
 function detach(kind){
- widget.replaceChildren();widget.hidden=false
+ widget.dataset.kind=kind;widget.replaceChildren();widget.hidden=false
  const handle=element(widget,'strong',kind==='Music'?'⠿ Demo':'⠿ Clock')
  if(kind==='Music')media(widget)
  else element(widget,'div').className='orbit time'
@@ -737,7 +753,7 @@ function detach(kind){
  clockHalo()
 }
 function clockHalo(){
- for(const n of document.querySelectorAll('.orbit.time'))n.textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+ for(const n of document.querySelectorAll('.orbit.time'))n.textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 }
 function renderHalo(page){
  clearInterval(previewTimer)
@@ -755,7 +771,7 @@ function renderHalo(page){
   }
   const previews=[]
   S.forEach((s,i)=>{
-   if(s.none||group!==(i<3?'PC':i===3?'Linux':i===4?'iPhone':'Apps'))return
+   if(s.none||s.away||group!==(i<3?'PC':i===3?'Linux':i===4?'iPhone':'Apps'))return
    const b=add(s.n+(s.paused?' · Resume':s.live?' · Live':' · Demo'),exit(()=>{
     if(locked)lock(false)
     if(s.paused)s.enable(true)
@@ -763,7 +779,7 @@ function renderHalo(page){
    }))
    const c=element(b,'canvas');c.width=196;c.height=108;b.prepend(c)
    if(!s.paused)previews.push([c.getContext('2d'),s])
-   wares.set(b,{slot:i})
+   wares.set(b,{slot:i,screen:s})
   })
   if(canBrowse())add('All windows',()=>{clearInterval(previewTimer);tree.classList.remove('halo');$('moreApps').focus();haloRefresh()},'layouts')
   if(!row.children.length)element(row,'div','No open windows')
@@ -810,10 +826,54 @@ function renderHalo(page){
   const a=(i-(buttons.length-1)/2)/Math.max(1,buttons.length/2)
   b.style.setProperty('--rise',-10*a*a+'px');b.style.setProperty('--bend',-16*a+'deg')
  })
- if(!lite)row.animate?.([{transform:'translateY(14px) scale(.94)',opacity:0},{transform:'translateY(-2px) scale(1.01)',opacity:1,offset:.72},{transform:'none'}],{duration:310})
+ // Sample a damped spring once. The compositor runs the transition.
+ if(!lite&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  row.animate?.(Array.from({length:25},(_,i)=>{
+   const t=i/24,r=i===24?0:Math.exp(-6*t)*(Math.cos(9*t)+2/3*Math.sin(9*t))
+   return {transform:'translateY('+16*r+'px) scale('+(1-.06*r)+')',opacity:Math.min(1,4*t)}
+  }),{duration:420})
+ }
  tree.scrollTop=0;halo.querySelector('button')?.focus({preventScroll:true})
 }
-let haloRefresh,focused,externalGaze=false,clockMinute=-1
+// Context actions live outside the stream and never receive remote clicks.
+const actions=element(stage,'div')
+actions.id='windowActions';actions.hidden=true
+halo.onpointermove=e=>{
+ if(lite||e.pointerType!=='mouse'||e.buttons||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const row=halo.querySelector('article'),bounds=halo.getBoundingClientRect()
+ row.style.translate=((e.clientX-bounds.left)/bounds.width-.5)*6+'px 0'
+}
+let actionTimer,targetScreen
+function suggestScreen(i){
+ const screen=S[i]
+ if(!screen||session||solo||WATCH||shade||drag||pinch||document.activeElement?.closest('#windowActions'))return
+ if(targetScreen!==screen){
+  targetScreen=screen;actions.replaceChildren()
+  element(actions,'span',screen.n.slice(0,18))
+  for(const [label,icon,run] of [
+   ['Open screen','open',()=>openOne(S.indexOf(screen))],
+   ['Centre screen','Focus',()=>{select(S.indexOf(screen));aim(screen)}],
+   ['Fit all','fit',()=>seeAll()]
+  ]){
+   const b=action(actions,'',()=>{
+    actions.hidden=true
+    if(S.includes(screen)&&!hid(screen))run()
+   },icon)
+   b.setAttribute('aria-label',label)
+  }
+ }
+ actions.hidden=false;clearTimeout(actionTimer)
+ actionTimer=setTimeout(()=>actions.hidden=true,2600)
+}
+actions.onpointerenter=actions.onfocusin=()=>clearTimeout(actionTimer)
+actions.onpointerleave=actions.onfocusout=()=>{actionTimer=setTimeout(()=>actions.hidden=true,1600)}
+room.addEventListener('pointermove',e=>{
+ if(e.pointerType==='mouse'&&!e.buttons&&!solo&&!session&&!drag&&!e.target.closest('button')){
+  const i=at(e)
+  if(i>=0)suggestScreen(i)
+ }
+})
+let dockOwner,haloRefresh,focused,externalGaze=false,clockMinute=-1
 function haloFocus(i){
  const next=!solo&&!session&&S[i]?.e
  if(next===focused)return
@@ -822,10 +882,10 @@ function haloFocus(i){
 }
 addEventListener('splice:gaze',e=>{
  externalGaze=!!e.detail
- if(!e.detail)return haloFocus(under())
+ if(!e.detail){aimDock(null);return haloFocus(byLook?under():-1)}
  const {x,y}=e.detail
  if(session)aimDock({x,y})
- else haloFocus(at({clientX:x,clientY:y}))
+ else {const i=at({clientX:x,clientY:y});haloFocus(i);suggestScreen(i)}
 })
 addEventListener('keydown',e=>{
  if(WATCH||e.repeat||e.target.matches('input,textarea')||!e.altKey)return
@@ -837,8 +897,9 @@ function dismissApps(){
  clearInterval(previewTimer);tree.classList.remove("halo")
  endLift()
  $('dock').classList.remove('open');$('appNote').textContent='';$('apps').setAttribute('aria-expanded','false')
+ dockOwner=null
  if(!session)return
- session.abort();session=null;tree.hidden=true;S[cur].wake?.();room.inert=false;cards.replaceChildren()
+ halo.replaceChildren();session.abort();session=null;tree.hidden=true;S[cur].wake?.();room.inert=false;cards.replaceChildren()
  $('apps').focus({preventScroll:true})
 }
 async function appRequest(path,id,owner){
@@ -856,6 +917,7 @@ function browseApps(page="Devices"){
  if(session||WATCH||shade||drag||pinch)return
  if(touch||fingers.size){hint('Lift your fingers first');return}
  seen.forEach(dropMouse);seen=[];two=null;busy=false
+ actions.hidden=true
  const owner=session=new AbortController()
  room.inert=true;$('tip').hidden=true;tree.hidden=false;tree.scrollLeft=0;$('dock').classList.add('open')
  $('apps').setAttribute('aria-expanded','true');$('moreApps').focus({preventScroll:true})
@@ -875,7 +937,8 @@ function browseApps(page="Devices"){
  }
  dropper=async(w,at)=>{
   const put=s=>{s.enable?.(true);[s.y,s.p]=at;s.k||=1;place(s);remember(s);ghostGone();dismissApps();hint(s.n+' moved here. Tap it to open it.')}
-  if(w.slot!=null)return put(S[w.slot])
+  if(w.screen&&!S.includes(w.screen)){ghostGone();dismissApps();return}
+  if(w.slot!=null)return put(w.screen||S[w.slot])
   const is=w.item&&S.find(s=>w.item.out?s.slot===w.item.out:w.item.group==='discord'&&s.n===window.spliceSide)
   if(is)return put(is)
   if(!w.item)return launch(w.key,w.title,at)
@@ -1280,7 +1343,7 @@ let last=0
 function tick(t){
  if(t-last>120&&!document.hidden){last=t
   if(!externalGaze)haloFocus(byLook?under():-1)
-  if(Math.floor(t/60000)!==clockMinute){clockMinute=Math.floor(t/60000);clockHalo()}
+  if((session||!widget.hidden)&&Math.floor(Date.now()/60000)!==clockMinute){clockMinute=Math.floor(Date.now()/60000);clockHalo()}
   draw(S[cur]);paint();draw(S[(t/480|0)%S.length]) // the selected screen refreshes faster, as in the app
   if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
    if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
@@ -1491,8 +1554,14 @@ function readHands(list,now){
  handRuns++;if(shade)return
  const wrist=wristTarget(list,now,active&&!session&&!solo&&!locked&&!firm&&!busy&&list.length===1)
  if(!list.length||list.length===1&&!wristPose(list[0]))poseHeld=false
- if(wrist!==null&&!poseHeld&&!seen.some(h=>h.pin)){
-  poseHeld=true;browseApps('Wrist');return
+ if(active&&!firm&&!solo&&!session&&!locked&&!busy&&list.length===1&&wristPose(list[0])&&!seen.some(h=>h.pin)){
+  if(wrist!==null&&!poseHeld){poseHeld=true;browseApps('Wrist')}
+  return
+ }
+ if(poseHeld&&session&&list.length===1&&wristPose(list[0]))list=[]
+ if(session&&halo.dataset.page==='Wrist'&&list.length>1){
+  list=list.filter(m=>!wristPose(m))
+
  }
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
@@ -1580,8 +1649,8 @@ function dockHit(p){
  return hit}
 function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');on?.classList?.add('aim')}
 function press(h,now){
- if(session&&seen.some(o=>o!==h&&o.pin&&o.dock)){h.pin=true;h.spent=true;return}
- if(session){const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{at,hit:dockHit(at),from:tree.scrollLeft}});return}
+ if(session&&(seen.some(o=>o!==h&&o.pin&&o.dock)||(dockOwner?.pin&&now-dockOwner.at<HAND.lost))){h.pin=true;h.spent=true;return}
+ if(session){dockOwner=h;const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{owner:session,at,hit:dockHit(at),from:tree.scrollLeft}});return}
  h.dock=null
  const pc=handMouse(),from=openAim(h,now)
  const e=aimed(h,pc?from:h)
@@ -1624,8 +1693,8 @@ function release(h,now){
  h.pin=false;busy=false;$('spot').className='';for(const o of S)o.e.classList.remove('drop')
  const m=h.mouse;dropMouse(h)
  if(h.dock){const d=h.dock;h.dock=null;if(d.lift){endLift(h.spent?null:h);return}
-  if(h.spent||d.moved||!session)return
-  h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();return}
+  if(h.spent||d.moved||!session||d.owner!==session||dockOwner!==h)return
+  h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?(tree.classList.contains('halo')?null:dockHit(d.at)):d.hit;if(hit==='outside')dismissApps();else hit?.click();return}
  {const x=h.x1;h.x1=null;if(x){holdX();if(!h.spent)hint('Hold the ✕ for a second to close '+x.s.n);return}}
  if(h.spent){if(h.corner?.hold)sized(h.corner);return}
  if(m){if(m.kind==='tap'){h.flash=now+HAND.flash;tell('click',m.at)};return}
@@ -1647,8 +1716,8 @@ function trace(){
  const W=room.clientWidth,H=room.clientHeight,q=WATCH?3:Math.min(2,devicePixelRatio||1)
  ink.canvas.width=W*q;ink.canvas.height=H*q;ink.canvas.style.width=W+'px';ink.canvas.style.height=H+'px';ink.scale(q,q);ink.lineCap=ink.lineJoin='round'
  for(const h of drawn){
-  for(const[c,w]of[['#0c1420aa',8],[h.pin?'#66e3cb':h.on?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...h.pt[i]):ink.moveTo(...h.pt[i]));ink.stroke()}}
-  const[x,y]=h.at;ink.beginPath();ink.arc(x,y,h.radius??(h.pin?9:15),0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();(h.flash??h.pin)?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
+  for(const[c,w]of[['#0c1420aa',8],[h.pin?'#ffb96d':h.on?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...h.pt[i]):ink.moveTo(...h.pt[i]));ink.stroke()}}
+  const[x,y]=h.at;ink.beginPath();ink.arc(x,y,h.radius??(h.pin?9:15),0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();(h.flash??h.pin)?(ink.fillStyle='#ffb96d',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#91efff',ink.stroke())
  }
 }
 function watch(now){
