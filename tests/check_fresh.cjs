@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const html=require('node:fs').readFileSync(__dirname+'/../senders/room/index.html','utf8')
 const code=html.slice(html.indexOf('const lanes='),html.indexOf('if(REAL){',html.indexOf('const lanes=')))
 const {taken,anew,follow,s}=Function(`
- const s={},S=[s],cur=0,document={hidden:false},shade=false,light=false,solo=false
+ const s={},S=[s],cur=0,document={hidden:false},sky=null,shade=false,light=false,solo=false
  const createImageBitmap=async()=>({close(){}})
  const fetch=async()=>{s.gone=true;return new Response('simulated')}
  const frame=()=>{},setTimeout=f=>{queueMicrotask(f);return 1}

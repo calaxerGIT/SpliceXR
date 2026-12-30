@@ -58,6 +58,10 @@ button,input{font:inherit;color:inherit}
 #eyeDot{position:fixed;pointer-events:none;z-index:100;width:22px;height:22px;border:4px solid white;box-shadow:0 0 0 4px #07111f;border-radius:50%;background:#ffb457;transform:translate(-50%,-50%)}
 .panel.eyeOutline canvas{outline:6px solid #ffb457;outline-offset:10px}
 #sky{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:none;padding:0;margin:0;background:#090f2a;color:white;touch-action:none;user-select:none;overflow:hidden}
+#sky aside:not(:empty){position:absolute;top:32%;left:50%;transform:translateX(-50%);background:#102740;color:white;padding:8px 14px;border-radius:10px;font:600 14px system-ui;pointer-events:none}
+#sky nav{position:absolute;display:grid;gap:5px;top:50%;left:max(5px,env(safe-area-inset-left));transform:translateY(-50%)}
+#sky nav button{font-size:12px;padding:0 9px}
+#sky button:disabled{opacity:.55}
 #sky canvas{display:block;position:absolute;inset:0}
 #sky :is(header,footer,output,strong){display:flex;position:absolute;left:50%;transform:translateX(-50%);gap:5px;white-space:nowrap;padding:4px;border-radius:20px;background:#102740eb;font:600 13px system-ui}
 #sky header{top:max(6px,env(safe-area-inset-top))}
@@ -234,39 +238,98 @@ function build(s){
  const b=document.createElement('button');b.textContent=s.n;b.onclick=()=>openOne(S.indexOf(s));$('go').append(b);s.b=b
 }
 let sky=null
-function closeSky(){
+function gameMessage(text){
  if(!sky)return
- const {panel,view}=sky
+ const note=sky.panel.querySelector('aside')
+ note.textContent=text
+ clearTimeout(sky.timer)
+ sky.timer=setTimeout(()=>note.textContent='',4000)
+}
+function gameControl(on){
+ sky.view?.input.cancel()
+ sky.enabled=on
+ sky.panel.querySelector('[data-hands]').setAttribute('aria-pressed',on)
+ gameMessage(on?'Game hands on':'Game hands off')
+}
+async function gameHands(session){
+ if(firm)return gameMessage('Return to the room and unlock hands first.')
+ if(wanted)return gameControl(!session.enabled)
+ if(session.starting)return
+ session.starting=true
+ try{
+  gameMessage('Starting hand tracking…')
+  if(!moving)await moveOn(false,session)
+  if(sky!==session)return
+  if(!stream&&!await camOn('user',session)){
+   if(sky===session)gameMessage('Camera unavailable. Check camera permission or use touch.')
+   return
+  }
+  if(sky!==session)return
+  await load()
+  if(sky!==session)return
+  wanted=true
+  gameControl(true)
+ }catch(e){
+  if(sky===session)gameMessage('Hand tracking could not start. Use touch.')
+ }finally{session.starting=false}
+}
+function closeSky(exitHand){
+ if(!sky)return
+ const {panel,view,timer,observer,wasWanted,wasMoving,hadCamera}=sky
+ clearTimeout(timer)
+ observer.disconnect()
  view?.dispose()
  panel.close()
  panel.remove()
  sky=null
- seen=[]
+ if(!wasWanted){
+  wanted=false
+  $('hh').textContent=paused
+ }
+ if(!hadCamera&&stream){
+  stream.getTracks().forEach(t=>t.stop())
+  stream=null
+  $('cam').srcObject=null
+  camUI()
+ }
+ if(!wasMoving&&moving){
+  moving=false
+  removeEventListener('deviceorientation',turned)
+  pair('bydrag','bymove',false)
+ }
+ // Consume the entire exit pinch, including any frames after the dialog closes.
+ seen=exitHand?[Object.assign(exitHand,{sent:true,spent:true,wait:true,near:exitHand.at})]:[]
  base=null
  sight=null
  for(const s of new Set([...S,...pops.values(),discord]))s?.wake?.()
 }
 async function openSky(){
  if(sky||WATCH||shade)return
- if(sending||line.length){hint("Finishing the previous action…");return}
  dismissApps()
  window.hideWrist?.()
  stopFit()
  letGo(true)
+ // letGo may queue mouse-up or tab-cancel behind a request already in flight.
+ // Keep the game closed until pump has delivered those releases.
+ if(sending||line.length){hint('Finishing the previous action. Tap Games again.');return}
  const panel=document.createElement('dialog')
  panel.id='sky'
  panel.setAttribute('aria-label','Sky Lobbers')
- panel.innerHTML=`<header><button>Room</button><button>Hands</button><button>Hide everything</button></header>
- <output></output><strong>Loading Sky Lobbers…</strong><footer></footer><i hidden></i>`
- const session=sky={panel}
+ panel.innerHTML=`<header><button>Room</button><button data-hands>Hands</button><button>Hide everything</button></header>
+ <output></output><strong>Loading Sky Lobbers…</strong><footer></footer><aside role="status"></aside><i hidden></i>`
+ const observer=new MutationObserver(()=>{
+  if(sky?.panel===panel)gameMessage(recovering?'Reconnecting to the room…':'Room connected')
+ })
+ observer.observe(reconnectNote,{attributes:true,attributeFilter:['hidden']})
+ const session=sky={panel,observer,enabled:active,wasWanted:wanted,hadCamera:!!stream,wasMoving:moving}
  document.body.append(panel)
  panel.showModal()
  panel.oncancel=e=>{e.preventDefault();closeSky()}
  const [back,hands,hide]=panel.querySelectorAll('button')
- back.onclick=closeSky
+ back.onclick=()=>closeSky()
  hide.onclick=()=>setShade(true)
  hands.setAttribute('aria-pressed',active)
- hands.onclick=()=>wanted?control(!active,true):handMode(1)
+ hands.onclick=()=>gameHands(session)
  for(const s of new Set([...S,...pops.values(),discord])){
   s?.request?.abort()
   s?.extra?.forEach(c=>c.abort())
@@ -274,7 +337,7 @@ async function openSky(){
  try{
   const module=await import('/game/view/sky.js')
   if(session!==sky)return
-  session.view=module.mount(panel,{filter:(p,h,v,t)=>({
+  session.view=module.mount(panel,{message:gameMessage,filter:(p,h,v,t)=>({
    h:toward(p?.h,h,p?.h.pos??h,t),
    v:toward(p?.v,v,p?.v.pos??v,t)
   })})
@@ -1245,7 +1308,7 @@ function closeOne(keep){
  layout()
 }
 let leaving=false
-function hint(t){$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,Math.max(2200,t.length*45))}
+function hint(t){if(sky)return gameMessage(t);$('tip').textContent=t;$('tip').hidden=false;clearTimeout(tipping);tipping=setTimeout(()=>$('tip').hidden=true,Math.max(2200,t.length*45))}
 let painted=null,paintStyle=''
 function paint(){ // the opened screen, fitted to the space
  if(!solo)return
@@ -1334,7 +1397,7 @@ function tell(kind,p,more,slot=S[cur].slot??cur){ // what is held on one screen 
 async function pump(){
  let refused=false
  sending=true
- while(line.length){if(sky){line.length=0;break}const e=line.shift()
+ while(line.length){const e=line.shift()
   for(const k of['dx','dy'])if(k in e)e[k]=Math.max(-2400,Math.min(2400,Math.round(e[k])))
   try{const r=await fetch('/mouse',{method:'POST',headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(e),keepalive:['up','tabend','tabcancel'].includes(e.kind),redirect:'error',signal:AbortSignal.timeout(4000)}) // letting go must arrive even when the page closes
    if(r.status===409){const why=(await r.json().catch(()=>({}))).why
@@ -1582,18 +1645,18 @@ async function widest(want){
  }catch(e){console.warn(e)}
  return got
 }
-async function camOn(want){
+async function camOn(want,owner){
  if(stream&&facing===want&&stream.getVideoTracks()[0]?.readyState==='live')return true
  const old=stream; // Safari runs one camera at a time, so let go of the first before asking for the other
  if(old){old.getVideoTracks()[0].onended=null;old.getTracks().forEach(t=>t.stop());stream=null}
  keep('splice-ask','camera');$('ch').textContent='Waiting for permission. If the page reloads, tap the camera button again.'
  try{
   const got=await widest(want)
-  if(stream){got.getTracks().forEach(t=>t.stop());return}
+  if(stream||owner&&owner!==sky){got.getTracks().forEach(t=>t.stop());return}
   stream=got;facing=want;$('nocam').hidden=true;got.getVideoTracks()[0].onended=()=>{letGo(true);resumeCamera()}
   $('cam').srcObject=got;camUI();await $('cam').play().catch(()=>{});keep('splice-ask',null)
   $('ch').textContent='Lens in use: '+lens2+'. The picture stays on your phone and is not saved.';return true
- }catch(e){camOff()
+ }catch(e){if(owner&&owner!==sky)return false;camOff()
   if(e.name!=='NotFoundError')blocked()
   $('ch').textContent=(e.name==='NotFoundError'?'No camera was found on this device.':'The camera is not available here, or was not allowed. '+elsewhere)+' ('+(e.name||'unknown')+')'}
 }
@@ -1637,7 +1700,7 @@ function moveOff(text){moving=false;base=null;removeEventListener('deviceorienta
  yaw=Math.max(-60,Math.min(60,yaw));pitch=Math.max(-32,Math.min(30,pitch));view()}
 $('bydrag').onclick=()=>{forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')}
 $('bymove').onclick=()=>{forHands=false;return moveOn(true)}
-async function moveOn(turnTo){
+async function moveOn(turnTo,owner){
  if(moving)return
  const no='Movement is not available here, or was not allowed. '+elsewhere,D=window.DeviceOrientationEvent
  keep('splice-ask','move');$('mh').textContent='Waiting for permission. If the page reloads, tap Move my phone again.'
@@ -1646,10 +1709,11 @@ async function moveOn(turnTo){
   let ok=!D?.requestPermission||await D.requestPermission().then(x=>x==='granted').catch(()=>false)
   if(perms){const got=await perms.request(['motion']);if(got===false)ok=false
    else if(!ok&&D?.requestPermission)ok=await D.requestPermission().then(x=>x==='granted').catch(()=>false)}
-  if(!ok){moveOff(no);return}
- }catch{moveOff(no);return}
+  if(owner&&owner!==sky)return
+  if(!ok){if(owner)gameMessage('Motion unavailable. Drag the view to turn.');else moveOff(no);return}
+ }catch{if(!owner)moveOff(no);else if(owner===sky)gameMessage('Motion unavailable. Drag the view to turn.');return}
  if(turnTo)aim(S[cur]);moving=true;base=null;heard=0;addEventListener('deviceorientation',turned);pair('bydrag','bymove',true)
- setTimeout(()=>{if(moving&&!heard)moveOff(no);else if(moving){keep('splice-ask',null);$('mh').textContent='Turn your phone to look around. Tap Fit to bring all the screens to where the phone is pointing. Drag to bring a screen in front of you, or tap one to open it.'}},1500)
+ setTimeout(()=>{if(owner&&owner!==sky)return;if(moving&&!heard)moveOff(no);else if(moving){keep('splice-ask',null);$('mh').textContent='Turn your phone to look around. Tap Fit to bring all the screens to where the phone is pointing. Drag to bring a screen in front of you, or tap one to open it.'}},1500)
 }
 // Hands. The model runs in the page. Each hand becomes one pointer that is either open or pinched.
 let finder=null,seen=[],two=null,lastRun=0,lastFrame=-1
@@ -1661,8 +1725,6 @@ const paused='Hand control is off. Raise your middle finger to the camera, or ta
 // Hands are always drawn, but they only act on the screens while control is on.
 let active=false,flip={from:0,last:-1e9,done:false}
 function control(on,quiet){
- sky?.view?.input.cancel()
- if(sky)sky.panel.querySelectorAll('button')[1].setAttribute('aria-pressed',on)
  const pc=solo&&!!S[cur].live&&!!window.spliceControl
  if(on&&locked)lock(false)
  seen.forEach(h=>{h.spent=true;release(h);h.wait=true});two=null;busy=false;paths=[];active=on
@@ -1682,7 +1744,11 @@ function flipped(up,now){ // true once each time the finger is held up, however 
  return false}
 async function load(){
  if(finder)return
- const say=n=>$('hh').textContent='Loading hand tracking'+(n?', '+n+' of 8 MB':'')+'…'
+ const say=n=>{
+  const text='Loading hand tracking'+(n?', '+n+' of 8 MB':'')
+  if(sky)gameMessage(text)
+  else $('hh').textContent=text
+ }+'…'
  say()
  const at=n=>new URL('hands/'+n,location.href.split('#')[0].split('?')[0]).href
  const[lib,model]=await Promise.all([import('./hands/vision.js'),(async()=>{
@@ -1904,11 +1970,11 @@ function readHands(list,now){
   const little=Math.hypot(q[4].x-q[20].x,q[4].y-q[20].y,(q[4].z-q[20].z)*.25)/palm
   if(sky){
    const input=sky.view?.input
-   if(mid||h.wait||!active||firm){input?.cancelHand();continue}
+   if(mid||h.wait||!sky.enabled||firm){input?.cancelHand();continue}
    if(little<.38&&pinkyTouch(q,little*palm)){
     input?.cancelHand()
     h.little||=now
-    if(h.vote<0&&now-h.little>=60){closeSky();return}
+    if(h.vote<0&&now-h.little>=60){closeSky(h);return}
     continue
    }
    h.little=0
@@ -1945,7 +2011,7 @@ function readHands(list,now){
  }
  for(const o of left)if(now-o.at<HAND.lost){o.contact=null;o.openPose=null;seen.push(o)}else{o.spent=true;release(o,now)} // forgive a few missed frames
  if(sky){
-  if(flipped(up,now))control(!active,true)
+  if(flipped(up,now))gameControl(!sky.enabled)
   return
  }
  if(flipped(up,now)){control(!active);show();return}

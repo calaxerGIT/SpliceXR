@@ -16,10 +16,19 @@ export function controls(view) {
     const dx = x - drag.x, dy = y - drag.y
     const distance = Math.hypot(dx, dy)
     if (drag.hit === 'actor') {
+      // Hold at the chosen distance to lock power, then adjust pitch and yaw.
+      if (distance < 18) {
+        drag.power = null
+        drag.anchor = null
+      } else if (!drag.anchor || Math.abs(distance-drag.anchor.distance)>7) {
+        drag.anchor = {distance,t}
+      }
+      const power = Math.min(1, distance / Math.min(145,innerHeight*.25))
+      if (drag.anchor && t-drag.anchor.t >= 300) drag.power ??= power
       const aim = distance < 18 ? null : {
         yaw: view.heading() + dx * .009,
-        pitch: Math.max(.08, Math.min(1.48, .62 + dy * .006)),
-        power: Math.min(1, distance / Math.min(145,innerHeight*.25))
+        pitch: Math.max(-Math.PI/2, Math.min(Math.PI/2, -.42 + dy * .015)),
+        power: drag.power ?? power
       }
       drag.samples.push({t, aim})
       if (drag.samples.length > 24) drag.samples.shift()
@@ -45,6 +54,10 @@ export function controls(view) {
     } else if (hit) view.walk(hit)
   }
   function tick(t) {
+    // Touch delivers no move events during a stationary hold.
+    if (drag?.anchor && !drag.power && t-drag.anchor.t>=300) {
+      drag.power=drag.samples.at(-1)?.aim?.power
+    }
     if (t-lastSeen > 250) {
       if (drag?.id === 'hand') cancel()
       armed = false
@@ -66,5 +79,5 @@ export function controls(view) {
     }
   }
   const cancelHand = () => { armed=false; if (drag?.id==='hand') cancel() }
-  return {cancelHand, begin, move, end, hand, tick, cancel, frozen:()=>drag?.hit === 'actor'}
+  return {powerLocked:()=>!!drag?.power, cancelHand, begin, move, end, hand, tick, cancel, frozen:()=>drag?.hit === 'actor'}
 }

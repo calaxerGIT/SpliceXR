@@ -6,7 +6,7 @@ const section=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);assert(i>=0&&j
 const source=section('const reach=(q','async function load()')+section('const far=','const reachSlider')+section('let paths=[]','const HAND=')+
  section('const HAND=','// The button under a hand')+section('function press(h,now)','const BONES')+section('function dropTab(h)','function pointing()')
 function page(w,h,handed){return Function('W','H','handed',`
- let seen=[],two=null,busy=false,handRuns=0,shade=false,firm=false,active=true,session=null,flip={from:0,last:-1e9,done:false},
+ let seen=[],two=null,busy=false,handRuns=0,sky=null,shade=false,firm=false,active=true,session=null,flip={from:0,last:-1e9,done:false},
  solo=true,yaw=0,pitch=0,sx=0,sy=0,sz=1,cur=0,backs=0,toggles=0
  const out=[],S=[{n:'A',e:{classList:{remove(){}}}}],document={elementsFromPoint:()=>[]},control=()=>toggles++
  const $=()=>({videoWidth:W,videoHeight:H}),handMouse=()=>solo,inside=()=>true,setTimeout=()=>{},hint=t=>{if(/fitted/.test(t))backs++},paint=()=>{},seeAll=()=>{},

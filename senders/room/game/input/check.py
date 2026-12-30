@@ -9,7 +9,7 @@ window.testSky={readHands,turned,tell,setShade,openSky,closeSky,
  setup(){
   handed=1;active=true;moving=true;facing='user';reachMargin=0
   Object.defineProperties($('cam'),{videoWidth:{value:852},videoHeight:{value:393}})
- },get sky(){return sky},get active(){return active},
+ },get sky(){return sky},get active(){return sky?.enabled??active},
  camera(x,y){
    const {width,height}=room.getBoundingClientRect()
    const k=Math.max(width/852,height/393)
@@ -32,6 +32,8 @@ with sync_playwright() as p:
             file = rules / path.split("/")[-1] if path.startswith("game/rules/") else Path("room") / path
             body = file.read_text()
             if path.endswith("/sky.js"):
+                # Stable terrain only in this fixture. Real games use fresh seeds.
+                body = body.replace("crypto.getRandomValues(new Uint32Array(1))[0]", "7")
                 body = body.replace("return {input,turn,dispose", "return {input,turn,project,state,land,get yaw(){return yaw},get aim(){return aim},dispose")
             r.fulfill(content_type="text/javascript",body=body)
         else:

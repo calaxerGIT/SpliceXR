@@ -13,7 +13,7 @@ const source=section('const HAND=', 'function readHands')+
  section('function tell(kind','async function pump()')
 function setup(){
  return Function(`
- let enabled=true,seen=[],two=null,busy=false,handRuns=0,shade=false,firm=false,active=true,session=null,
+ let enabled=true,seen=[],two=null,busy=false,handRuns=0,sky=null,shade=false,firm=false,active=true,session=null,
  solo=true,handed=2,yaw=0,pitch=0,sx=0,sy=0,cur=0,sending=true,recovering=false,lostAt=-1e9
  // In a browser window always exists, and the wrist player hangs its watchFrame on it only when it is served with the page.
  const window={}

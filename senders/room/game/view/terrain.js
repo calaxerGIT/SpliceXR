@@ -70,5 +70,13 @@ export function terrain(scene, grid) {
     meshes.set(id,mesh)
   }
   for (let i=0;i<cx*cy*cz;i++) rebuild(i)
-  return {rebuild,meshes}
+  function dispose() {
+    for (const mesh of meshes.values()) {
+      scene.remove(mesh)
+      mesh.geometry.dispose()
+    }
+    meshes.clear()
+    material.dispose()
+  }
+  return {rebuild,meshes,dispose}
 }

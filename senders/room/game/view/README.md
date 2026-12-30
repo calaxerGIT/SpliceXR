@@ -4,6 +4,19 @@ Three.js 0.160.1 comes from the npm release tarball, unchanged
 (`package/build/three.module.min.js` and `package/LICENSE`, here as THREE-LICENSE).
 Only opening Games loads the local modules. The sender serves a fixed list under
 the phone login check. Rules are maintained separately on claude/game-rules.
+Use a39a49d or later for computer difficulty and alternating first turns.
+
+## Playing
+
+Pull farther to increase power. Hold at the desired distance for 300 ms until
+**Locked** appears. Now slide sideways to turn or vertically to change elevation
+without changing power. Slide up for a downward shot. Return to the starting
+point to cancel, or release to fire. The distance beside the angle is the
+horizontal range to the end of the preview.
+
+**End turn** hands play to the computer. The difficulty button cycles through
+Easy, Normal and Hard for the next game. **New game** replaces the current
+match, changes the islands and alternates which team goes first.
 
 From senders, run `python room/game/input/check.py` with Playwright.
 CHROMIUM selects an existing Chromium executable. RULES can point to the

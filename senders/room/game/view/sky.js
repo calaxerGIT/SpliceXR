@@ -4,7 +4,10 @@ import {createGame,command,preview,step,LABELS} from '../rules/index.js'
 import {terrain} from './terrain.js'
 
 export function mount(root, room) {
-  const state=createGame({seed:7,teams:[{name:'Blue'},{name:'Coral',computer:true}]})
+  let first=0, level='easy'
+  const create=()=>createGame({seed:crypto.getRandomValues(new Uint32Array(1))[0],first,
+    teams:[{name:'Blue'},{name:'Red',computer:true,level}]})
+  let state=create()
   const unit=()=>state.units.find(u=>u.id===state.active) || state.units[0]
   const playable=()=>state.phase==='aim' && !state.teams[unit().team].computer
   const fire=aim=>({type:'fire',id:state.active,...aim})
@@ -37,7 +40,7 @@ export function mount(root, room) {
   planet.add(belt)
   sky.add(planet)
   planet.position.set(69,-3,24)
-  const land=terrain(scene,state.terrain)
+  let land=terrain(scene,state.terrain)
   function orb(radius,color) {
     const obj=new T.Mesh(new T.SphereGeometry(radius,16,12),new T.MeshLambertMaterial({color}))
     scene.add(obj)
@@ -45,7 +48,7 @@ export function mount(root, room) {
   }
   const actors=state.units.map(u=>{
     const body=orb(.51,u.team ? 0xf53d26 : 0x1752eb), visor=orb(.32,0x132548)
-    body.scale.y=1.12
+    body.scale.set(.64,1.12,.64)
     for (const side of [-1,1]) {
       const boot=orb(.18,0x17233f)
       body.add(boot)
@@ -75,7 +78,14 @@ export function mount(root, room) {
   ring.rotation.x=Math.PI/2
   const ball=orb(.22,0x17243d), blast=orb(1,0xffb127)
   blast.material.transparent=true
-  const line=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0x82ffff}))
+  // The rules cap flight at 1800 steps and sample the preview every third step.
+  // Reuse one GPU buffer while dragging instead of reallocating every hand frame.
+  const path=new T.BufferGeometry()
+  const points=new T.BufferAttribute(new Float32Array(3*604),3).setUsage(T.DynamicDrawUsage)
+  path.setAttribute('position',points)
+  const line=new T.Line(path,new T.LineBasicMaterial({color:0x82ffff}))
+  line.frustumCulled=false
+  let range=0
   scene.add(line,ring)
   let yaw=0, desired=0, tilt=.31, aim, burst=0, lastTurn=-1
   const focus=new T.Vector3(), offset=new T.Vector3(), target=new T.Vector3()
@@ -93,6 +103,39 @@ export function mount(root, room) {
     b.onclick=()=>{if (!input.frozen()) send({type:'weapon',name})}
     get('footer').append(b)
     return b
+  })
+  const menu=document.createElement('nav')
+  root.append(menu)
+  function option(title,run) {
+    const button=document.createElement('button')
+    button.textContent=title
+    button.onclick=run
+    menu.append(button)
+    return button
+  }
+  const difficulty=option('Easy',()=>{
+    if (input.frozen()) return
+    level={easy:'normal',normal:'hard',hard:'easy'}[level]
+    difficulty.textContent=level[0].toUpperCase()+level.slice(1)
+    room.message('Next game · '+difficulty.textContent)
+  })
+  const endTurn=option('End turn',()=>{
+    if (input.frozen()) return
+    input.cancel()
+    send({type:'endTurn'})
+  })
+  option('New game',()=>{
+    if (input.frozen()) return
+    input.cancel()
+    land.dispose()
+    first=1-first
+    state=create()
+    land=terrain(scene,state.terrain)
+    lastTurn=-1
+    burst=accumulator=0
+    tilt=.31
+    smooth=null
+    room.message(difficulty.textContent+" · "+state.teams[first].name+" starts")
   })
   const actor=()=>actors[state.units.indexOf(unit())]
   function project() {
@@ -117,8 +160,13 @@ export function mount(root, room) {
       aim=value
       line.visible=!!aim
       if (!aim) return
-      line.geometry.dispose()
-      line.geometry=new T.BufferGeometry().setFromPoints(preview(state,fire(aim)))
+      const arc=preview(state,fire(aim))
+      const count=Math.min(points.count,arc.length)
+      const last=arc.at(-1)
+      range=last ? Math.hypot(last.x-unit().x,last.z-unit().z) : 0
+      for (let i=0;i<count;i++) points.setXYZ(i,arc[i].x,arc[i].y,arc[i].z)
+      path.setDrawRange(0,count)
+      points.needsUpdate=true
     },
     heading:()=>yaw+Math.PI,
     look(dx,dy) {
@@ -135,7 +183,7 @@ export function mount(root, room) {
   canvas.onpointermove=e=>input.move(e.pointerId,e.clientX,e.clientY,e.timeStamp)
   canvas.onpointerup=e=>input.end(e.pointerId,e.timeStamp)
   canvas.onpointercancel=input.cancel
-  let previous, smooth
+  let previous, smooth, impact
   function turn(h,v,t) {
     if (smooth && t<=smooth.h.time) return
     const next=room.filter(smooth,h,v,t)
@@ -158,6 +206,7 @@ export function mount(root, room) {
       for (const event of step(state)) {
         if (event.type==='terrainChanged') for (const id of event.chunks) changed.add(id)
         if (event.type==='exploded') {
+          impact=new T.Vector3().copy(event)
           blast.position.copy(event)
           blast.userData.radius=event.radius
           burst=.45
@@ -186,11 +235,14 @@ export function mount(root, room) {
     const initial=lastTurn===-1
     if (lastTurn!==state.turn) {
       input.cancel()
+      impact=null
       lastTurn=state.turn
       const enemy=state.units.find(u=>u.alive && u.team!==unit().team)
       if (enemy) desired=Math.atan2(unit().x-enemy.x,unit().z-enemy.z)
       if (initial) yaw=desired
     }
+    const disabled=!playable()
+    if (endTurn.disabled!==disabled) endTurn.disabled=disabled
     ring.visible=playable()
     ring.position.copy(actor().position).y-=.65
     ball.visible=!!shot
@@ -202,7 +254,7 @@ export function mount(root, room) {
       target.copy(actor().position)
       target.x-=Math.sin(yaw)*2.5
       target.z-=Math.cos(yaw)*2.5
-      if (shot && !reduced.matches) target.copy(shot)
+      if (!reduced.matches && (shot || impact)) target.copy(shot || impact)
       focus.lerp(target,blend)
       offset.setFromSphericalCoords(10,Math.PI/2-tilt,yaw)
       camera.position.copy(focus).add(offset)
@@ -223,10 +275,10 @@ export function mount(root, room) {
     const angle=Math.atan2(state.wind.z,state.wind.x)+yaw
     arrow.style.transform='rotate('+angle+'rad)'
     const hp=team=>state.units.filter(u=>u.team===team).map(u=>u.health).join('·')
-    label(health,`Blue ${hp(0)} | Coral ${hp(1)}`)
+    label(health,`Blue ${hp(0)} | Red ${hp(1)}`)
     label(clock,`${wind.toFixed(1)} | ${Math.ceil(state.ticksLeft/60)}s · ${fps} fps`)
     label(action,state.phase==='over' ? (state.winner==null?'Draw':state.teams[state.winner].name+' wins') :
-      aim ? `${Math.round(aim.power*100)}%  ·  ${Math.round(aim.pitch*180/Math.PI)}°` :
+      aim ? `${input.powerLocked()?"Locked ":""}${Math.round(aim.power*100)}%  ·  ${Math.round(aim.pitch*180/Math.PI)}° · ${range.toFixed(1)} m` :
       shot ? 'In flight' : state.teams[unit().team].name+(playable()?' • Pull the robot to aim':' • Waiting'))
     weapons.forEach(b=>{
       const selected=b.dataset.weapon===unit().weapon
@@ -237,6 +289,7 @@ export function mount(root, room) {
   render(performance.now())
   return {input,turn,dispose(){
     cancelAnimationFrame(frame)
+    land.dispose()
     scene.traverse(o=>{
       o.geometry?.dispose()
       o.material?.dispose()
