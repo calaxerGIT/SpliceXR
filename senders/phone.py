@@ -56,7 +56,7 @@ TYPES = {"face_landmarker.task": "application/octet-stream", "vision.js": "text/
          "LICENSE.txt": "text/plain; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8"}
 
 GAME = {f"/game/{name}.js" for name in (
-    "rules/index", "rules/settings", "rules/math", "rules/terrain", "rules/bodies", "rules/shots", "rules/bot", "rules/paths",
+    "rules/index", "rules/settings", "rules/math", "rules/terrain", "rules/bodies", "rules/shots", "rules/bot", "rules/paths", "rules/stations", "rules/wood",
     "input/pull", "view/three.module.min", "view/sky", "view/terrain",
     "view/shapes", "view/effects", "view/sound", "view/skins/warfare/skin")}
 

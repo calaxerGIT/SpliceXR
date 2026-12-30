@@ -42,13 +42,14 @@ test("maps have levels, most of them can be walked, and the rest needs the jet p
   }
 })
 
-test("nobody can hide: soldiers start where the other side can hit them, and only tunnels give full cover", () => {
+test("nobody can hide: soldiers start where the other side can hit them, and no place gives full cover", () => {
   const hits = (game, from, to) => {
     const yaw = Math.atan2(to.x-from.x, to.z-from.z), alone = {...game, wind: {x: 0, z: 0}, units: []}
-    for (let pitch = -.3; pitch < 1.45; pitch += .12) for (let power = .3; power <= 1.001; power += .035) {
-      const h = trace(alone, {...from, weapon: "rocket"}, {yaw, pitch, power})
-      if (h.end !== "out" && reach(to, h.x, h.y, h.z) < 1.6) return true
-    }
+    for (const [turns, rise, more] of [[[0], .12, .035], [[0, -.04, .04], .1, .03]])       // a quick look, then a finer one
+      for (const turn of turns) for (let pitch = -.3; pitch < 1.45; pitch += rise) for (let power = .3; power <= 1.001; power += more) {
+        const h = trace(alone, {...from, weapon: "rocket"}, {yaw: yaw+turn, pitch, power})
+        if (h.end !== "out" && reach(to, h.x, h.y, h.z) < 1.6) return true
+      }
     return false
   }
   for (let seed = 0; seed < 12; seed++) {
@@ -56,8 +57,9 @@ test("nobody can hide: soldiers start where the other side can hit them, and onl
     for (const u of game.units) assert.ok(foes(u).some(f => hits(game, f, u)), `seed ${seed}: ${u.id} cannot be hit`)
     if (seed > 2) continue
     const spots = places(game.terrain).filter(p => p.x < -3), safe = spots.filter(p => !foes(game.units[0]).some(f => hits(game, f, {...game.units[0], ...p})))
-    const open = safe.filter(p => !(Math.abs(-p.x-game.terrain.plan.road.u) < 3 && p.y < 8))
-    assert.ok(open.length/spots.length < .04, `seed ${seed}: safe at ${JSON.stringify(open)}`)
+    const road = spots.filter(p => Math.abs(-p.x-game.terrain.plan.road.u) < 1.5 && p.y < 8 && Math.abs(p.z) < 7)
+    assert.ok(road.length > 2 && !road.some(p => safe.includes(p)), `seed ${seed}: the road hides ${JSON.stringify(safe)}`)
+    assert.ok(safe.length/spots.length < .04, `seed ${seed}: safe at ${JSON.stringify(safe)}`)
   }
 })
 

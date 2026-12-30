@@ -1,6 +1,8 @@
 import * as T from './three.module.min.js'
 import {controls} from '../input/pull.js'
 import {createGame,command,preview,step} from '../rules/index.js'
+import {gun,near,ready,stationOf} from '../rules/stations.js'
+import {WEAPONS} from '../rules/settings.js'
 import {terrain} from './terrain.js'
 import {STEPS,effects,governor} from './effects.js'
 import {sound} from './sound.js'
@@ -40,7 +42,7 @@ export async function mount(root, room) {
     parent.append(e)
     return e
   }
-  let fort=skin.base?.(scene,land.solid,state.terrain.plan)
+  let fort=skin.base?.(scene,land.solid,state.terrain.plan,state.wood)
   const shade=new T.CircleGeometry(.46,20).rotateX(-Math.PI/2)
   const shadeMaterial=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.2,depthWrite:false})
   const actors=state.units.map(u=>{
@@ -53,10 +55,21 @@ export async function mount(root, room) {
     scene.add(model.root)
     return {...model,shadow,mark,bar,hurt,stride:0,hurtFor:0}
   })
+  const guns=state.stations.map(s=>{          // every map has the same big weapons, in the same order
+    const model=skin.station(s.weapon), tag=element('tag',root,'div')
+    scene.add(model.root)
+    return {...model,id:s.id,tag}
+  })
+  const big=()=>!!WEAPONS[unit().weapon].station
   const ring=new T.Mesh(new T.TorusGeometry(.72,.045,6,32),new T.MeshBasicMaterial({color:skin.aim.active,toneMapped:false}))
   ring.rotation.x=Math.PI/2
   const shots=skin.shots()
-  for (const model of Object.values(shots)) { model.visible=false; model.castShadow=true; scene.add(model) }
+  for (const [name,model] of Object.entries(shots)) {
+    model.visible=false
+    model.castShadow=true
+    shots[name]=Array.from({length:WEAPONS[name].fan?.length||1},(_,i)=>i ? model.clone() : model)
+    scene.add(...shots[name])
+  }
   const fx=effects(scene,skin.effects,()=>reduced.matches), audio=sound(skin.sounds)
   const wake=()=>audio.wake()     // iPhones allow sound only from inside a finished tap
   root.addEventListener('pointerup',wake)
@@ -88,15 +101,26 @@ export async function mount(root, room) {
     element('',scan,'b').textContent=state.teams[team].name
     scan.lastChild.onanimationend=()=>scan.remove()
   }
-  const weapons=['rocket','grenade','digger'].map(name=>{
+  const weapons=Object.keys(WEAPONS).map(name=>{
     const b=document.createElement('button')
     b.dataset.weapon=name
     b.innerHTML=skin.icons[name]
     b.append(words.weapons[name])
-    b.onclick=()=>{if (!input.frozen()) send({type:'weapon',name})}
+    if (WEAPONS[name].station) b.dataset.big=''
+    b.onclick=()=>{
+      const reason=!input.frozen() && send({type:'weapon',name})?.reason
+      if (reason) room.message(words.refused[reason]||'')
+    }
     get('footer').append(b)
     return b
   })
+  const grab=element('grab',root,'button')      // take, pick up or put down a big weapon
+  grab.hidden=true
+  grab.onclick=()=>{
+    if (input.frozen()) return
+    const reason=send({type:grab.dataset.act})?.reason
+    if (reason) room.message(words.refused[reason]||'')
+  }
   const menu=document.createElement('nav')
   root.append(menu)
   function option(title,run) {
@@ -136,7 +160,7 @@ export async function mount(root, room) {
     first=1-first
     state=create()
     land=terrain(scene,state.terrain,ground.level(tier))
-    fort=skin.base?.(scene,land.solid,state.terrain.plan)
+    fort=skin.base?.(scene,land.solid,state.terrain.plan,state.wood)
     backdrop.level(tier)
     lastTurn=-1
     accumulator=0
@@ -157,8 +181,10 @@ export async function mount(root, room) {
     try { localStorage.setItem('splice-sky-quality',choice) } catch {}
   })
   const actor=()=>actors[state.units.indexOf(state.phase==='over' && state.units.find(u=>u.alive) || unit())]
+  const place=new T.Vector3()
+  const handle=()=>place.copy(playable() && big() ? stationOf(state,unit()) : actor().root.position)      // what is pulled to aim
   function project() {
-    point.copy(actor().root.position)
+    point.copy(handle())
     point.y+=.8
     point.project(camera)
     return {x:(point.x+1)*canvas.clientWidth/2,y:(1-point.y)*canvas.clientHeight/2}
@@ -186,7 +212,8 @@ export async function mount(root, room) {
       const last=arc.at(-1)
       goal.visible=!!last && last.y>0
       if (last) goal.position.copy(last).y+=.08
-      range=last ? Math.hypot(last.x-unit().x,last.z-unit().z) : 0
+      const from=gun(state,unit())
+      range=last ? Math.hypot(last.x-from.x,last.z-from.z) : 0
       for (let i=0;i<count;i++) points.setXYZ(i,arc[i].x,arc[i].y,arc[i].z)
       path.setDrawRange(0,count)
       points.needsUpdate=true
@@ -217,6 +244,7 @@ export async function mount(root, room) {
     smooth=next
   }
   let shake=0, warden=governor(reached), choice='auto', ratio=1
+  let flame=0, flicker=0
   let accumulator=0, frame, width, height, frames=0, start=performance.now(), fps=0
   function setTier(name) {
     tier=name
@@ -240,15 +268,29 @@ export async function mount(root, room) {
     const {type}=event, i=state.units.findIndex(u=>u.id===event.id), u=state.units[i]
     if (type==='exploded') {
       impact=new T.Vector3().copy(event)
-      skin.effects.exploded.ring.to=event.radius
-      fx.play(type,event)
+      const look=skin.effects[event.weapon+'Blast'] ? event.weapon+'Blast' : type
+      skin.effects[look].ring.to=event.radius
+      fx.play(look,event)
+      if (look!==type) audio.play(look)
       if (!reduced.matches) shake=.32
     }
     if (type==='fired') {
       const speed=Math.hypot(event.vx,event.vy,event.vz)||1
       fx.play(type,{x:event.x+event.vx/speed*.7,y:event.y+event.vy/speed*.7,z:event.z+event.vz/speed*.7})
     }
-    if (type==='terrainChanged' && state.shots[0]?.weapon==='digger') {
+    if (event.fell) {
+      for (const at of event.fell) fx.play('fell',at)
+      audio.play('fell')
+    }
+    if (type==='wood') {
+      fort?.change(event)
+      if (event.state==='gone') fx.play('fell',event)
+    }
+    if (type==='station') {
+      if (event.what==='lost') fx.play('broken',event)
+      if (event.what==='taken') room.message(words.taken(state.teams[u.team].name,words.weapons[event.weapon]))
+    }
+    if (event.carve && state.shots.some(s=>s.bore)) {
       fx.play('dig',event.carve)
       audio.play('dig')
     }
@@ -266,7 +308,7 @@ export async function mount(root, room) {
       announce(event.team)
       if (event.turn>1 && !state.teams.some(t=>t.computer)) room.message(words.pass(state.teams[event.team].name))
     }
-    audio.play(type)
+    if (type!=='wood' || event.state==='burning') audio.play(type)
   }
   function render(now) {
     const dt=Math.min(.1,(now-(previous??now))/1000)
@@ -280,7 +322,7 @@ export async function mount(root, room) {
       for (const event of step(state)) {
         if (event.type==='terrainChanged') for (const id of event.chunks) changed.add(id)
         if (event.type==='exploded') blast=true
-        if (event.type==='terrainChanged' && blast) land.burn(event.carve)      // a tunnel is dug, not burnt
+        if (event.carve && blast) land.burn(event.carve)      // a tunnel is dug, not burnt
         happened(event)
       }
     }
@@ -308,6 +350,20 @@ export async function mount(root, room) {
       a.root.rotation.y=mine ? aim.yaw : u.yaw
       a.pose(a.stride,mine ? aim.pitch : 0)
     })
+    guns.forEach(g=>{
+      const s=state.stations.find(s=>s.id===g.id), u=s && state.units.find(u=>u.id===s.owner), mine=s && aim && big() && s.owner===state.active
+      g.root.visible=!!s
+      g.tag.hidden=true
+      if (!s) return
+      g.root.position.copy(s)
+      g.root.scale.setScalar(s.carried ? .5 : 1)
+      if (s.carried) g.root.position.set(u.x-Math.sin(u.yaw)*.55,u.y+.55,u.z-Math.cos(u.yaw)*.55)
+      g.root.rotation.y=mine ? aim.yaw : s.carried ? u.yaw : s.yaw
+      g.pose(mine ? aim.pitch : s.carried ? 1.2 : s.pitch)
+      const text=words.weapons[s.weapon]+' '+s.rounds
+      if (g.tag.textContent!==text) g.tag.textContent=text
+      g.tag.style.setProperty('--team',u ? skin.teams[u.team].css : '#fff')
+    })
     const shot=state.shots[0]
     const initial=lastTurn===-1
     if (lastTurn!==state.turn) {
@@ -326,12 +382,13 @@ export async function mount(root, room) {
     if (jet.textContent!==jets) jet.textContent=jets
     if (jet.getAttribute('aria-pressed')!==String(armed)) jet.setAttribute('aria-pressed',armed)
     ring.visible=playable()
-    ring.position.copy(actor().root.position).y+=.08
-    for (const [name,model] of Object.entries(shots)) {
-      model.visible=shot?.weapon===name
+    ring.position.copy(handle()).y+=.08
+    for (const [name,models] of Object.entries(shots)) for (const [i,model] of models.entries()) {
+      const s=state.shots[i]
+      model.visible=s?.weapon===name
       if (!model.visible) continue
-      model.position.copy(shot)
-      if (Math.hypot(shot.vx,shot.vy,shot.vz)>.5) model.lookAt(shot.x+shot.vx,shot.y+shot.vy,shot.z+shot.vz)
+      model.position.copy(s)
+      if (Math.hypot(s.vx,s.vy,s.vz)>.5) model.lookAt(s.x+s.vx,s.y+s.vy,s.z+s.vz)
       if (name==='grenade') model.rotateX(now*.012)
       if (name==='digger') model.rotateZ(now*.01)
     }
@@ -340,12 +397,18 @@ export async function mount(root, room) {
       puff=0
       fx.play('jet',{x:unit().x-Math.sin(unit().yaw)*.3,y:unit().y+.8,z:unit().z-Math.cos(unit().yaw)*.3})
     }
-    if (shot && puff>.03) { puff=0; fx.play(shot.weapon,shot) }
+    if (shot && puff>.03) { puff=0; for (const s of state.shots) fx.play(s.weapon,s) }
+    flame+=dt
+    if (flame>.05) {                           // one burning tree or bush at a time, in turn
+      const alight=state.wood.filter(w=>w.state==='burning'), w=alight[flicker++%alight.length]
+      flame=0
+      if (w) fx.play('burning',{x:w.x+(Math.random()-.5)*.6*w.size,y:w.y+(w.kind==='tree' ? .5+Math.random()*1.3 : .2)*w.size,z:w.z+(Math.random()-.5)*.6*w.size})
+    }
     if (input.frozen()) desired=yaw
     if (!input.frozen()) {
       const blend=initial || reduced.matches ? 1 : 1-Math.exp(-6*dt)
       yaw+=Math.atan2(Math.sin(desired-yaw),Math.cos(desired-yaw))*blend
-      target.copy(actor().root.position).y+=.8
+      target.copy(handle()).y+=.8
       target.x-=Math.sin(yaw)*2.5
       target.z-=Math.cos(yaw)*2.5
       if (!reduced.matches && (shot || impact && state.phase!=='over')) target.copy(shot || impact)
@@ -368,6 +431,7 @@ export async function mount(root, room) {
     let casting=changed.size
     for (const a of actors) casting+=a.root.position.x+a.root.position.y*3+a.root.position.z*7+a.root.rotation.y*11+a.stride*13+a.root.visible*17
     for (const s of state.shots) casting+=s.x*19+s.y*23+s.z*29
+    for (const g of guns) casting+=g.root.position.x*37+g.root.position.y*41+g.root.position.z*43+g.root.rotation.y*47+g.root.visible*53
     casting+=aim ? aim.pitch*31 : 0
     if (casting!==cast) { cast=casting; renderer.shadowMap.needsUpdate=true }
     fx.tick(dt,shot)
@@ -383,6 +447,15 @@ export async function mount(root, room) {
       a.mark.classList.toggle('now',u.id===state.active)
       if (a.hurtFor>0 && (a.hurtFor-=dt)<=0) a.hurt.textContent=''
     })
+    for (const g of guns) {
+      if (!g.root.visible) continue
+      point.copy(g.root.position)
+      const close=point.distanceTo(camera.position)<28
+      point.y+=2
+      point.project(camera)
+      g.tag.hidden=!close || Math.abs(point.z)>1
+      if (!g.tag.hidden) g.tag.style.transform=`translate(${((point.x+1)*width/2).toFixed(1)}px,${((1-point.y)*height/2).toFixed(1)}px)`
+    }
     renderer.render(scene,camera)
     frames++
     if (now-start>=1000) {
@@ -407,11 +480,21 @@ export async function mount(root, room) {
     }
     label(action,state.phase==='over' ? (state.winner==null?words.draw:words.wins(state.teams[state.winner].name)) :
       aim ? `${input.powerLocked()?words.locked+" ":""}${Math.round(aim.power*100)}%  ·  ${Math.round(aim.pitch*180/Math.PI)}° · ${range.toFixed(1)} m` :
-      shot ? words.flight : state.phase!=='aim' ? words.settle : state.teams[unit().team].computer ? words.waiting : words.ready)
+      shot ? words.flight : state.phase!=='aim' ? words.settle : state.teams[unit().team].computer ? words.waiting : big() ? words.readyBig : words.ready)
     weapons.forEach(b=>{
-      const selected=b.dataset.weapon===unit().weapon
+      const name=b.dataset.weapon, selected=name===unit().weapon
+      if (WEAPONS[name].station) {
+        const s=stationOf(state,unit()), text=words.weapons[name]+' '+(s?.rounds??0)
+        if (b.hidden!==(s?.weapon!==name)) b.hidden=!b.hidden
+        if (b.lastChild.textContent!==text) b.lastChild.textContent=text
+        b.style.opacity=ready(state,unit(),name) ? .5 : ''
+      }
       if (b.getAttribute('aria-pressed')!==String(selected)) b.setAttribute('aria-pressed',selected)
     })
+    const own=stationOf(state,unit()), beside=near(state,unit()), act=!playable() ? '' : own?.carried ? 'place' : beside ? beside===own ? 'lift' : 'take' : ''
+    if (grab.dataset.act!==act) grab.dataset.act=act
+    if (grab.hidden!==!act) grab.hidden=!act
+    if (act) label(grab,words[act]+' '+words.weapons[(act==='place' ? own : beside).weapon])
     frame=requestAnimationFrame(render)
   }
   render(performance.now())

@@ -13,6 +13,15 @@ export const JET = {flights: 3, range: 18, speed: 7}   // flights for a whole ga
 export const WEAPONS = {
   rocket:  {speed: 24, wind: 1,   crater: 2.5, blast: 4,   damage: 50, knock: 9},
   grenade: {speed: 20, wind: .25, crater: 3,   blast: 4.5, damage: 55, knock: 10, fuse: 3, bounce: .5, grip: .8},
+  flak:    {speed: 24, wind: .8,  crater: 1,   blast: 5,   damage: 42, knock: 7, burst: 2.6},      // goes off this far above the ground
+  pulse:   {speed: 22, wind: .5,  crater: .8,  blast: 5.5, damage: 12, knock: 11},
   digger:  {speed: 20, wind: .5,  crater: 2,   blast: 3,   damage: 35, knock: 6, bore: {metres: 8, speed: 6, radius: 1.3, every: .7}},
+  // Big weapons stand on the map with a few rounds each.
+  siege:   {speed: 30, wind: .6,  crater: 4.2, blast: 6.5, damage: 75, knock: 12, station: true, rounds: 2},
+  salvo:   {speed: 26, wind: 1,   crater: 1.6, blast: 3,   damage: 22, knock: 5,  station: true, rounds: 2, fan: [-.1, -.05, 0, .05, .1]},
+  rail:    {speed: 70, wind: 0,   crater: 1.2, blast: 2.5, damage: 60, knock: 14, station: true, rounds: 3, drop: .1, bore: {metres: 5, speed: 36, radius: .9, every: .6}},
 }
+export const FIRE = {turns: 3, damage: 8, reach: 1.5, spread: 4}   // how long wood burns, and what it does each turn
+export const REACH = 2.5                         // how near a big weapon must be to take it or lift it
+export const LOOSE = 3000                       // ground cut off in pieces of fewer samples than this falls apart
 export const LEVELS = {easy: 3, normal: 1.6, hard: .7}   // how far off the computer aims

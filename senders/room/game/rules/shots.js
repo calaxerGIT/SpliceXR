@@ -24,7 +24,7 @@ export function fly(terrain, units, wind, s) {
   if (s.resting) return ""
   s.vx += wind.x*w.wind*DT
   s.vz += wind.z*w.wind*DT
-  s.vy -= GRAVITY*DT
+  s.vy -= GRAVITY*(w.drop ?? 1)*DT
   const speed = Math.sqrt(s.vx*s.vx + s.vy*s.vy + s.vz*s.vz), parts = Math.max(1, Math.ceil(speed*DT/.15)), h = DT/parts
   for (let n = 0; n < parts; n++) {
     const x = s.x, y = s.y, z = s.z
@@ -49,6 +49,7 @@ export function fly(terrain, units, wind, s) {
       if (d < .1) return "hit"
     }
   }
+  if (w.burst && s.age > 12 && s.vy < 0 && inside(terrain, s.x, s.y-w.burst, s.z) > 0) return "hit"
   return s.y < -5 || Math.abs(s.x) > 150 || Math.abs(s.z) > 150 || s.age > 1800 ? "out" : ""
 }
 

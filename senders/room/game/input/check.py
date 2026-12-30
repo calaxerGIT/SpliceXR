@@ -104,12 +104,12 @@ with sync_playwright() as p:
     }""")
     assert page.evaluate("""()=>{
       pose(426,200,'lost',15)
-      const b=document.querySelector('#sky footer button:last-child').getBoundingClientRect()
+      const b=document.querySelector('#sky [data-weapon=digger]').getBoundingClientRect()
       const x=b.left+b.width/2,y=b.top+b.height/2
       pose(x,y,'open',15);pose(x,y,'closed',5);pose(x,y,'open')
       return v.state.units[0].weapon==='digger'
     }""")
-    page.locator("#sky footer button").nth(1).tap()
+    page.locator("#sky [data-weapon=grenade]").tap()
     assert page.evaluate("v.state.units[0].weapon")=="grenade"
     assert page.evaluate("""()=>{
       pull();const a=v.aim

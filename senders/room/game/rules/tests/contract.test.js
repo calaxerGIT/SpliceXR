@@ -3,7 +3,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {createGame, command, step, preview, snapshot, restore} from "../index.js"
 
-const FIELDS = {turnStarted: ["id", "team", "turn", "wind", "seconds", "walk"], fired: ["id", "shot", "weapon", "x", "y", "z", "vx", "vy", "vz"],
+const FIELDS = {station: ["what", "station", "weapon", "id", "x", "y", "z", "rounds"], wood: ["id", "kind", "state", "x", "y", "z"],
+  turnStarted: ["id", "team", "turn", "wind", "seconds", "walk"], fired: ["id", "shot", "weapon", "x", "y", "z", "vx", "vy", "vz"],
   exploded: ["shot", "weapon", "x", "y", "z", "radius"], terrainChanged: ["chunks", "carve"], damaged: ["id", "amount", "health", "cause"],
   died: ["id", "cause"], jet: ["id", "x", "y", "z", "left"], gameOver: ["winner"]}
 test("the contract", () => {
@@ -15,7 +16,7 @@ test("the contract", () => {
   const seen = new Map(), run = (n, also = () => {}) => { for (let i = 0; i < n; i++) for (const e of step(game)) {
     assert.equal(typeof e.tick, "number")
     assert.deepEqual(e, JSON.parse(JSON.stringify(e)))
-    const want = e.type === "moved" ? e.kind === "unit" ? ["kind", "id", "x", "y", "z", "yaw", "falling"] : ["kind", "id", "weapon", "x", "y", "z"] : FIELDS[e.type]
+    const want = e.type === "moved" ? e.kind === "unit" ? ["kind", "id", "x", "y", "z", "yaw", "falling"] : ["kind", "id", "weapon", "x", "y", "z"] : e.fell ? ["chunks", "fell"] : FIELDS[e.type]
     assert.deepEqual(Object.keys(e).sort(), ["type", "tick", ...want].sort(), e.type)
     also(e)
     seen.set(e.type, (seen.get(e.type) || 0) + 1)

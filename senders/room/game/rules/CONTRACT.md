@@ -10,7 +10,7 @@ import { createGame, command, step, preview, snapshot, restore } from "./game/ru
 
 `phone.py` on every current branch serves only `/`, `/hands/*` and fixed paths. Integration must add a
 fixed list of these files, served as `text/javascript`: `index.js`, `settings.js`, `math.js`, `terrain.js`,
-`bodies.js`, `shots.js`, `bot.js`. Tests need not be served.
+`bodies.js`, `shots.js`, `stations.js`, `wood.js`, `bot.js`. Tests need not be served.
 
 ## Skin packs
 
@@ -58,14 +58,17 @@ A team with `computer: true` plays by itself inside `step`. The page sends nothi
 | --- | --- |
 | `{type: "walk", id, x, y, z}` | Walk to this place on whichever level `y` is, finding the way over ramps and through tunnels. Without `y`: walk straight towards it. A new walk replaces the old one. To stop, walk to where the unit is |
 | `{type: "jet", id, x, y, z}` | Fly to this place. Each unit has 3 flights for the whole game, each up to 18 m along its path. The turn goes on |
-| `{type: "weapon", id, name}` | `rocket`, `grenade` or `digger`. Remembered per unit |
+| `{type: "weapon", id, name}` | `rocket`, `grenade`, `flak`, `pulse` or `digger`, or the big weapon this unit owns. Remembered per unit |
+| `{type: "take", id}` | Become the owner of the nearest big weapon within 2.5 m, also one of the other team's. From then on this unit can fire it from anywhere. A unit owns one at a time |
+| `{type: "lift", id}` | Pick up the big weapon this unit owns, from within 2.5 m. It moves along and cannot fire |
+| `{type: "place", id}` | Put it down here, from this unit's next turn on |
 | `{type: "fire", id, yaw, pitch, power}` | Fires the chosen weapon. `power` 0 to 1, `pitch` -π/2 to π/2. Ends walking |
 | `{type: "endTurn", id}` | Gives up the rest of the turn |
 
 `id` is the unit's id and must be the active unit. `preview` takes the same fields as `fire`.
 
 Reasons: `bad-command`, `unknown-unit`, `game-over`, `not-your-turn`, `computer-turn`, `wrong-phase`,
-`falling`, `unknown-weapon`, `no-walk-left`, `no-route` (not reachable on foot), and for the jet pack `no-fuel`,
+`falling`, `unknown-weapon`, `no-station` (not near, or not the owner), `carried`, `too-soon`, `empty` (no rounds left), `no-walk-left`, `no-route` (not reachable on foot), and for the jet pack `no-fuel`,
 `too-far`, `blocked` (ground or a unit is in the way), `no-footing` (nothing to stand on there).
 
 A walk stops at the target, at walls, at other units, when the metres run out, and before any drop of
@@ -76,6 +79,11 @@ or hop down, `walk` and `fire` give `falling`.
 | --- | --- |
 | `rocket` | Explodes on contact. Full wind |
 | `grenade` | Bounces off the ground, passes units, explodes after 3 s. A quarter of the wind |
+| `flak` | Goes off 2.6 m above the ground on its way down, so blocks do not help. Hardly digs |
+| `pulse` | Little harm, but throws everyone near it far away. Lights no fires |
+| `siege` | Big weapon, 2 rounds. A slow heavy shell with the largest crater |
+| `salvo` | Big weapon, 2 rounds. Five rockets side by side in one shot |
+| `rail` | Big weapon, 3 rounds. Nearly straight, no wind, bores 5 m through ground |
 | `digger` | Tunnels up to 8 m straight on from where it lands, then explodes. Half the wind |
 
 Falls of more than 3 m hurt, 8 health a metre.
@@ -92,9 +100,11 @@ Results of a command arrive with the next `step`. The first `step` returns the f
 | `jet` | `id, x, y, z` (where it will land), `left` (flights) |
 | `fired` | `id, shot, weapon, x, y, z, vx, vy, vz` |
 | `exploded` | `shot, weapon, x, y, z, radius` (blast radius) |
-| `terrainChanged` | `chunks: [index, …], carve: {x, y, z, radius}` |
-| `damaged` | `id, amount, health, cause: "blast" or "fall"` |
-| `died` | `id, cause: "blast", "fall" or "lost"` (`lost` is below the islands) |
+| `terrainChanged` | `chunks: [index, …], carve: {x, y, z, radius}`, or `fell: [{x, y, z}, …]` in place of `carve` when loose ground fell apart |
+| `station` | `what: "taken", "lifted", "placed" or "lost"`, `station, weapon, id` (owner), `x, y, z, rounds` |
+| `wood` | `id, kind, state, x, y, z` when a tree or bush changes |
+| `damaged` | `id, amount, health, cause: "blast", "fall" or "fire"` |
+| `died` | `id, cause: "blast", "fall", "fire" or "lost"` (`lost` is below the islands) |
 | `gameOver` | `winner` (team index, or `null` for a draw) |
 
 A shot that leaves the world disappears without `exploded`: drop shot models that are not in `game.shots`.
@@ -112,7 +122,9 @@ game.walkLeft   metres, 12 a turn
 game.jet        what is left of a flight, or null
 game.wind       {x, z}, a push in m/s². Changes every turn
 game.teams[i]   {name, computer, level}
-game.units[i]   {id, team, x, y, z, yaw, health, alive, weapon, jets, falling}    ids a1 a2 b1 b2
+game.units[i]   {id, team, x, y, z, yaw, health, alive, weapon, jets, station (id or null), falling}    ids a1 a2 b1 b2
+game.stations[i]  {id, weapon, x, y, z, yaw, pitch, rounds, owner (unit id or null), carried, since}    big weapons on the map
+game.wood[i]    {id, kind: "tree" | "bush", x, y, z, size, turn, state: "whole" | "burning" | "burnt" | "gone"}
 game.shots[i]   {id, weapon, x, y, z, vx, vy, vz}
 game.terrain    below
 ```
@@ -134,14 +146,15 @@ terrain.cx, cy, cz    8, 4, 4 chunks. Chunk index = a + cx * (b + cy * c)
   neighbour. `terrainChanged` also lists a chunk when only its shared layer, or the one sample around it used
   for normals, changed. Rebuild exactly the listed chunks.
 - `terrain.data` is changed in place. Build all 128 chunks after `createGame` and after `restore`.
-- The map is two mirrored islands of open terraces: a low ledge with a road tunnel (about 6.6 m), main ground (11.4), a
+- The map is two mirrored islands of open terraces: a low ledge with a sunken road (about 6.6 m), main ground (11.4), a
   middle terrace (15) and a summit (19), joined by sloping paths, with a thin bridge over the gap. About 93% of standing room
-  is reachable on foot; the rest, such as the floating rocks, needs the jet pack. Blocks are 0.9 m high, so nobody can hide
-  behind them: only the inside of a tunnel gives full cover, and it can be blown open.
+  is reachable on foot; the rest, such as the floating rocks, needs the jet pack. Blocks are 0.9 m high and the road is open
+  to the sky except under a short arch at each end, so nobody can hide from every shot.
 - `terrain.plan` says where things stand on the untouched map, for decoration: `paths` (lists of `[x, y, z]`), `road`
-  `{u, y, half, z}` (tunnels at `x = ±u`, along z from `-z` to `z`), `arches` and `blocks` `{x, y, z, …}`. It never changes.
+  `{u, y, half, z, open}` (at `x = ±u`, along z from `-z` to `z`, without a roof between the two values of `open`), `arches` and `blocks` `{x, y, z, …}`. It never changes.
 - Walking goes round other units where there is room.
-- Terrain never falls. Cut-off pieces keep floating.
+- Ground that an explosion cuts off falls apart if it is small. Floating rocks stay until their middle is hit.
+- Explosions light trees and bushes. Fire burns for three turns, hurts whoever stands in it (8 a turn), and spreads up to 4 m.
 - Units below `y = 0` are lost.
 
 ## Checks

@@ -30,27 +30,29 @@ const luck = (seed, k) => clamp(noise(seed | 0)(k*7+.5, 400, .5)*1.4, -1, 1)
     is its mirror image. Lists are in world metres, for the page: {paths: [[x, y, z], …], road, arches, blocks, rocks}. */
 export function layout(seed) {
   const at = k => luck(seed, k), flip = at(1) < 0 ? -1 : 1, g = MAP.ground+.3*at(2), m = MAP.middle+.4*at(3), top = MAP.upper+.4*at(4), low = MAP.valley+.2*at(5)
-  const pipe = 16.5+2*at(6), arch = {u: 12+at(7), v: 1.5, y: g, radius: 3.1, turn: .12*at(8)}
+  const pipe = 17+1.4*at(6), arch = {u: 12+at(7), v: 1.5, y: g, radius: 3.1, turn: .12*at(8)}
   const decks = [                          // a flat top on a line from (u, v) to (u2, v2)
     {u: 12, v: 0, u2: 21, v2: 0, r: 7.1, h: g}, {u: 13, v: 11.3, u2: 24, v2: 11.3+.5*at(9), r: 3.1, h: low}, {u: 13, v: -12, u2: 19, v2: -12, r: 2.6, h: low+.3},
     {u: 25.6, v: -.5+at(10), u2: 26, v2: -.5+at(10), r: 4.4, h: m}, {u: 26.6, v: -9.2, u2: 26.6, v2: -9.2, r: 3.7, h: top}]
   const ways = [                           // sloping paths, open to the sky
     [[13, low, 11.2], [8.2, low+.9, 10], [5.6, g-1.7, 6], [7.5, g, 2.2]], [[13, low+.3, -11.8], [8, low+1.3, -10], [5.8, g-1.5, -6], [8, g, -2.4]],
-    [[18, g, 3.4], [23.4, g+1.2, 5.4], [28, m-.5, 3.6], [27, m, 1]], [[25, m, -2], [21, m+1.4, -5.6], [22.2, top-.7, -9.6], [25.6, top, -9.8]]]
-  const flat = [[[7.5, g, 2.2], [12, g, 1.5], [18, g, 3.4]], [[8, g, -2.4], [12, g, 1.5]], [[13, low, 11.2], [pipe, low, 11], [24, low, 11.4]], [[13, low+.3, -11.8], [pipe, low+.3, -11.6]], [[27, m, 1], [25, m, -2]]]
+    [[20.2, g, 5.8], [23.6, g+1.2, 5.6], [28, m-.5, 3.6], [27, m, 1]], [[25, m, -2], [21, m+1.4, -5.6], [22.2, top-.7, -9.6], [25.6, top, -9.8]]]
+  const flat = [[[7.5, g, 2.2], [12, g, 1.5], [14, g, 5.4], [20.2, g, 5.8]], [[8, g, -2.4], [12, g, 1.5]], [[13, low, 11.2], [pipe, low, 11], [24, low, 11.4]], [[13, low+.3, -11.8], [pipe, low+.3, -11.6]], [[27, m, 1], [25, m, -2]]]
   const blocks = [[10.6+.8*at(11), g, -3.9, .5], [20.4, g, -2.6+at(12), 1.2], [21.6, low, 12.9, .1], [27.9, m, -1.8, 1.4], [27.6, top, -8, .9]]
   const rocks = [[4+.6*at(13), low+1.5, 11, 1.9], [15+3*at(14), top+1.6, -12.4, 2.3]]
   const world = side => ([u, y, v]) => [side*u, y, v*flip], both = list => [-1, 1].flatMap(side => list.map(p => world(side)(p)))
+  const posts = [["siege", 23.6, low, 10.2], ["salvo", 23.3, m, -.8+at(10)]]     // where the big weapons stand
   return {seed, flip, low, decks, ways, pipe, arch, bridge: [7.5, g, 2.2],
     paths: [...[-1, 1].flatMap(side => [...ways, ...flat].map(p => p.map(world(side)))), [[-7.5, g, 2.2*flip], [0, g+.2, 0], [7.5, g, 2.2*flip]]],
-    road: {u: pipe, y: low, half: 1.9, z: 7.6},
+    road: {u: pipe, y: low, half: 1.9, z: 7.6, open: flip > 0 ? [-5.9, 4.5] : [-4.5, 5.9]},
     arches: [-1, 1].map(side => ({x: side*arch.u, y: g, z: arch.v*flip, radius: arch.radius})),
     blocks: [-1, 1].flatMap(side => blocks.map(([u, y, v, turn]) => ({x: side*u, y, z: v*flip, turn: side*flip*turn}))),
+    posts: [...[-1, 1].flatMap(side => posts.map(([weapon, u, y, v]) => ({weapon, x: side*u, y, z: v*flip}))), {weapon: "rail", x: 0, y: g+.2, z: -1.1*flip}],
     rocks: both(rocks.map(([u, y, v]) => [u, y, v]))
       .map(([x, y, z], n) => ({x, y, z, radius: rocks[n%2][3]})), centre: {x: 0, y: g+.2, z: 0, radius: 2.3}}
 }
 
-/** One map: two mirrored islands of open terraces joined by winding paths, a road tunnel under the main terrace, a stone arch,
+/** One map: two mirrored islands of open terraces joined by winding paths, a sunken road through the main terrace, open to the sky but for a short arch at each end, a stone arch,
     a thin bridge over the middle, low blocks that hide nobody, and floating rocks that only a jet pack reaches. */
 export function buildMap(seed) {
   const t = emptyTerrain(), n = noise(seed | 0), plan = t.plan = layout(seed), {flip, decks, ways, pipe, low} = plan
@@ -96,6 +98,7 @@ export function buildMap(seed) {
       if (tunnel < 3.4 && Math.abs(v) < 10.5) {                   // a round roof over a flat road
         const rise = Math.max(0, y-low-1.7)
         d = Math.min(d, Math.max(Math.sqrt(tunnel*tunnel + rise*rise)-1.95, low+.15-y))
+        d = Math.min(d, Math.max(tunnel-2-.2*(y-low), v-4.5, -5.9-v, low+.15-y))      // open to the sky between two short arches
       }
       if (Math.abs(hu) < 2.5) {
         const up = Math.max(-1.5, y-by+.3), ring = Math.sqrt(hv*hv + up*up)
@@ -185,6 +188,51 @@ export function carve(t, x, y, z, radius) {
   const chunks = []
   for (let n = 0; n < touched.length; n++) if (touched[n]) chunks.push(n)
   return chunks
+}
+
+/** Clears ground near a hole that is no longer joined to anything big. Floating rocks stay while their middle does.
+    Returns the changed chunks and a few points in what fell, or null. */
+export function crumble(t, x, y, z, radius, most) {
+  const d = t.data, seen = new Map(), hold = new Set(), gone = [], NXY = NX*NY, out = radius+1.2
+  for (const r of t.plan?.rocks ?? []) hold.add(Math.round((r.x-OX)/V) + NX*(Math.round((r.y-1-OY)/V) + NY*Math.round((r.z-OZ)/V)))
+  const from = (v, o) => Math.max(0, Math.ceil((v-out-o)/V)), to = (v, o, n) => Math.min(n-1, Math.floor((v+out-o)/V))
+  for (let k = from(z, OZ); k <= to(z, OZ, NZ); k++) for (let j = from(y, OY); j <= to(y, OY, NY); j++) for (let i = from(x, OX); i <= to(x, OX, NX); i++) {
+    const start = i + NX*(j + NY*k)
+    if (d[start] <= 127 || seen.has(start)) continue
+    const part = [start]                 // everything joined to this sample, until it is clearly big
+    let fixed = false
+    seen.set(start, start)
+    for (let n = 0; n < part.length && !fixed; n++) {
+      const at = part[n], a = at%NX, b = Math.floor(at/NX)%NY, c = Math.floor(at/NXY)
+      if (hold.has(at) || part.length > most) fixed = true
+      for (const [ok, next] of [[a > 0, at-1], [a < NX-1, at+1], [b > 0, at-NX], [b < NY-1, at+NX], [c > 0, at-NXY], [c < NZ-1, at+NXY]]) {
+        if (!ok || d[next] <= 127) continue
+        const mark = seen.get(next)
+        if (mark === undefined) { seen.set(next, start); part.push(next) }
+        else if (mark !== start) fixed = true                 // met a part that was already found to hold
+      }
+    }
+    if (!fixed) gone.push(part)
+  }
+  if (!gone.length) return null
+  const touched = new Set(), points = []
+  for (const part of gone) {
+    const own = new Set(part)
+    for (let n = 0; n < part.length; n++) {
+      const at = part[n], a = at%NX, b = Math.floor(at/NX)%NY, c = Math.floor(at/NXY)
+      if (n%Math.ceil(part.length/6) === 0 && points.length < 12) points.push({x: OX+a*V, y: OY+b*V, z: OZ+c*V})
+      for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) for (let r = -1; r < 2; r++) {
+        const e = a+p, f = b+q, g = c+r
+        if (e < 0 || f < 0 || g < 0 || e >= NX || f >= NY || g >= NZ) continue
+        const next = e + NX*(f + NY*g)
+        if (d[next] > 127 && !own.has(next) || !d[next]) continue
+        d[next] = 0
+        for (let w = Math.max(0, g-2 >> 4); w <= Math.min(CZ-1, g+1 >> 4); w++) for (let v = Math.max(0, f-2 >> 4); v <= Math.min(CY-1, f+1 >> 4); v++)
+          for (let u = Math.max(0, e-2 >> 4); u <= Math.min(CX-1, e+1 >> 4); u++) touched.add(u + CX*(v + CY*w))
+      }
+    }
+  }
+  return {chunks: [...touched].sort((a, b) => a-b), points}
 }
 
 // Snapshots: runs of 0 and 255 become the value and a length (7 bits a byte), and the bytes become base64.

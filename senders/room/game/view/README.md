@@ -15,6 +15,12 @@ horizontal range to the end of the preview.
 
 **Jet pack** arms a flight: tap where to land. Each soldier has three a game. Tap ground without it to walk there.
 
+Five weapons are always at hand: rocket, grenade, flak (goes off above the ground), pulse (throws people, little harm) and
+drone. **Big weapons** stand on the map with a few rounds each: two mortars, two rocket racks and one rail gun. Stand next to
+one and tap **Take**. From then on its button is in the weapon row, wherever that soldier is: the view goes to the gun, and you
+pull the gun to aim. Next to it, **Pick up** carries it along and **Put down** works from the soldier's next turn. The other
+team can take it too. Ground that is shot loose falls apart. Trees and bushes burn for three turns, spread fire and hurt.
+
 **End turn** hands play to the computer. The difficulty button cycles through
 Easy, Normal and Hard for the next game. **New game** replaces the current
 match, changes the islands and alternates which team goes first.
@@ -32,7 +38,7 @@ ground, no shadows and fewer particles. Medium has standard materials. High adds
 All models, ground textures, sky and sounds are made in code, so there is nothing to download or license. The ground textures
 are 256 px, with ambient occlusion, roughness and metalness packed into one. There are no KTX2 files.
 
-Walls, cables, trees and other pieces of the base are decoration. Arch stones and barriers cover ground of the same size, which
+Walls, cables and other pieces of the base are decoration. Where trees and bushes stand, and whether they burn, comes from the rules. Arch stones and barriers cover ground of the same size, which
 shots hit. Leaves stop nothing. A piece breaks off when the ground that holds it is gone.
 
 From senders, run `python room/game/view/check.py` for craters, quality levels, Reduce Motion and freed memory.

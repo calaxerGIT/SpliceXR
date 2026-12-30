@@ -73,7 +73,7 @@ with sync_playwright() as p:
     # The base: all kinds of pieces on both islands, and one breaks off when the ground that holds it goes, only once.
     print("base", page.evaluate("""()=>{
       const all=v.fort.spots, kinds=new Set(all.map(s=>s.kind)), wall=all.find(s=>s.kind==='wall'&&s.at.x>0)
-      if(kinds.size!==14||all.filter(s=>s.at.x<0).length<40||all.filter(s=>s.at.x>0).length<40)throw Error([...kinds]+' '+all.length)
+      if(kinds.size!==12||all.filter(s=>s.at.x<0).length<40||all.filter(s=>s.at.x>0).length<40)throw Error([...kinds]+' '+all.length)
       const [x,y,z]=wall.hold, first=v.crater({x,y,z,radius:2}), again=v.crater({x,y,z,radius:2})
       if(!first.lost.includes('wall')||!wall.lost||again.lost.length)throw Error(JSON.stringify([first.lost,again.lost]))
       // Nothing may look like cover that is not there: whatever a shot can meet above the paths has ground behind it.
@@ -89,7 +89,33 @@ with sync_playwright() as p:
             page.screenshot(path=f"{os.environ['SHOTS']}/{level}.png")
     assert not page.evaluate("(()=>{let n=0;v.scene.traverse(o=>{if(o.material?.isMeshPhysicalMaterial)n++});return n})()")
 
-    assert page.evaluate("v.renderer.info.render.triangles") < 150000
+    load = page.evaluate("[v.renderer.info.render.calls,v.renderer.info.render.triangles]")
+    assert load[0] < 130 and load[1] < 150000, load
+
+    # A big weapon is taken from close by, aimed from anywhere, lifted, and put down a turn later. Fire changes the wood.
+    print("guns", page.evaluate("""async()=>{
+      const wait=()=>new Promise(r=>setTimeout(r,400)), s=v.state, u=s.units.find(u=>u.id===s.active), grab=document.querySelector('#sky .grab')
+      const g=s.stations.find(g=>g.x*u.x>0&&g.weapon==='siege'), button=document.querySelector('#sky [data-weapon=siege]'), home={x:u.x,y:u.y,z:u.z}
+      if(!grab.hidden||!button.hidden)throw Error('shown too early')
+      Object.assign(u,{x:g.x+1.2,y:g.y,z:g.z});await wait()
+      if(grab.dataset.act!=='take')throw Error('take '+grab.dataset.act)
+      grab.click();await wait()
+      if(u.weapon!=='siege'||button.hidden||grab.dataset.act!=='lift')throw Error('not taken')
+      Object.assign(u,home);await wait()
+      if(!grab.hidden||button.hidden||u.weapon!=='siege')throw Error('not controlled from afar')
+      Object.assign(u,{x:g.x+1.2,y:g.y,z:g.z});await wait()
+      grab.click();await wait()
+      if(!g.carried||grab.dataset.act!=='place')throw Error('not lifted')
+      grab.click();if(!g.carried)throw Error('put down too soon')
+      g.since=-1;grab.click();await wait()
+      if(g.carried||u.weapon!=='siege')throw Error('not put down')
+      u.weapon='rocket';Object.assign(u,home)
+      const w=s.wood.find(w=>w.kind==='tree'), seen=k=>{const m=v.fort.kinds[k];let n=0;for(let i=0;i<m.count;i++)n+=m.instanceMatrix.array[i*16]!==0;return n}, before=[seen('tree'),seen('char')]
+      v.fort.change({...w,state:'burnt'})
+      if(seen('tree')!==before[0]-1||seen('char')!==before[1]+1)throw Error('tree not burnt')
+      v.fort.change(w)
+      return {stations:s.stations.length,wood:s.wood.length}
+    }"""))
 
     # Switching again and again, and new games, keep nothing.
     memory = "(()=>{const m=v.renderer.info.memory;return [m.geometries,m.textures,v.renderer.info.programs.length]})()"
@@ -134,7 +160,7 @@ with sync_playwright() as p:
     page.evaluate("window.info=v.renderer.info;window.gone=v.renderer.getContext();test.closeSky()")
     left = page.evaluate("[info.memory.geometries,info.memory.textures,info.programs.map(p=>p.type)]")
     # Three.js keeps its own few shadow programs until the context goes, and closing ends the context.
-    assert left[:2] == [0, 0] and set(left[2]) <= {"MeshDepthMaterial"} and len(left[2]) < 9, left
+    assert left[:2] == [0, 0] and set(left[2]) <= {"MeshDepthMaterial"} and len(left[2]) < 11, left
     assert page.evaluate("gone.isContextLost()")
     page.evaluate("test.openSky()")
     page.wait_for_function("!!test.sky.view")

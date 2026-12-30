@@ -14,7 +14,8 @@ const FINISH={[CONCRETE]:[.88,0,0],[WORN]:[.92,0,0],[HAZARD]:[.6,0,0],[LAMP]:[.4
 
 const words={
   teams:['Blue Force','Red Force'],
-  weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',digger:'Breach Drone'},
+  weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',flak:'Flak Burst',pulse:'Pulse Charge',digger:'Breach Drone',siege:'Siege Mortar',salvo:'Salvo Rack',rail:'Rail Lance'},
+  take:'Take',lift:'Pick up',place:'Put down',taken:(team,gun)=>team+' has the '+gun,readyBig:'Pull the big gun to aim',
   wind:'Wind',
   ready:'Pull the operator to aim',
   waiting:'Opponent is planning',
@@ -26,14 +27,19 @@ const words={
   pass:name=>'Pass the phone to '+name,
   jet:'Jet pack',
   jetReady:'Tap where to fly',
-  refused:{'no-route':'Out of reach on foot. Try the jet pack','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there'},
-  causes:{blast:'Hit',fall:'Hard landing',lost:'Signal lost'}
+  refused:{'no-route':'Out of reach on foot. Try the jet pack','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
+  causes:{blast:'Hit',fall:'Hard landing',lost:'Signal lost',fire:'Burnt'}
 }
 
 const icon=body=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
 const icons={
   rocket:icon('<path d="M20 4c-5 0-9 3-12 8l4 4c5-3 8-7 8-12zM8 12l-4 1 3-5h4M12 16l-1 4 5-3v-4M5 19l3-3"/>'),
   grenade:icon('<circle cx="12" cy="13" r="7"/><path d="M5 13h14M12 6v14M9 3h6"/>'),
+  flak:icon('<circle cx="12" cy="8" r="2.500"/><path d="M12 1v2M5 8h2M17 8h2M7 3l1.500 1.500M17 3l-1.500 1.500M8 13l-3 7M12 13v8M16 13l3 7"/>'),
+  pulse:icon('<circle cx="12" cy="12" r="2.500"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="10" stroke-dasharray="5 4"/>'),
+  siege:icon('<path d="M4 20h16M7 20l3-6M10 15L15 4l4 2-5 11z"/>'),
+  salvo:icon('<path d="M5 5h14v10H5zM9.700 5v10M14.300 5v10M5 10h14M12 15v5M7 20h10"/>'),
+  rail:icon('<path d="M2 9h20M2 13h20M6 9v4M11 9v4M16 9v4M9 13l-3 7M12 13l3 7"/>'),
   digger:icon('<path d="M3 12l8-5v10zM11 8h9v8h-9M6 10.500v3M8.500 9v6M13 19h7"/>')
 }
 
@@ -43,6 +49,10 @@ const css=`
 #sky button{border-radius:4px;background:var(--panel);border:1px solid var(--edge);color:#e8f8ff;font:600 12px ui-monospace,Menlo,monospace;letter-spacing:.02em}
 #sky button[aria-pressed=true]{background:#ffb52e;border-color:#ffe0a0;color:#101820}
 #sky footer button{height:52px;min-width:88px;display:grid;justify-items:center;align-content:center;gap:1px;padding:0 6px;font-size:10px}
+#sky footer button[hidden],#sky .grab[hidden]{display:none}
+#sky footer button[data-big]{border-color:#ffb52e}
+#sky .grab{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ffb52e}
+#sky .tag{position:absolute;left:0;top:0;width:90px;margin:-14px 0 0 -45px;pointer-events:none;color:var(--team,#fff);font:600 10px ui-monospace,Menlo,monospace;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
 #sky footer svg{width:24px;height:24px;display:block}
 #sky :is(output,strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:4px;color:#e8f8ff}
 #sky aside:not(:empty){font-family:ui-monospace,Menlo,monospace}
@@ -65,7 +75,8 @@ const css=`
 @keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
 @media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}}
-@media(max-width:410px){#sky footer button{min-width:80px;font-size:9px;padding:0 4px}#sky output{gap:5px}}
+@media(max-width:600px){#sky footer{flex-wrap:wrap;justify-content:center;width:300px}#sky footer button{width:92px;min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
+@media(max-width:410px){#sky output{gap:5px}}
 `
 
 const SKY={high:0x2378d8,middle:0x6fbcf2,low:0xd9f1fb,under:0x8fc4e6}
@@ -275,13 +286,15 @@ function pieces() {
     brace:[...half(12,1.92,(x,y,a)=>[[box(.12,.52,.22),STEEL,[x,y+1.7,0],[0,0,a]]]),...[-1,1].map(s=>[box(.12,1.6,.22),STEEL,[s*1.92,.9,0]]),
       ...[.9,2.24].map(a=>[box(.06,.16,.8),AMBER,[Math.cos(a)*1.84,1.7+Math.sin(a)*1.84,.5],[0,0,a]])],
     tree:[[loft([[1.15,.05,.05,.08],[.8,.07,.07,.02],[.4,.09,.09,-.03],[0,.15,.15],[-.2,.2,.2]],.04,8),BARK,[0,0,0]],[loft([[.4,.03,.03,.34],[.2,.04,.04,.16],[0,.06,.06]],0,6),BARK,[0,.72,0]],
-      crown(1,.1,1.55,.5),crown(2,-.3,1.35,.4),crown(3,.45,1.3,.38),crown(4,.05,1.9,.36),crown(5,-.15,1.4,.42),crown(6,.28,1.65,.36)],
+      crown(1,.1,1.55,.5),crown(2,-.3,1.35,.4),crown(3,.45,1.3,.38,1),crown(4,.05,1.9,.36,1),crown(5,-.15,1.4,.42,1),crown(6,.28,1.65,.36,1)],
+    // what fire leaves of a tree or a bush
+    char:[[loft([[1.1,.03,.03,.1],[.8,.05,.05,.02],[.4,.08,.08,-.03],[0,.14,.14],[-.2,.19,.19]],.05,7),BLACK,[0,0,0]],[loft([[.45,.015,.015,.36],[.2,.03,.03,.16],[0,.05,.05]],0,5),BLACK,[0,.6,0]],[loft([[.4,.015,.015,-.3],[.2,.03,.03,-.14],[0,.04,.04]],0,5),BLACK,[0,.75,0]]],
     bush:[crown(1,0,.2,.27,1),crown(2,.2,.14,.21,1),crown(3,-.19,.12,.2,1),crown(4,.04,.3,.18,1)]
   }
 }
 // Which piece stands at each of the 24 places round an island. Open earth in between.
 const RING=['wall','cable',,'rib','lamp',,'scaffold',,'rib','door','wall',,'lamp','cable',,'vent','rib',,'lamp',,'scaffold','rib','lamp',,]
-function base(scene, solid, plan) {
+function base(scene, solid, plan, wood) {
   const hull=paint(), shapes=pieces(), kinds={}, spots=[], hidden=new T.Matrix4().makeScale(0,0,0)
   const top=(x,z,from=31)=>{for (let y=from;y>1;y-=.1) if (solid(x,y,z)) return y;return null}
   const add=(kind,x,y,z,[a,b,c],hold,size=1)=>{
@@ -304,19 +317,8 @@ function base(scene, solid, plan) {
         face.push(way*z)
         add('portal',x,road.y+.1,way*z,[0,way>0 ? 0 : Math.PI,0],[x,road.y+4.3,way*(z-.6)])
       }
-      for (let z=face[0]+2.2;z<face[1]-1.4;z+=2.4) add('brace',x,road.y+.1,z,[0,0,0],[x,road.y+4.2,z])
-    }
-    // Trees and bushes stand clear of the paths, the blocks and each other.
-    const taken=[...plan.blocks.map(b=>[b.x,b.z]),...plan.arches.flatMap(a=>[[a.x,a.z-3.5],[a.x,a.z+3.5]])], count={tree:0,bush:0}
-    for (let i=0;i<900 && count.tree+count.bush<27;i++) {
-      const x=(luck()*2-1)*30, z=(luck()*2-1)*15, kind=count.tree<6 ? 'tree' : 'bush', y=top(x,z), room=kind==='tree' ? 1.7 : .8
-      if (y===null || taken.some(([a,b])=>Math.hypot(a-x,b-z)<room+(kind==='tree' ? 2.2 : .4))) continue
-      if ([[room*.5,0],[-room*.5,0],[0,room*.5],[0,-room*.5]].some(([a,b])=>{const g=top(x+a,z+b);return g===null || Math.abs(g-y)>.45})) continue
-      if (plan.paths.some(p=>p.slice(1).some((b,k)=>{const a=p[k], ex=b[0]-a[0], ez=b[2]-a[2], t=T.MathUtils.clamp(((x-a[0])*ex+(z-a[2])*ez)/(ex*ex+ez*ez||1),0,1);return Math.hypot(x-a[0]-ex*t,z-a[2]-ez*t)<room+.4}))) continue
-      if (kind==='tree' && count.tree && taken.filter(p=>p[2] && p[0]*x>0).length>3) continue
-      taken.push([x,z,kind==='tree'])
-      count[kind]++
-      add(kind,x,y-.03,z,[0,luck()*6.3,0],[x,y-.4,z],kind==='tree' ? .72+luck()*.34 : .8+luck()*.6)
+      for (const [way,z] of [[1,road.open[0]],[-1,road.open[1]]]) add('portal',x,road.y+.1,z-way*.1,[0,way>0 ? 0 : Math.PI,0],[x,road.y+4.3,z-way*.7])
+      for (const z of [(face[0]+road.open[0])/2,(face[1]+road.open[1])/2]) add('brace',x,road.y+.1,z,[0,0,0],[x,road.y+4.2,z])
     }
   }
   if (plan) for (const side of [-1,1]) for (const way of [-1,1]) {      // the base shows in the long cliffs beside the tunnel
@@ -343,17 +345,38 @@ function base(scene, solid, plan) {
     for (const [x,z] of [[cx,1],[cx+side*5,-6],[cx+side*5,6],[cx-side*5,-7],[cx-side*5,7]])
       for (let y=.5;y<12;y+=.1) if (solid(x,y,z)) { add('column',x,y,z,[0,0,0],[x,y+.8,z]); break }
   }
+  const grown=wood.flatMap(w=>[[w.kind,1],['char',w.kind==='tree' ? 1 : .55]].map(([kind,size])=>({id:w.id,kind,
+    matrix:new T.Matrix4().compose(new T.Vector3(w.x,w.y-.03,w.z),new T.Quaternion().setFromEuler(new T.Euler(0,w.turn,0)),new T.Vector3().setScalar(w.size*size))})))
+  const plain=new T.Color(1,1,1), scorched=new T.Color(.5,.32,.2)
   for (const kind in shapes) {
-    const mine=spots.filter(s=>s.kind===kind), model=meld(shapes[kind],hull,FINISH), many=new T.InstancedMesh(model.geometry,hull,Math.max(1,mine.length))
-    mine.forEach((s,i)=>{s.index=i;many.setMatrixAt(i,s.matrix)})
+    const mine=[...spots,...grown].filter(s=>s.kind===kind), model=meld(shapes[kind],hull,FINISH), many=new T.InstancedMesh(model.geometry,hull,Math.max(1,mine.length))
+    mine.forEach((s,i)=>{s.index=i;many.setMatrixAt(i,s.matrix);if (s.id && kind!=='char') many.setColorAt(i,plain)})
     many.count=mine.length
     many.frustumCulled=false
-    many.castShadow=many.receiveShadow=true
+    many.receiveShadow=true
+    many.castShadow=kind!=='bush' && kind!=='char'      // small, and they stand in many places
     scene.add(many)
     kinds[kind]=many
   }
+  function change({id,state}) {                // whole, burning, burnt or gone
+    for (const g of grown) {
+      if (g.id!==id) continue
+      const many=kinds[g.kind], seen=state==='whole' || state==='burning'
+      if (g.kind==='char') {                   // only the burnt ones are drawn
+        g.seen=state==='burnt'
+        many.count=0
+        for (const c of grown) if (c.seen) many.setMatrixAt(many.count++,c.matrix)
+        many.instanceMatrix.needsUpdate=true
+        continue
+      }
+      many.setMatrixAt(g.index,seen ? g.matrix : hidden)
+      many.setColorAt(g.index,state==='burning' ? scorched : plain)
+      many.instanceMatrix.needsUpdate=many.instanceColor.needsUpdate=true
+    }
+  }
+  wood.forEach(change)
   return {
-    spots,
+    spots,kinds,change,
     settle() {                                  // after the ground changed: the pieces that have nothing left to hold
       const lost=spots.filter(s=>!s.lost && !solid(...s.hold))
       for (const s of lost) {
@@ -470,11 +493,35 @@ function shots() {
       [box(.44,.02,.17),DARK,[0,0,-.22]],[box(.02,.44,.17),DARK,[0,0,-.22]],[tube(.07,.10,.10,8),DARK,[0,0,-.31],[Math.PI/2,0,0]]
     ],hull,HOT),
     grenade:meld([[new T.IcosahedronGeometry(.185,1),0x313b44,[0,0,0]],[ring(),0x6ff0ff,[0,0,0]],[ring(),0x6ff0ff,[0,0,0],[0,Math.PI/2,0]],[tube(.06,.06,.07,8),AMBER,[0,.19,0]]],hull,HOT),
+    flak:meld([[tube(.1,.1,.3,8),0x5c6470,[0,0,0],[Math.PI/2,0,0]],[new T.SphereGeometry(.1,8,5),0xff5a3c,[0,0,.15]],[tube(.112,.112,.05,8),0xff5a3c,[0,0,-.05],[Math.PI/2,0,0]]],hull,{...HOT,[0xff5a3c]:[.4,0,1.8]}),
+    pulse:meld([[new T.IcosahedronGeometry(.13,1),0xb48cff,[0,0,0]],[ring(),STEEL,[0,0,0],[.6,0,0]],[ring(),STEEL,[0,0,0],[-.6,.8,0]]],hull,{...HOT,[0xb48cff]:[.4,0,2]}),
+    siege:meld([[tube(.2,.2,.5,12),0x4e5648,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.2,.4,12),STEEL,[0,0,.45],[Math.PI/2,0,0]],[tube(.21,.21,.08,12),AMBER,[0,0,.14],[Math.PI/2,0,0]],[box(.6,.03,.2),DARK,[0,0,-.24]],[box(.03,.6,.2),DARK,[0,0,-.24]]],hull,HOT),
+    salvo:meld([[tube(.07,.07,.4,8),0xc9ced2,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.07,.16,8),0xf04e23,[0,0,.28],[Math.PI/2,0,0]],[box(.26,.02,.1),DARK,[0,0,-.18]]],hull,HOT),
+    rail:meld([[tube(.035,.05,.9,6),0x6ff0ff,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.05,.2,6),STEEL,[0,0,.54],[Math.PI/2,0,0]]],hull,HOT),
     digger:meld([
       [box(.27,.20,.34),0xe0a21c,[0,.03,-.08]],[box(.28,.05,.10),DARK,[0,.08,-.02]],[box(.09,.13,.44),DARK,[.17,-.06,-.06]],[box(.09,.13,.44),DARK,[-.17,-.06,-.06]],
       [new T.ConeGeometry(.17,.34,8),STEEL,[0,.02,.27],[Math.PI/2,0,0]],[tube(.175,.175,.05,8),DARK,[0,.02,.12],[Math.PI/2,0,0]]
     ],hull,HOT)
   }
+}
+
+// The big weapons. The mount turns, the barrel also tips; both face +Z, and shots leave from about 1.3 m up.
+function station(kind) {
+  const hull=paint(), root=new T.Group(), head=new T.Group(), lie=[Math.PI/2,0,0]
+  const legs=[.6,2.5,4.7].map(a=>[box(.16,.12,.95),ARMOUR,[Math.sin(a)*.45,.14,Math.cos(a)*.45],[.18,a,0]])
+  const mount=[...legs,[tube(.3,.38,.22,10),DARK,[0,.28,0]],[tube(.18,.22,.4,12),PLATE,[0,.55,0]]]
+  const yoke=[[box(.12,.6,.36),ARMOUR,[-.36,.98,0]],[box(.12,.6,.36),ARMOUR,[.36,.98,0]],[soft(.84,.12,.4,.03),ARMOUR,[0,.72,0]],[box(.03,.3,.05),AMBER,[-.43,1,0]],[box(.03,.3,.05),AMBER,[.43,1,0]]]
+  const barrel={
+    siege:[[tube(.25,.29,1.3,12),0x59614f,[0,0,.42],lie],[tube(.3,.3,.14,12),DARK,[0,0,1.02],lie],[tube(.19,.19,.02,12),BLACK,[0,0,1.1],lie],[tube(.31,.31,.09,12),HAZARD,[0,0,.5],lie],[soft(.5,.5,.4,.08),0x59614f,[0,0,-.3]],[tube(.05,.05,.7,8),STEEL,[.2,.27,.3],lie]],
+    salvo:[[soft(.62,.5,1,.05),0x59614f,[0,0,.1]],[box(.64,.05,.1),HAZARD,[0,.24,.35]],...[-.2,0,.2].flatMap(x=>[-.12,.12].flatMap(y=>[[tube(.085,.085,.03,10),BLACK,[x,y,.61],lie],[new T.ConeGeometry(.055,.1,8),0xf04e23,[x,y,.62],lie]]))],
+    rail:[[box(.09,.16,1.9),PLATE,[-.12,0,.55]],[box(.09,.16,1.9),PLATE,[.12,0,.55]],[box(.06,.05,1.8),LAMP,[0,0,.55]],...[0,.5,1,1.4].map(z=>[box(.4,.3,.12),ARMOUR,[0,0,z]]),[soft(.5,.42,.55,.07),0x59614f,[0,0,-.36]],[box(.3,.05,.02),LAMP,[0,.08,-.64]]]
+  }[kind]
+  const base=meld([...mount,...yoke],hull,FINISH), top=meld(barrel,hull,FINISH)
+  head.position.y=1.05
+  head.add(top)
+  root.add(base,head)
+  for (const m of [base,top]) m.castShadow=m.receiveShadow=true
+  return {root,pose:pitch=>{head.rotation.x=-Math.max(-.5,Math.min(1.4,pitch))}}
 }
 
 const DUST=[0x6b4a2e,0x8a6840,0x4b3424], FIRE=[0xfff2b0,0xffc040,0xff7a20], CYAN=[0x9df2ff,0x4fd0f0]
@@ -485,6 +532,14 @@ const effects={
   rocket:{glow:{colour:0xff9a30,size:1.7},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.4,size:.34,life:.3},{count:1,colours:SMOKE,speed:.3,size:.4,life:.9,drag:1,grow:2}]},
   grenade:{glow:{colour:0x49d8ff,size:1.3},bursts:[{kind:'spark',count:1,colours:CYAN,speed:.1,size:.26,life:.4}]},
   digger:{glow:{colour:0xffc040,size:1.1},bursts:[{kind:'chip',count:1,colours:DUST,speed:1,size:.12,life:.4,fall:5}]},
+  flak:{glow:{colour:0xff5a3c,size:1.3},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.2,size:.24,life:.3}]},
+  pulse:{glow:{colour:0xb48cff,size:1.7},bursts:[{kind:'spark',count:1,colours:[0xd0b4ff,0x8c64ff],speed:.3,size:.3,life:.4}]},
+  siege:{glow:{colour:0xffa040,size:1.6},bursts:[{count:1,colours:SOOT,speed:.3,size:.4,life:.8,drag:1,grow:1.4}]},
+  salvo:{glow:{colour:0xff9a30,size:1.3},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.3,size:.3,life:.3}]},
+  rail:{glow:{colour:0x6ff0ff,size:1.6},bursts:[{kind:'spark',count:2,colours:CYAN,speed:.2,size:.4,life:.5}]},
+  burning:{bursts:[{kind:'spark',count:2,colours:FIRE,speed:.5,up:1.6,size:.65,life:.6,drag:.6},{count:1,colours:SOOT,speed:.3,up:1.5,size:.6,life:1.5,drag:.3,grow:1.6}]},
+  fell:{bursts:[{kind:'chip',count:10,colours:[...DUST,0x8d8a98],speed:2.5,size:.5,life:1.3,fall:14,drag:.3},{count:3,colours:[0xb08a5c,0x8a6840],speed:1.4,size:1.3,life:1.3,drag:1,grow:1.2}]},
+  pulseBlast:{bursts:[{kind:'spark',count:1,colours:[0xd8c4ff],speed:0,size:10,life:.22,flash:true},{kind:'spark',count:50,colours:[0xd0b4ff,0x8c64ff,0xffffff],speed:16,size:.35,life:.6,drag:2.5},{count:8,colours:SMOKE,speed:5,size:1,life:.8,drag:3,grow:1}],ring:{colour:0xb48cff,from:.3,life:.5}},
   dig:{bursts:[{kind:'chip',count:12,colours:DUST,speed:5,up:3,size:.26,life:.8,fall:11,drag:.8},{count:6,colours:[0xb08a5c,0x8a6840],speed:1.6,up:.8,size:.8,life:.9,drag:1.5,grow:1.2}]},
   exploded:{bursts:[{kind:'spark',count:1,colours:[0xffe2a0],speed:0,size:11,life:.2,flash:true},{kind:'spark',count:14,colours:FIRE,speed:5,size:2,life:.38,drag:4,grow:.8},{kind:'spark',count:34,colours:FIRE,speed:15,up:3,size:.3,life:.7,fall:12,drag:1.2},
     {kind:'chip',count:42,colours:[...DUST,0x5f9a2e,0x8d8a98],speed:9,up:6,size:.34,life:1.5,fall:14,drag:.4},{count:22,colours:SOOT,speed:3,up:1.8,size:1.7,life:1.7,drag:1.4,grow:1.4}],ring:{colour:0xfff0c0,from:.4,life:.45}},
@@ -497,6 +552,10 @@ const sounds={
   jet:[{noise:1,from:500,to:1500,time:1.6,gain:.35}],
   fired:[{noise:1,from:2600,to:250,time:.35,gain:.7},{tone:'triangle',from:190,to:55,time:.28,gain:.7}],
   exploded:[{noise:1,from:1800,to:45,time:1.1,gain:1},{from:105,to:28,time:.75,gain:1}],
+  pulseBlast:[{from:70,to:420,time:.4,gain:.7},{noise:1,from:3000,to:200,time:.5,gain:.5}],
+  fell:[{noise:1,from:420,to:60,time:1.2,gain:.8}],
+  wood:[{noise:1,from:3200,to:900,time:.6,gain:.3}],
+  station:[{noise:1,from:1500,to:400,time:.12,gain:.5},{tone:'square',from:180,to:120,time:.12,gain:.15}],
   dig:[{noise:1,from:700,to:160,time:.22,gain:.5},{tone:'sawtooth',from:95,to:62,time:.2,gain:.22}],
   damaged:[{tone:'square',from:520,to:330,time:.12,gain:.12}],
   died:[{tone:'triangle',from:760,to:90,time:.7,gain:.35}],
@@ -504,4 +563,4 @@ const sounds={
   gameOver:[{from:440,to:440,time:.2,gain:.25},{from:660,to:660,time:.2,gain:.25,wait:.18},{from:880,to:880,time:.5,gain:.25,wait:.36}]
 }
 
-export default {words,icons,css,teams:TEAM,backdrop,ground,base,operator,shots,effects,sounds,aim:{line:0xff5a1f,active:0xffb52e}}
+export default {words,icons,css,teams:TEAM,backdrop,ground,base,operator,station,shots,effects,sounds,aim:{line:0xff5a1f,active:0xffb52e}}
