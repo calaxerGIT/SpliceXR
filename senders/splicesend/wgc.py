@@ -1,11 +1,13 @@
-"""Opt-in single-window capture. The caller owns eligibility, scheduling and shutdown.
+"""Single-window capture for selected app windows and the isolated benchmark. The caller owns eligibility, scheduling and shutdown.
 
 Pass an authorized popout.OneWindow, never a title or monitor. One consumer calls
 read() and close(). The WGC thread only copies pixels into a one-frame mailbox.
 """
 from threading import Condition
+from time import monotonic
 
 from .monitors import CaptureError
+from .windows import _blank
 
 
 def _factory(**options):
@@ -27,6 +29,7 @@ class WindowCapture:
         self._closed = self._failed = self._received = False
         self._fallback = method == "auto"
         self.method = "PrintWindow"
+        self.last_method = self.method
         self._check()
         if method == "PrintWindow":
             return
@@ -35,6 +38,7 @@ class WindowCapture:
 
             @capture.event
             def on_frame_arrived(frame, _control):
+                arrived = monotonic()
                 try:
                     w, h = frame.width, frame.height
                     if w <= 0 or h <= 0 or w*h > 34_000_000:
@@ -47,7 +51,7 @@ class WindowCapture:
                     return
                 with self._condition:
                     if not self._closed and not self._failed:
-                        self._pending = (w, h, pixels)
+                        self._pending = (arrived, (w, h, pixels))
                         self._condition.notify()
 
             @capture.event
@@ -86,7 +90,7 @@ class WindowCapture:
             raise CaptureError("Window no longer eligible")
         return at
 
-    def read(self, timeout=1.0):
+    def read(self, timeout=1.0, *, expected_size=None):
         """Return owned (width, height, BGRA) bytes or None for a quiet WGC stream."""
         at = self._check()
         if self.method == "WGC":
@@ -96,15 +100,24 @@ class WindowCapture:
                 failed = self._failed
             at = self._check()
             if not failed and result is not None:
+                arrived, shot = result
                 self._received = True
-                return result
-            if not failed and self._received:
+                # Benchmark mode reports what the API delivered, including delays.
+                if expected_size is None or (shot[:2] == expected_size and
+                                             monotonic()-arrived <= .2 and not _blank(shot[2])):
+                    self.last_method = "WGC"
+                    return shot
+            if failed or not self._received:
+                self._stop()
+                if not self._fallback:
+                    raise CaptureError("WGC failed or timed out before its first picture")
+                self.method = "PrintWindow"
+                at = self._check()
+            elif expected_size is None:
                 return None
-            self._stop()
-            if not self._fallback:
-                raise CaptureError("WGC failed or timed out before its first picture")
-            self.method = "PrintWindow"
-            at = self._check()
+            # A quiet, stale or differently sized live frame is checked against
+            # the original window. Keep WGC listening for the next update.
+        self.last_method = "PrintWindow"
         shot = self.window.capture(*at)
         self._check()
         return shot

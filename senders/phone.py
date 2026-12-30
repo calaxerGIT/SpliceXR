@@ -197,7 +197,7 @@ class Speed:
         self.phone = None
 
     def now(self):
-        return {str(s.slot): dict(taken=s.stats.captured, made=s.stats.encoded, grab=round(s.stats.grab_time, 3),
+        return {str(s.slot): dict(taken=s.stats.captured, wgc=s.stats.wgc, made=s.stats.encoded, grab=round(s.stats.grab_time, 3),
                                   encode=round(s.stats.encode_time, 3), overlap=round(s.stats.overlap_time, 3),
                                   bytes=s.stats.bytes, sent=self.sent.get(s.slot, 0))
                 for source in self.sources for s in source()}
@@ -231,7 +231,7 @@ class Speed:
                         print(f"{time.strftime('%H:%M:%S')} screen {slot}: taken {d['taken']/self._every:.1f}/s in "
                               f"{d['grab']/d['taken']*1000:.0f} ms, made {d['made']/self._every:.1f}/s in "
                               f"{d['encode']/max(1, d['made'])*1000:.0f} ms, sent {d['sent']/self._every:.1f}/s, "
-                              f"JPEG during grab {overlap:.0f}%", file=file, flush=True)
+                              f"JPEG during grab {overlap:.0f}%, WGC {d['wgc']/self._every:.1f}/s", file=file, flush=True)
                 before.update(now)
                 if self.phone and self.phone[0] != drawn:
                     n, reply, load, small = self.phone
