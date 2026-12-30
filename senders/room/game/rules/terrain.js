@@ -3,7 +3,7 @@
 import {clamp} from "./math.js"
 import {ISLANDS, ISLAND} from "./settings.js"
 
-const NX = 128, NY = 64, NZ = 64, V = .5, OX = -32, OY = 0, OZ = -16, CHUNK = 16, CX = NX/CHUNK, CY = NY/CHUNK, CZ = NZ/CHUNK
+const NX = 128, NY = 64, NZ = 64, V = .5, OX = -32, OY = 0, OZ = -16, CHUNK = 16, CX = NX/CHUNK, CY = NY/CHUNK, CZ = NZ/CHUNK, RIM = 2.5
 const level = metres => Math.round(127.5 + 127.5*clamp(metres, -1, 1))
 
 export const emptyTerrain = () => ({nx: NX, ny: NY, nz: NZ, voxel: V, origin: {x: OX, y: OY, z: OZ}, chunk: CHUNK, cx: CX, cy: CY, cz: CZ,
@@ -30,11 +30,11 @@ export function buildIslands(seed) {
     const r = Math.sqrt(dx*dx + dz*dz)/(radius*(1 + .1*n(x/6, 50, z/6)))
     if (r > 1.25) continue
     const top = c.y + 1.3*n(x/7, 0, z/7) + .4*n(x/3, 9, z/3)
-    const bottom = c.y - depth*(1-r*r)
+    const bottom = c.y-RIM - (depth-RIM)*(1-r*r), edge = (1-r)*radius     // a cliff all round, not a thin brim
     for (let j = 0; j < NY; j++) {
       const y = OY+j*V
       if (y > top+1.5 || y < bottom-4) continue
-      const inside = Math.min((top-y)*.9, (y-bottom + n(x/3, y/3, z/3))*.5)
+      const inside = Math.min((top-y)*.9, (y-bottom + n(x/3, y/3, z/3))*.5, edge*.9 + .5*n(x/3, y/3, z/3))
       const at = i + NX*(j + NY*k), d = level(inside)
       if (d > t.data[at]) t.data[at] = d
     }
