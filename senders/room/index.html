@@ -772,20 +772,23 @@ function renderHalo(page){
   const previews=[]
   S.forEach((s,i)=>{
    if(s.none||s.away||group!==(i<3?'PC':i===3?'Linux':i===4?'iPhone':'Apps'))return
-   const b=add(s.n+(s.paused?' · Resume':s.live?' · Live':' · Demo'),exit(()=>{
+   const label=()=>s.n+(s.paused?' · Resume':s.live?' · Live':s.pop||s.side||REAL&&i<3?' · Waiting':' · Demo')
+   const b=add(label(),exit(()=>{
     if(locked)lock(false)
     if(s.paused)s.enable(true)
     openOne(S.indexOf(s))
    }))
    const c=element(b,'canvas');c.width=196;c.height=108;b.prepend(c)
-   if(!s.paused)previews.push([c.getContext('2d'),s])
+   if(!s.paused)previews.push([c.getContext('2d'),s,b,label])
    wares.set(b,{slot:i,screen:s})
   })
   if(canBrowse())add('All windows',()=>{clearInterval(previewTimer);tree.classList.remove('halo');$('moreApps').focus();haloRefresh()},'layouts')
   if(!row.children.length)element(row,'div','No open windows')
   const paintPreviews=()=>{
    if(document.hidden)return
-   for(const [ctx,s] of previews){
+   for(const [ctx,s,b,label] of previews){
+    if(!S.includes(s)){renderHalo('Devices');return}
+    if(b.lastChild.textContent!==label())b.lastChild.textContent=label()
     const c=s.g.canvas,k=Math.min(196/c.width,108/c.height)
     ctx.clearRect(0,0,196,108)
     ctx.drawImage(c,(196-c.width*k)/2,(108-c.height*k)/2,c.width*k,c.height*k)
@@ -1555,14 +1558,18 @@ function readHands(list,now){
  const wrist=wristTarget(list,now,active&&!session&&!solo&&!locked&&!firm&&!busy&&list.length===1)
  if(!list.length||list.length===1&&!wristPose(list[0]))poseHeld=false
  if(active&&!firm&&!solo&&!session&&!locked&&!busy&&list.length===1&&wristPose(list[0])&&!seen.some(h=>h.pin)){
-  if(wrist!==null&&!poseHeld){poseHeld=true;browseApps('Wrist')}
+  if(wrist!==null&&!poseHeld){
+   browseApps('Wrist');poseHeld=!!session
+  }else if(!poseHeld){
+   const p=list[0][0]
+   const centered=Math.hypot((p.x-.5)/.24,(p.y-.5)/.29)<=1
+   const msg=centered?'Hold for wrist controls':'Centre your wrist'
+   if($('tip').hidden||$('tip').textContent!==msg)hint(msg)
+  }
   return
  }
  if(poseHeld&&session&&list.length===1&&wristPose(list[0]))list=[]
- if(session&&halo.dataset.page==='Wrist'&&list.length>1){
-  list=list.filter(m=>!wristPose(m))
-
- }
+ if(session&&poseHeld&&list.length>1)list=list.filter(m=>!wristPose(m))
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
  if(list.length===2&&twice(list[0],list[1],asp)){ // the tracker sometimes finds the same hand two times
