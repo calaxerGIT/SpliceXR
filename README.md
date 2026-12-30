@@ -11,6 +11,7 @@ For collaboration and the desktop sender contract, see [CONTRIBUTING.md](CONTRIB
 In the browser, use the toolbar above the screens. In the headset, use the controls in any panel. The settings apply to all five feeds in that viewer.
 
 - **Data saver** caps the selected frame at 512 pixels on the long edge and waits 400 ms after each completed request. Background feeds stay at up to 400 pixels and wait 1.5 seconds. Turn saver off to return to adaptive quality. The current request can finish before the change takes effect.
+- **Solo** on Android XR keeps one panel streaming and clears the other four without moving them. Tap **Switch** on a cleared panel to stream it instead, or **Show all** on the selected panel to bring back all five. Changing Solo clears input focus. You can choose a screen while paused and it will wait for Resume. Pending requests may finish, but cleared panels discard their results. Other viewers and sender capture continue.
 - **Pause all** clears the displayed images and input focus, then stops requesting frames. **Resume** reconnects without restoring keyboard focus. Click a screen again to type. Pausing one viewer leaves senders and other viewers running. Stop capture at the source to end sharing.
 - **Drop** still simulates a single stream outage. An offline or paused client can have a request already in flight.
 - **Traffic** shows JPEG body kilobits per second averaged over the last five seconds. The browser also totals MB for the current page. Android displays a rate for each panel. These estimates exclude HTTP overhead, the tunnel, other devices and sender uploads.
@@ -25,6 +26,12 @@ To compare traffic, install the browser test dependencies below and run `python 
 | Paused | 3 s | 0 |
 
 Image content, network latency and request cadence affect results. This is a local measurement. Physical cellular usage and headset interaction remain unverified.
+
+## Android XR workspaces
+
+Tap the workspace name at the right of any panel header. Choose **Work** for your original layout, **Music** for a wide PC 1 above three smaller monitors, or **Focus** for a centered PC 1 with side panels. These are starting arrangements. Move or resize any panel to save that change on this headset. Reopening the app restores the last workspace.
+
+Switching rebuilds the panels and clears input focus. Solo, pause and saver carry over during a switch. The menu also contains **Drop** for testing a connection. **Back** closes it. The ADB reset below clears all three layouts and returns to Work.
 
 ## Adaptive quality and layouts
 
