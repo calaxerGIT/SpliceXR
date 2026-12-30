@@ -22,3 +22,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.compose.foundation:foundation:1.10.5")
 }
+
+if (findProject(":moonlight") != null) {
+    android.packaging.resources.merges += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md")
+    dependencies { debugImplementation(project(":moonlight")) }
+    android.sourceSets["debug"].apply {
+        manifest.srcFile("src/moon/AndroidManifest.xml")
+    }
+}
