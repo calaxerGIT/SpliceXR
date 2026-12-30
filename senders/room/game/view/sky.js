@@ -40,6 +40,7 @@ export async function mount(root, room) {
     parent.append(e)
     return e
   }
+  let fort=skin.base?.(scene,land.solid)
   const shade=new T.CircleGeometry(.46,20).rotateX(-Math.PI/2)
   const shadeMaterial=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.2,depthWrite:false})
   const actors=state.units.map(u=>{
@@ -120,10 +121,12 @@ export async function mount(root, room) {
     if (input.frozen()) return
     input.cancel()
     land.dispose()
+    fort?.dispose()
     first=1-first
     state=create()
     land=terrain(scene,state.terrain,ground.level(tier))
-    renderer.shadowMap.needsUpdate=true
+    fort=skin.base?.(scene,land.solid)
+    backdrop.level(tier)
     lastTurn=-1
     accumulator=0
     impact=null
@@ -273,6 +276,7 @@ export async function mount(root, room) {
     if (changed.size) {
       changed.forEach(id=>land.rebuild(id))
       land.relight(changed)
+      for (const {at} of fort?.settle()||[]) fx.play('broken',at)
     }
     land.tick(2)
     if (width!==root.clientWidth || height!==root.clientHeight) {
@@ -390,6 +394,7 @@ export async function mount(root, room) {
   return {input,turn,dispose(){
     cancelAnimationFrame(frame)
     land.dispose()
+    fort?.dispose()
     ground.dispose()
     backdrop.dispose()
     fx.dispose()

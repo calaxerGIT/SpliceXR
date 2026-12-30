@@ -1,18 +1,21 @@
 import * as T from './three.module.min.js'
 
 // Joins simple shapes into one mesh with colours in its vertices, so a whole model costs one draw call.
+// A list of colours gives every triangle one of them, for camouflage.
 // parts: [geometry, colour, [x,y,z], [turn x,y,z]?, [scale x,y,z]?]
 // finishes: colour -> [roughness, metalness, glow]. Colours without an entry are plain cloth and plastic.
 export function meld(parts, material, finishes={}) {
   const position=[], normal=[], colour=[], finish=[], c=new T.Color(), m=new T.Matrix4(), q=new T.Quaternion()
-  for (const [shape,paint,at,turn=[0,0,0],size=[1,1,1]] of parts) {
-    const g=shape.index ? shape.toNonIndexed() : shape.clone(), look=finishes[paint]||[.6,0,0]
+  for (const part of parts) {
+    const [shape,paint,at,turn=[0,0,0],size=[1,1,1]]=part
+    const g=shape.index ? shape.toNonIndexed() : shape.clone(), list=[paint].flat(), look=finishes[list[0]]||[.6,0,0]
     m.compose(new T.Vector3(...at),q.setFromEuler(new T.Euler(...turn)),new T.Vector3(...size))
     g.applyMatrix4(m)
     for (const v of g.attributes.position.array) position.push(v)
     for (const v of g.attributes.normal.array) normal.push(v)
-    c.set(paint)
-    for (let i=0;i<g.attributes.position.count;i++) { colour.push(c.r,c.g,c.b); finish.push(...look) }
+    for (let i=0;i<g.attributes.position.count;i++) {
+      if (i%3===0) { const v=Math.sin(parts.indexOf(part)*7.3+Math.floor(i/6)*12.9898)*43758.5453; c.set(list[Math.floor((v-Math.floor(v))*list.length)]) }
+      colour.push(c.r,c.g,c.b); finish.push(...look) }
     g.dispose()
     shape.dispose()
   }

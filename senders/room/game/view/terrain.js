@@ -169,5 +169,6 @@ export function terrain(scene, grid, material) {
     meshes.clear()
     waiting.clear()
   }
-  return {rebuild,relight:queue,tick,burn,wear,meshes,waiting,dispose}
+  const solid=(x,y,z)=>field((x-origin.x)/voxel,(y-origin.y)/voxel,(z-origin.z)/voxel)>127
+  return {solid,rebuild,relight:queue,tick,burn,wear,meshes,waiting,dispose}
 }

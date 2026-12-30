@@ -10,8 +10,8 @@ html = (ROOM/"index.html").read_text().replace("function watch(now){", "window.t
 INSIDE = """return {input,turn,renderer,scene,fx,setLook,crater(at){
     const ids=new Set(carve(state.terrain,at.x,at.y,at.z,at.radius)), s=performance.now()
     land.burn(at); ids.forEach(id=>land.rebuild(id)); const built=performance.now()-s
-    land.relight(ids); return {ids:[...ids],built,near:land.waiting.size}},
-  project,get tier(){return tier},get ratio(){return ratio},get shake(){return shake},get state(){return state},get land(){return land},dispose"""
+    land.relight(ids); return {lost:fort.settle().map(s=>s.kind),ids:[...ids],built,near:land.waiting.size}},
+  project,get tier(){return tier},get ratio(){return ratio},get shake(){return shake},get state(){return state},get land(){return land},get fort(){return fort},dispose"""
 
 def serve(route):
     path = route.request.url.split("127.0.0.1/")[1]
@@ -70,6 +70,15 @@ with sync_playwright() as p:
     }"""))
     page.evaluate("v.crater({x:-6,y:18,z:-1,radius:2.5})")
 
+    # The base: all kinds of pieces on both islands, and one breaks off when the ground that holds it goes, only once.
+    print("base", page.evaluate("""()=>{
+      const all=v.fort.spots, kinds=new Set(all.map(s=>s.kind)), wall=all.find(s=>s.kind==='wall'&&s.at.x>0)
+      if(kinds.size!==7||all.filter(s=>s.at.x<0).length<18||all.filter(s=>s.at.x>0).length<18)throw Error([...kinds]+' '+all.length)
+      const [x,y,z]=wall.hold, first=v.crater({x,y,z,radius:2}), again=v.crater({x,y,z,radius:2})
+      if(!first.lost.includes('wall')||!wall.lost||again.lost.length)throw Error(JSON.stringify([first.lost,again.lost]))
+      return {pieces:all.length,lost:first.lost,calls:v.renderer.info.render.calls,triangles:v.renderer.info.render.triangles}
+    }"""))
+
     for level, kind in (("low", "MeshLambertMaterial"), ("medium", "MeshStandardMaterial"), ("high", "MeshStandardMaterial")):
         page.evaluate("q=>v.setLook(q)", level)
         page.wait_for_timeout(1500)
@@ -84,7 +93,14 @@ with sync_playwright() as p:
     for level in ("low", "medium", "high") * 2:
         page.evaluate("q=>v.setLook(q)", level)
         page.wait_for_timeout(250)
+    page.wait_for_timeout(300)
     assert page.evaluate(memory) == first, (first, page.evaluate(memory))
+    new = page.get_by_text("New game", exact=True)
+    for _ in range(3):
+        new.tap()
+        page.wait_for_timeout(300)
+    after = page.evaluate(memory)
+    assert after[0] < first[0]+30 and after[1] <= first[1] and after[2] <= first[2], (first, after)
 
     # Effects, with and without Reduce Motion. The pools never grow.
     boom = """()=>{v.fx.clear();v.fx.play('exploded',{x:-6,y:19,z:0});const n=k=>v.fx.live[k].filter(p=>p.life>0)
