@@ -127,7 +127,7 @@ export async function mount(root, room) {
   const way=new T.Mesh(new T.RingGeometry(.2,.42,4).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xffd23c,side:T.DoubleSide,depthTest:false,toneMapped:false}))
   way.visible=false                            // where the operator is walking to
   scene.add(line,ring,goal,way)
-  let yaw=0, desired=0, tilt=.31, aim, lastTurn=-1, puff=0, boom=1
+  let yaw=0, desired=0, tilt=.31, aim, lastTurn='', puff=0, boom=1
   const focus=new T.Vector3(), offset=new T.Vector3(), target=new T.Vector3()
   const ray=new T.Raycaster(), point=new T.Vector3()
   const get=s=>root.querySelector(s)
@@ -190,6 +190,31 @@ export async function mount(root, room) {
     get('footer').append(b)
     return b
   })
+  // One button for each operator of the team whose turn it is, with their health. A tap gives them the turn.
+  const squad=element('squad',root,'div'), picks=[0,1,2,3].map(n=>{
+    const b=element('',squad,'button'), name=element('',b), bar=element('',b,'u')
+    b.onclick=()=>{
+      if (input.frozen() || b.dataset.id===state.active) return
+      const reason=send({type:'select',to:b.dataset.id})?.reason
+      if (reason) room.message(words.refused[reason]||'')
+    }
+    return {b,name,bar}
+  })
+  function muster() {
+    const team=state.teams[0].computer ? 1 : state.teams[1].computer ? 0 : unit().team, mine=state.units.filter(u=>u.team===team), busy=state.teams[team].lab?.id
+    squad.style.setProperty('--team',skin.teams[team].css)
+    picks.forEach(({b,name,bar},n)=>{
+      const u=mine[n], id=u?.id ?? ''
+      if (b.hidden!==!u) b.hidden=!u
+      if (!u) return
+      if (b.dataset.id!==id) { b.dataset.id=id; name.textContent=id.toUpperCase(); b.setAttribute('aria-label',words.pick(id.toUpperCase())) }
+      const off=!u.alive || busy===id || !playable(), on=String(id===state.active)
+      if (b.disabled!==off) b.disabled=off
+      if (b.getAttribute('aria-pressed')!==on) b.setAttribute('aria-pressed',on)
+      const health=(u.alive ? Math.ceil(u.health) : 0)+'%'
+      if (bar.style.width!==health) bar.style.width=health
+    })
+  }
   const grab=element('grab',root,'button')      // take, pick up or put down a big weapon
   grab.hidden=true
   grab.onclick=()=>{
@@ -297,7 +322,7 @@ export async function mount(root, room) {
     map.draw(state.terrain)
     fort=skin.base?.(scene,land.solid,state.terrain.plan,state.wood)
     backdrop.level(tier)
-    lastTurn=-1
+    lastTurn=''
     accumulator=0
     impact=null
     fx.clear()
@@ -507,6 +532,7 @@ export async function mount(root, room) {
       banked=true
       if (!room.test) armoury.earn(earned())
     }
+    if (type==='selected') fx.play('turnStarted',{x:u.x,y:u.y+.1,z:u.z})
     if (type==='turnStarted') {
       fx.play(type,{x:u.x,y:u.y+.1,z:u.z})
       announce(event.team)
@@ -599,16 +625,17 @@ export async function mount(root, room) {
       g.tag.style.setProperty('--team',u ? skin.teams[u.team].css : '#fff')
     })
     const shot=state.shots[0]
-    const initial=lastTurn===-1
-    if (lastTurn!==state.turn) {
+    const initial=lastTurn==='', whose=state.turn+state.active      // a new turn, or another operator in it
+    if (lastTurn!==whose) {
       input.cancel()
       armed=false
       impact=null
-      lastTurn=state.turn
+      lastTurn=whose
       const enemy=state.units.find(u=>u.alive && u.team!==unit().team)
       if (enemy) desired=Math.atan2(unit().x-enemy.x,unit().z-enemy.z)
       if (initial) yaw=desired
     }
+    muster()
     const disabled=!playable()
     if (endTurn.disabled!==disabled) endTurn.disabled=disabled
     if (jet.disabled!==disabled) jet.disabled=disabled

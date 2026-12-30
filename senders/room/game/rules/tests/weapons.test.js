@@ -305,3 +305,23 @@ test("a test game has no time limit and walking never runs out", () => {
   assert.ok(game.turn === 1 && game.phase === "aim" && far > 15, `turn ${game.turn}, ${far} m`)
   assert.ok(restore(JSON.parse(JSON.stringify(snapshot(game)))).test)
 })
+
+test("another operator can take the turn until someone moved, in a test game always", () => {
+  const game = createGame({seed: 2, size: 3, teams: TEAMS})
+  const pick = to => command(game, {type: "select", id: game.active, to})
+  assert.equal(pick("b1").reason, "unknown-unit")
+  unit(game, "a2").dug = true
+  assert.ok(pick("a3").ok && game.active === "a3" && pick("a2").ok && game.active === "a2")
+  assert.ok(unit(game, "a2").waited && !unit(game, "a2").dug)
+  assert.ok(pick("a1").ok && unit(game, "a1").alive && unit(game, "a2").dug)
+  unit(game, "a3").alive = false
+  assert.equal(pick("a3").reason, "dead")
+  game.teams[0].lab = {id: "a2", name: "walls", left: 1}
+  assert.equal(pick("a2").reason, "researching")
+  game.teams[0].lab = null
+  game.walkLeft -= 1
+  assert.equal(pick("a2").reason, "already-moved")
+  game.test = true
+  assert.ok(pick("a2").ok && game.walkLeft === 10)
+  assert.ok(step(game).some(e => e.type === "selected" && e.id === "a2"))
+})

@@ -147,6 +147,19 @@ with sync_playwright() as p:
         }""",deltas)
     drag([[30,58],[0,0]])
     assert page.evaluate("v.state.phase==='aim'")
+    # Another operator takes the turn, but not after a walk.
+    picks=page.locator("#sky .squad button:visible")
+    assert picks.count()==4 and picks.nth(0).get_attribute("aria-pressed")=="true"
+    picks.nth(2).tap()
+    page.wait_for_timeout(200)
+    assert page.evaluate("v.state.active")=="a1"
+    page.evaluate("()=>{window.gone=v.state.walkLeft;v.state.walkLeft=10}")
+    picks.nth(2).tap()
+    page.wait_for_function("v.state.active==='a3'")
+    picks.nth(0).tap()
+    page.wait_for_function("v.state.active==='a1'")
+    page.evaluate("v.state.walkLeft=gone")
+    page.wait_for_timeout(900)
     # The ring starts a shot anywhere on it, also through a wall, and is drawn there too.
     assert page.evaluate('''()=>{
       let ring

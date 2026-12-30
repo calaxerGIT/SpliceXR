@@ -71,12 +71,13 @@ A team with `computer: true` plays by itself inside `step`. The page sends nothi
 | `{type: "fire", id, yaw, pitch, power}` | Fires the chosen weapon. `power` 0 to 1, `pitch` -π/2 to π/2. Ends walking |
 | `{type: "research", id, name}` | `walls` (2 steps), `arms` (2), `jet` (1, the jet pack) or `nuke` (4, after both of `arms`). Needs this unit within 3 m of its own base. It becomes the researcher: this turn ends, and it takes no more turns while others of its team live. A step is done after 2 turns of the team, and work goes on with the next. If the team has a researcher, this changes the subject for free |
 | `{type: "package", id, to, name}` | Drops a care package with researched `arms` or `jet` on operator `to`. Free, but the team needs an operator beside its base. Each operator gets at most one a round (one team turn), one step of `arms` each time |
+| `{type: "select", id, to}` | Operator `to` of the same team takes this turn instead. Only before anyone walked or flew, in a test game at any time. Turns go round from the one that was chosen |
 | `{type: "recall", id}` | The researcher takes turns again. Free |
 | `{type: "endTurn", id}` | Gives up the rest of the turn |
 
 `id` is the unit's id and must be the active unit. `preview` takes the same fields as `fire`.
 
-Reasons: `bad-command`, `unknown-unit`, `game-over`, `not-your-turn`, `computer-turn`, `wrong-phase`,
+Reasons: `already-moved`, `dead`, `researching` (for `select`), `bad-command`, `unknown-unit`, `game-over`, `not-your-turn`, `computer-turn`, `wrong-phase`,
 `falling`, `unknown-weapon`, `not-at-base`, `base-lost`, `researched` (all steps done), `needs-arms`, `no-researcher`, `no-jet` (no jet pack delivered), `not-researched`, `has-it`, `one-a-round`, `not-packed` (not in the loadout), `no-station` (not near, or not the owner), `carried`, `too-soon`, `empty` (no rounds left), `no-walk-left`, `no-route` (not reachable on foot), and for the jet pack `no-fuel`, `flown` (once a turn),
 `too-far`, `blocked` (ground or a unit is in the way), `no-footing` (nothing to stand on there).
 
@@ -115,6 +116,7 @@ Results of a command arrive with the next `step`. The first `step` returns the f
 
 | type | Fields |
 | --- | --- |
+| `selected` | `id, team`: another operator takes the turn |
 | `turnStarted` | `id, team, turn, wind: {x, z}, seconds, walk` |
 | `moved` | `kind: "unit", id, x, y, z, yaw, falling` or `kind: "shot", id, weapon, x, y, z` |
 | `jet` | `id, x, y, z` (where it will land), `left` (flights) |

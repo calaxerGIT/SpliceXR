@@ -33,7 +33,8 @@ const words={
   dig:'Dig in, end turn',steady:'Steady',rushed:'Rushed',
   jet:'Jet pack',map:'Wrist map. Tap where to go',
   jetReady:'Tap where to fly',
-  refused:{'no-route':'Out of reach on foot','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','no-jet':'No jet pack yet','not-researched':'Research it first','has-it':'Has it already','one-a-round':'One package a round for each operator','flown':'One flight a turn','not-at-base':'Go back to your base first','base-lost':'Your base is gone','needs-arms':'Finish the weapons lab first','researched':'Already done','no-researcher':'Nobody is working there','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
+  pick:id=>'Play operator '+id,
+  refused:{'already-moved':'Only before anyone has moved','dead':'Out of action','researching':'Busy in the lab','falling':'Wait for the landing','no-route':'Out of reach on foot','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','no-jet':'No jet pack yet','not-researched':'Research it first','has-it':'Has it already','one-a-round':'One package a round for each operator','flown':'One flight a turn','not-at-base':'Go back to your base first','base-lost':'Your base is gone','needs-arms':'Finish the weapons lab first','researched':'Already done','no-researcher':'Nobody is working there','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
   baseName:'BASE',nukeWon:name=>name+' finished the nuke',
   lab:{open:'Research',title:'Research',hint:'This operator stays and works while the others fight',busy:id=>id+' is working. Changing the subject is free',recall:'Recall',start:'Start',change:'Switch',left:n=>n+(n===1 ? ' turn' : ' turns')+' left',tag:'LAB',drop:'Drop to',dropped:(id,name)=>'Care package for '+id+': '+name,back:'Back',done:'Done',progress:(n,of)=>'NUKE '+n+'/'+of,
     names:{walls:'Base walls',arms:'Weapons lab',jet:'Jet pack',nuke:'Nuke'},about:{walls:'+150 base health, takes 20% less damage',arms:'+12% damage for whoever gets the package',jet:'2 flights for whoever gets the package',nuke:'Finish it first and you win. Needs the full weapons lab'},
@@ -68,6 +69,13 @@ const css=`
 #sky nav button{height:30px;padding:0 8px;font-size:10px}
 #sky footer button[hidden],#sky .grab[hidden]{display:none}
 #sky footer button[data-big]{border-color:#ff8a1f}
+#sky .squad{position:absolute;right:max(8px,env(safe-area-inset-right));top:160px;width:150px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+#sky .squad button{position:relative;height:34px;padding:0 0 5px;font-size:12px;border-color:var(--team);overflow:hidden}
+#sky .squad button[hidden]{display:none}
+#sky .squad button[aria-pressed=true]{background:var(--team);color:#101316;border-color:#fff}
+#sky .squad button:disabled:not([aria-pressed=true]){opacity:.4}
+#sky .squad u{position:absolute;left:0;bottom:0;height:4px;background:var(--team);text-decoration:none}
+#sky .squad button[aria-pressed=true] u{background:#101316}
 #sky .drop{position:absolute;z-index:2;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));width:96px;height:96px;box-sizing:border-box;display:grid;place-items:center;text-align:center;padding:14px;border:1px solid #ff6a4a;border-radius:50%;background:#160d0bc0;color:#ffb8a6;font:600 13px/1.2 -apple-system,'Helvetica Neue',Arial,sans-serif;pointer-events:none}
 #sky .drop[hidden]{display:none}
 #sky .drop.over{background:#d8402a;color:#fff}
@@ -98,7 +106,7 @@ const css=`
 #sky .row button{height:38px;padding:0 4px;font-size:11px}
 #sky header{z-index:1}
 #sky :is(i,aside){z-index:2}
-#sky.packing :is(nav,output,strong,footer,.wrist,.stick,.grab,.labopen,.lab,.clock,.mark,.tag,.scan){display:none}
+#sky.packing :is(nav,output,strong,footer,.wrist,.squad,.stick,.grab,.labopen,.lab,.clock,.mark,.tag,.scan){display:none}
 #sky .labopen{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 116px);height:44px;padding:0 12px;background:#ff8a1f;color:#101820}
 #sky .labopen[hidden],#sky .lab[hidden],#sky .lab button[hidden],#sky .lab .drops[hidden]{display:none}
 #sky .lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,calc(100vw - 16px));grid-template-columns:1fr 1fr;box-sizing:border-box;padding:8px;display:grid;gap:5px;max-height:calc(100vh - 12px);overflow:auto;background:#101316f2;border:1px solid var(--edge);border-radius:1px;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;z-index:1}
@@ -133,7 +141,7 @@ const css=`
 @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(500%)}}
 @keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
-@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}#sky .wrist{top:calc(max(6px,env(safe-area-inset-top)) + 108px);width:130px}}
+@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}#sky .wrist{top:calc(max(6px,env(safe-area-inset-top)) + 108px);width:130px}#sky .squad{top:calc(max(6px,env(safe-area-inset-top)) + 196px);width:130px}}
 @media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(20% - 5px);min-width:0;padding:0 1px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 98px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 200px)}#sky :is(.stick,.drop){bottom:calc(max(6px,env(safe-area-inset-bottom)) + 142px)}#sky .labopen{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 250px)}#sky nav{top:calc(max(6px,env(safe-area-inset-top)) + 160px)}}
 @media(max-width:410px){#sky output{gap:5px}}
 `

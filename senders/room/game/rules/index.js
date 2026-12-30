@@ -80,7 +80,7 @@ function begin(game, team) {
 }
 
 function refuse(game, cmd, inner) {            // the reason a command is not allowed, or ""
-  if (!cmd || typeof cmd !== "object" || !["walk", "jet", "weapon", "fire", "take", "lift", "place", "research", "recall", "package", "endTurn"].includes(cmd.type)) return "bad-command"
+  if (!cmd || typeof cmd !== "object" || !["walk", "jet", "weapon", "fire", "take", "lift", "place", "research", "recall", "package", "select", "endTurn"].includes(cmd.type)) return "bad-command"
   const u = find(game, cmd.id)
   if (!u) return "unknown-unit"
   if (game.phase === "over") return "game-over"
@@ -92,6 +92,14 @@ function refuse(game, cmd, inner) {            // the reason a command is not al
   if (cmd.type === "weapon") return typeof cmd.name === "string" && Object.hasOwn(WEAPONS, cmd.name) ? !WEAPONS[cmd.name].station && !game.teams[u.team].loadout[cmd.name] ? "not-packed" : ready(game, u, cmd.name) : "unknown-weapon"
   if (cmd.type === "research") return typeof cmd.name !== "string" || !Object.hasOwn(TECH, cmd.name) ? "bad-command" : u.falling ? "falling" : barred(game, u, cmd.name)
   if (cmd.type === "package") return PACKED.includes(cmd.name) ? kept(game, u, find(game, cmd.to), cmd.name) : "bad-command"
+  if (cmd.type === "select") {
+    const to = find(game, cmd.to)
+    if (!to || to.team !== u.team) return "unknown-unit"
+    if (!to.alive) return "dead"
+    if (game.teams[u.team].lab?.id === to.id) return "researching"
+    if (u.falling || to.falling) return "falling"
+    return to !== u && !game.test && (game.walkLeft < WALK.metres || game.flown === game.turn) ? "already-moved" : ""
+  }
   if (cmd.type === "recall") return game.teams[u.team].lab ? "" : "no-researcher"
   if (cmd.type === "take") return u.falling ? "falling" : near(game, u) ? "" : "no-station"
   if (cmd.type === "lift") return u.falling ? "falling" : stationOf(game, u)?.carried ? "carried" : near(game, u) && near(game, u) === stationOf(game, u) ? "" : "no-station"
@@ -134,6 +142,15 @@ function obey(game, cmd, inner) {
     const to = find(game, cmd.to)
     deliver(game, to, cmd.name)
     say(game, "package", {id: to.id, name: cmd.name, x: to.x, y: to.y, z: to.z})
+  } else if (cmd.type === "select") {
+    const to = find(game, cmd.to)
+    if (to !== u) {                              // as if it had been their turn from the start; the other one stays as they were
+      u.dug = u.waited
+      Object.assign(to, {waited: to.dug, dug: false})
+      Object.assign(game, {active: to.id, walkLeft: WALK.metres, flown: 0, target: null, route: null, climb: null, jet: null})
+      game.last[to.team] = game.units.filter(o => o.team === to.team).indexOf(to)
+      say(game, "selected", {id: to.id, team: to.team})
+    }
   } else if (cmd.type === "recall") {
     game.teams[u.team].lab = null
     say(game, "lab", {team: u.team, id: null, name: null})
