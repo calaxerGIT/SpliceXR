@@ -26,8 +26,9 @@ export async function mount(root, room) {
   const canvas = renderer.domElement
   root.prepend(canvas)
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(52,1,.1,170)
-  const backdrop=skin.backdrop(scene), ground=skin.ground()
-  let land=terrain(scene,state.terrain,ground)
+  const backdrop=skin.backdrop(scene,renderer), ground=skin.ground()
+  let tier='high'
+  let land=terrain(scene,state.terrain,ground.level(tier))
   const style=document.createElement('style')
   style.textContent=skin.css
   root.append(style)
@@ -38,7 +39,7 @@ export async function mount(root, room) {
     return e
   }
   const shade=new T.CircleGeometry(.46,20).rotateX(-Math.PI/2)
-  const shadeMaterial=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.32,depthWrite:false})
+  const shadeMaterial=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.2,depthWrite:false})
   const actors=state.units.map(u=>{
     const model=skin.operator(u.team), shadow=new T.Mesh(shade,shadeMaterial), mark=element('mark',root,'div')
     mark.style.setProperty('--team',skin.teams[u.team].css)
@@ -49,10 +50,10 @@ export async function mount(root, room) {
     scene.add(model.root)
     return {...model,shadow,mark,bar,hurt,stride:0,hurtFor:0}
   })
-  const ring=new T.Mesh(new T.TorusGeometry(.72,.045,6,32),new T.MeshBasicMaterial({color:skin.aim.active}))
+  const ring=new T.Mesh(new T.TorusGeometry(.72,.045,6,32),new T.MeshBasicMaterial({color:skin.aim.active,toneMapped:false}))
   ring.rotation.x=Math.PI/2
   const shots=skin.shots()
-  for (const model of Object.values(shots)) { model.visible=false; scene.add(model) }
+  for (const model of Object.values(shots)) { model.visible=false; model.castShadow=true; scene.add(model) }
   const fx=effects(scene,skin.effects,()=>reduced.matches), audio=sound(skin.sounds)
   const wake=()=>audio.wake()     // iPhones allow sound only from inside a finished tap
   root.addEventListener('pointerup',wake)
@@ -62,8 +63,8 @@ export async function mount(root, room) {
   const path=new T.BufferGeometry()
   const points=new T.BufferAttribute(new Float32Array(3*604),3).setUsage(T.DynamicDrawUsage)
   path.setAttribute('position',points)
-  const line=new T.Points(path,new T.PointsMaterial({color:skin.aim.line,size:5*Math.min(2,devicePixelRatio),sizeAttenuation:false}))
-  const goal=new T.Mesh(new T.RingGeometry(.5,.62,32).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:skin.aim.line,side:T.DoubleSide,depthTest:false}))
+  const line=new T.Points(path,new T.PointsMaterial({color:skin.aim.line,size:5*Math.min(2,devicePixelRatio),sizeAttenuation:false,toneMapped:false}))
+  const goal=new T.Mesh(new T.RingGeometry(.5,.62,32).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:skin.aim.line,side:T.DoubleSide,depthTest:false,toneMapped:false}))
   goal.visible=line.visible=false
   line.frustumCulled=false
   let range=0
@@ -119,7 +120,8 @@ export async function mount(root, room) {
     land.dispose()
     first=1-first
     state=create()
-    land=terrain(scene,state.terrain,ground)
+    land=terrain(scene,state.terrain,ground.level(tier))
+    renderer.shadowMap.needsUpdate=true
     lastTurn=-1
     accumulator=0
     impact=null
@@ -183,7 +185,7 @@ export async function mount(root, room) {
   canvas.onpointermove=e=>input.move(e.pointerId,e.clientX,e.clientY,e.timeStamp)
   canvas.onpointerup=e=>input.end(e.pointerId,e.timeStamp)
   canvas.onpointercancel=input.cancel
-  let previous, smooth, impact
+  let previous, smooth, impact, cast
   function turn(h,v,t) {
     if (smooth && t<=smooth.h.time) return
     const next=room.filter(smooth,h,v,t)
@@ -195,6 +197,13 @@ export async function mount(root, room) {
   }
   let quality=Math.min(1.25,devicePixelRatio)
   let accumulator=0, frame, width, height, frames=0, start=performance.now(), fps=0
+  function setTier(name) {
+    tier=name
+    land.wear(ground.level(name))
+    backdrop.level(name)
+  }
+  try { if (['low','medium','high'].includes(localStorage.getItem('splice-sky-quality'))) tier=localStorage.getItem('splice-sky-quality') } catch {}
+  setTier(tier)
   function happened(event) {
     const {type}=event, i=state.units.findIndex(u=>u.id===event.id), u=state.units[i]
     if (type==='exploded') {
@@ -234,8 +243,11 @@ export async function mount(root, room) {
     const changed=new Set()
     while (accumulator>=1/60) {
       accumulator-=1/60
+      let blast=false
       for (const event of step(state)) {
         if (event.type==='terrainChanged') for (const id of event.chunks) changed.add(id)
+        if (event.type==='exploded') blast=true
+        if (event.type==='terrainChanged' && blast) land.burn(event.carve)      // a tunnel is dug, not burnt
         happened(event)
       }
     }
@@ -299,7 +311,13 @@ export async function mount(root, room) {
       camera.position.copy(focus).add(offset)
       camera.lookAt(focus)
     }
-    backdrop(camera,reduced.matches ? 0 : dt)
+    backdrop.move(camera,reduced.matches ? 0 : dt)
+    // Draw shadows again only when something that casts one has moved or changed.
+    let casting=changed.size
+    for (const a of actors) casting+=a.root.position.x+a.root.position.y*3+a.root.position.z*7+a.root.rotation.y*11+a.stride*13+a.root.visible*17
+    for (const s of state.shots) casting+=s.x*19+s.y*23+s.z*29
+    casting+=aim ? aim.pitch*31 : 0
+    if (casting!==cast) { cast=casting; renderer.shadowMap.needsUpdate=true }
     fx.tick(dt,canvas.height)
     state.units.forEach((u,i)=>{
       const a=actors[i]
@@ -349,6 +367,7 @@ export async function mount(root, room) {
     cancelAnimationFrame(frame)
     land.dispose()
     ground.dispose()
+    backdrop.dispose()
     audio.dispose()
     root.removeEventListener('pointerup',wake)
     root.removeEventListener('click',wake)

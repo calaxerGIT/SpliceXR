@@ -53,10 +53,22 @@ export function terrain(scene, grid, material) {
   function relight(id) {                       // new light on an unchanged shape
     const mesh=meshes.get(id)
     if (!mesh) return
-    const {position,normal,ao}=mesh.geometry.attributes, p=position.array, n=normal.array
-    for (let i=0;i<ao.count;i++)
+    const {position,normal,ao,burn}=mesh.geometry.attributes, p=position.array, n=normal.array
+    for (let i=0;i<ao.count;i++) {
+      burn.array[i]=scorch(p[i*3],p[i*3+1],p[i*3+2])
       ao.array[i]=light((p[i*3]-origin.x)/voxel,(p[i*3+1]-origin.y)/voxel,(p[i*3+2]-origin.z)/voxel,n[i*3],n[i*3+1],n[i*3+2])
-    ao.needsUpdate=true
+    }
+    ao.needsUpdate=burn.needsUpdate=true
+  }
+  const burnt=[]                               // craters, for scorched edges
+  function burn({x,y,z,radius}) { burnt.push([x,y,z,radius]) }
+  function scorch(x,y,z) {
+    let most=0
+    for (const [a,b,c,r] of burnt) {
+      const d=Math.hypot(x-a,y-b,z-c)-r
+      if (d<1.4) most=Math.max(most,d<.35 ? .55+.45*Math.max(0,1+d/r) : 1-(d-.35)/1.05)
+    }
+    return Math.min(1,most)
   }
   const waiting=new Set()
   function queue(ids) {                      // the chunks beside changed ones: same shape, but their light changed
@@ -91,7 +103,7 @@ export function terrain(scene, grid, material) {
       meshes.delete(id)
     }
     const x0=id%cx*n, y0=Math.floor(id/cx)%cy*n, z0=Math.floor(id/(cx*cy))*n
-    const vertices=[], normals=[], depths=[], lights=[], indices=[], cache=new Map()
+    const vertices=[], normals=[], depths=[], lights=[], burns=[], indices=[], cache=new Map()
     function vertex(x,y,z) {
       const key=x+1+(nx+2)*(y+1+(ny+2)*(z+1))
       if (cache.has(key)) return cache.get(key)
@@ -112,6 +124,7 @@ export function terrain(scene, grid, material) {
       vertices.push(origin.x+voxel*px,origin.y+voxel*py,origin.z+voxel*pz)
       normals.push(gx/l,gy/l,gz/l)
       depths.push(top(px,pz)-(origin.y+voxel*py))
+      burns.push(scorch(origin.x+voxel*px,origin.y+voxel*py,origin.z+voxel*pz))
       lights.push(light(px,py,pz,gx/l,gy/l,gz/l))
       cache.set(key,index)
       return index
@@ -135,13 +148,19 @@ export function terrain(scene, grid, material) {
     geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
     geometry.setAttribute('depth',new T.Float32BufferAttribute(depths,1))
     geometry.setAttribute('ao',new T.Float32BufferAttribute(lights,1))
+    geometry.setAttribute('burn',new T.Float32BufferAttribute(burns,1))
     geometry.setIndex(indices)
     const mesh=new T.Mesh(geometry,material)
     mesh.matrixAutoUpdate=false
+    mesh.castShadow=mesh.receiveShadow=true
     scene.add(mesh)
     meshes.set(id,mesh)
   }
   for (let i=0;i<cx*cy*cz;i++) rebuild(i)
+  function wear(next) {                         // another quality level: same shapes, another material
+    material=next
+    for (const mesh of meshes.values()) mesh.material=next
+  }
   function dispose() {
     for (const mesh of meshes.values()) {
       scene.remove(mesh)
@@ -150,5 +169,5 @@ export function terrain(scene, grid, material) {
     meshes.clear()
     waiting.clear()
   }
-  return {rebuild,relight:queue,tick,meshes,waiting,dispose}
+  return {rebuild,relight:queue,tick,burn,wear,meshes,waiting,dispose}
 }

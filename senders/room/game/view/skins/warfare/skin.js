@@ -1,20 +1,12 @@
 // 2030 warfare: a training range on bright floating islands, seen through a tactical display. Looks, words and sounds only, all original.
 import * as T from '../../three.module.min.js'
-import {meld} from '../../shapes.js'
+import {bumps,detail,meld,paint} from '../../shapes.js'
 
 const TEAM=[{main:0x2f7fe0,light:0x7fd0ff,css:'#6cc4ff'},{main:0xd9482b,light:0xffa06a,css:'#ff8a5c'}]
 const ARMOUR=0x4a5560, DARK=0x1d252d, STEEL=0x8b98a3, AMBER=0xffb52e
 const box=(...a)=>new T.BoxGeometry(...a), tube=(...a)=>new T.CylinderGeometry(...a), ball=(r,...a)=>new T.SphereGeometry(r,...a)
-// A Fresnel edge in the team colour keeps the operators readable against ground and sky.
-function painted(rim=0,strength=0) {
-  const material=new T.MeshLambertMaterial({vertexColors:true}), colour={value:new T.Color(rim).multiplyScalar(strength)}
-  material.onBeforeCompile=s=>{
-    s.uniforms.rim=colour
-    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 rim;')
-      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=rim*pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);')
-  }
-  return material
-}
+// Roughness, metalness and glow by colour. Everything else is matt cloth and plastic.
+const FINISH={[STEEL]:[.32,1,0],[AMBER]:[.5,0,.35],[TEAM[0].light]:[.5,0,.4],[TEAM[1].light]:[.5,0,.4],[ARMOUR]:[.55,0,0],[DARK]:[.7,0,0]}
 
 const words={
   teams:['Blue Force','Red Force'],
@@ -70,14 +62,42 @@ const css=`
 `
 
 const SKY={high:0x2378d8,middle:0x6fbcf2,low:0xd9f1fb,under:0x8fc4e6}
-function backdrop(scene) {
+// How the light is shared out. The environment map and the hemisphere light are both sky light, so when one is up the
+// other is down: Lambert ground (low) cannot use the map, and standard ground (medium, high) takes most of it from there.
+const LIGHT={low:{sky:2.6,map:.12},medium:{sky:.35,map:.8},high:{sky:.35,map:.8}}
+function backdrop(scene, renderer) {
+  renderer.toneMapping=T.ACESFilmicToneMapping
+  renderer.toneMappingExposure=1.15
+  renderer.shadowMap.enabled=true
+  renderer.shadowMap.type=T.PCFShadowMap
+  renderer.shadowMap.autoUpdate=false
   scene.fog=new T.Fog(0xb9dff2,40,135)
   const sun=new T.DirectionalLight(0xfff0d0,2.6)
-  sun.position.set(-7,11,6)
-  scene.add(sun,new T.HemisphereLight(0xcfeaff,0x8a7358,2.1))
+  const middle=new T.Vector3(0,15,0), box=new T.Vector3()
+  sun.position.set(-4,11,8).normalize().multiplyScalar(45).add(middle)
+  sun.target.position.copy(middle)
+  const hemisphere=new T.HemisphereLight(0xcfeaff,0x8a7358,1)
+  scene.add(sun,sun.target,hemisphere)
+  // The shadow camera is fitted to the islands once and never moves, so shadows do not crawl.
+  const cast=sun.shadow.camera
+  cast.position.copy(sun.position)
+  cast.lookAt(middle)
+  cast.updateMatrixWorld()
+  const fit={left:0,right:0,top:0,bottom:0,near:99,far:0}
+  for (const x of [-28,28]) for (const y of [8,22]) for (const z of [-13,13]) {
+    box.set(x,y,z).applyMatrix4(cast.matrixWorldInverse.copy(cast.matrixWorld).invert())
+    fit.left=Math.min(fit.left,box.x); fit.right=Math.max(fit.right,box.x)
+    fit.bottom=Math.min(fit.bottom,box.y); fit.top=Math.max(fit.top,box.y)
+    fit.near=Math.min(fit.near,-box.z-3); fit.far=Math.max(fit.far,-box.z+1)
+  }
+  Object.assign(cast,fit)
+  cast.updateProjectionMatrix()
+  sun.shadow.mapSize.set(1024,1024)
+  sun.shadow.bias=-.0006
+  sun.shadow.normalBias=.05
   const colour=c=>({value:new T.Color(c)})
   const dome=new T.Mesh(ball(125,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
-    uniforms:{high:colour(SKY.high),middle:colour(SKY.middle),low:colour(SKY.low),under:colour(SKY.under),sun:{value:sun.position.clone().normalize()}},
+    uniforms:{high:colour(SKY.high),middle:colour(SKY.middle),low:colour(SKY.low),under:colour(SKY.under),sun:{value:sun.position.clone().sub(middle).normalize()}},
     vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`varying vec3 d;uniform vec3 high,middle,low,under,sun;void main(){vec3 n=normalize(d);
       vec3 c=n.y>0.?mix(mix(low,middle,smoothstep(0.,.28,n.y)),high,smoothstep(.2,.85,n.y)):mix(low,under,smoothstep(0.,-.45,n.y));
@@ -85,13 +105,18 @@ function backdrop(scene) {
       #include <colorspace_fragment>
     }`}))
   dome.renderOrder=-1
+  const copy=new T.Scene()                     // the same sky once more, small and blurred, for reflections and soft light
+  copy.add(dome)
+  const maker=new T.PMREMGenerator(renderer), map=maker.fromScene(copy,.02,1,200)
+  maker.dispose()
+  scene.environment=map.texture
   scene.add(dome)
   // Clouds: one puffy shape drawn many times in a single call, unlit, drifting round the islands.
   const puff=meld([[0,0,0,1],[1.1,-.15,.2,.75],[-1.15,-.1,-.1,.8],[.45,.5,-.2,.7],[-.5,.4,.3,.62],[2,-.35,0,.45],[-2,-.3,.1,.5]].map(([x,y,z,r])=>
     [new T.IcosahedronGeometry(r,2),0xffffff,[x,y*.7,z],[0,0,0],[1,.72,.85]]),null).geometry
   const shade=puff.attributes.color, top=new T.Color(0xffffff), base=new T.Color(0xa9cfe8), mixed=new T.Color()
   for (let i=0;i<shade.count;i++) mixed.lerpColors(base,top,T.MathUtils.smoothstep(puff.attributes.position.getY(i),-.6,.45)).toArray(shade.array,i*3)
-  const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93}),26)
+  const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93,toneMapped:false}),26)
   const ring=new T.Group(), m=new T.Matrix4(), q=new T.Quaternion(), up=new T.Vector3(0,1,0)
   for (let i=0;i<clouds.count;i++) {
     const a=i*2.39996, below=i%3===0, r=below ? 30+i*2 : 78+(i*37%30), size=below ? 5+i%4 : 4+(i*13%6)
@@ -101,45 +126,96 @@ function backdrop(scene) {
   clouds.frustumCulled=false
   ring.add(clouds)
   scene.add(ring)
-  return (camera,dt)=>{
-    dome.position.copy(camera.position)
-    ring.rotation.y+=dt*.004
+  return {
+    move(camera,dt) {
+      dome.position.copy(camera.position)
+      ring.rotation.y+=dt*.004
+    },
+    level(name) {
+      sun.castShadow=name!=='low'
+      hemisphere.intensity=LIGHT[name].sky
+      scene.traverse(o=>{if (o.material?.isMeshStandardMaterial) o.material.envMapIntensity=LIGHT[name].map})
+      renderer.shadowMap.needsUpdate=true
+    },
+    dispose() {
+      map.dispose()
+      sun.dispose()
+      hemisphere.dispose()
+      clouds.dispose()
+    }
   }
 }
 
-// Turf, soil, clay, a cast concrete slab with steel ends, then rock. Craters cut into whichever layer they reach.
+// Grass, soil, clay, a cast concrete slab with steel ends, then rock. Craters cut into whichever layer they reach.
+// Low: Lambert, no textures. Medium: standard material with a triplanar detail texture. High: normal maps as well.
 function ground() {
-  const material=new T.MeshLambertMaterial()
-  material.onBeforeCompile=s=>{
-    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth;attribute float ao;varying float deep;varying float open;varying vec3 at;varying vec3 up;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\ndeep=depth;open=ao;at=position;up=normal;')
-    s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
-      varying float deep;varying float open;varying vec3 at;varying vec3 up;
-      float dots(vec3 p){return fract(sin(dot(floor(p),vec3(12.99,78.23,37.72)))*43758.55);}
-      float wave(vec3 p){return sin(p.x*1.3+sin(p.z*.9)*1.4)*.5+sin(p.z*1.7+p.x*.6)*.5;}`)
-      .replace('#include <color_fragment>',`
-      float w=wave(at),d=deep+w*.12,grain=dots(at*7.);
-      vec3 turf=mix(vec3(.13,.38,.07),vec3(.36,.56,.10),smoothstep(-.5,.9,wave(at*.55+3.)));
-      vec3 soil=vec3(.34,.17,.075),clay=vec3(.60,.33,.14),sand=vec3(.74,.55,.29),slab=vec3(.52,.56,.60),rock=vec3(.30,.29,.36);
-      vec3 c=mix(soil,clay,step(.95,d));
-      c=mix(c,sand,step(1.65,d));
-      c=mix(c,slab,step(2.05,d));
-      c=mix(c,rock,step(2.95,d));
-      c=mix(c,vec3(.40,.38,.45),step(5.,d)*step(d,5.35));
-      c=mix(c,turf,smoothstep(.42,.28,d)*smoothstep(.15,.5,up.y));
-      if(d>2.05&&d<2.95){float along=abs(up.x)>abs(up.z)?at.z:at.x;
-        c*=1.-.45*step(abs(fract(along/3.)-.5),.012);
-        vec2 r=vec2(fract(along/.75)-.5,(d-2.5)/.75);if(length(r)<.075)c=vec3(.26,.11,.05);}
-      c*=.93+.14*grain;
-      diffuseColor.rgb=c*mix(.82,1.,open);`)
-      .replace('#include <aomap_fragment>','reflectedLight.indirectDiffuse*=open*open;')
+  const made={}, textures={}
+  function build(level) {
+    const pbr=level!=='low', material=pbr ? new T.MeshStandardMaterial({metalness:0,envMapIntensity:LIGHT[level].map}) : new T.MeshLambertMaterial()
+    if (pbr) textures.detail??=detail()
+    if (level==='high') textures.bumps??=bumps()
+    material.customProgramCacheKey=()=>'ground '+level
+    material.onBeforeCompile=s=>{
+      if (pbr) s.uniforms.detail={value:textures.detail}
+      if (level==='high') s.uniforms.bumps={value:textures.bumps}
+      s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth,ao,burn;varying vec3 baked;varying vec3 at;varying vec3 up;')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nbaked=vec3(depth,ao,burn);at=position;up=normal;')
+      s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
+        ${pbr ? '#define PBR\nuniform sampler2DArray detail;' : ''}
+        ${level==='high' ? '#define BUMPS\nuniform sampler2DArray bumps;' : ''}
+        varying vec3 baked;varying vec3 at;varying vec3 up;float open,worn,layer;vec3 side;
+        float dots(vec3 p){return fract(sin(dot(floor(p),vec3(12.99,78.23,37.72)))*43758.55);}
+        float wave(vec3 p){return sin(p.x*1.3+sin(p.z*.9)*1.4)*.5+sin(p.z*1.7+p.x*.6)*.5;}
+        vec4 three(sampler2DArray t,float n,float s){return texture(t,vec3(at.zy*s,n))*side.x+texture(t,vec3(at.xz*s,n))*side.y+texture(t,vec3(at.xy*s,n))*side.z;}`)
+        .replace('#include <color_fragment>',`
+        float w=wave(at),d=baked.x+w*.12;
+        vec3 turf=mix(vec3(.12,.36,.06),vec3(.34,.55,.09),smoothstep(-.5,.9,wave(at*.55+3.)));
+        vec3 soil=vec3(.34,.17,.075),clay=vec3(.60,.33,.14),sand=vec3(.74,.55,.29),slab=vec3(.52,.56,.60),rock=vec3(.36,.35,.43);
+        vec3 c=mix(soil,clay,step(.95,d));
+        c=mix(c,sand,step(1.65,d));
+        c=mix(c,slab,step(2.05,d));
+        c=mix(c,rock,step(2.95,d));
+        c=mix(c,vec3(.47,.45,.53),step(5.,d)*step(d,5.35));
+        float grass=smoothstep(.42,.28,d)*smoothstep(.15,.5,up.y);
+        c=mix(c,turf,grass);
+        if(d>2.05&&d<2.95){float along=abs(up.x)>abs(up.z)?at.z:at.x;
+          c*=1.-.45*step(abs(fract(along/3.)-.5),.012);
+          vec2 r=vec2(fract(along/.75)-.5,(d-2.5)/.75);if(length(r)<.075)c=vec3(.26,.11,.05);}
+        layer=grass>.5?0.:d<2.05?1.:2.;open=baked.y;
+        side=pow(abs(up),vec3(4.));side/=side.x+side.y+side.z;
+        float burnt=baked.z;
+        #ifdef PBR
+          vec4 fine=three(detail,layer,layer<.5?.42:.3);
+          open*=mix(1.,fine.r,.6);worn=fine.g;c*=.62+.72*fine.a;burnt=clamp(burnt*1.25-(1.-burnt)*fine.a*.9,0.,1.);
+        #else
+          c*=.93+.14*dots(at*7.);
+        #endif
+        c=mix(c,vec3(.045,.036,.032),burnt*.9);worn=mix(worn,1.,burnt);
+        diffuseColor.rgb=c*mix(.82,1.,baked.y);`)
+        .replace('#include <roughnessmap_fragment>','float roughnessFactor=worn;')
+        .replace('#include <normal_fragment_maps>',level!=='high' ? '' : `
+        {float s=layer<.5?.42:.3;vec2 a=texture(bumps,vec3(at.zy*s,layer)).xy*2.-1.,b=texture(bumps,vec3(at.xz*s,layer)).xy*2.-1.,e=texture(bumps,vec3(at.xy*s,layer)).xy*2.-1.;
+        vec3 n=normalize(up)+vec3(0.,a.y,a.x)*side.x+vec3(b.x,0.,b.y)*side.y+vec3(e,0.)*side.z;
+        normal=normalize((viewMatrix*vec4(n,0.)).xyz);}`)
+        .replace('#include <aomap_fragment>',`reflectedLight.indirectDiffuse*=open*open;
+        #ifdef PBR
+          reflectedLight.indirectSpecular*=open*open;
+        #endif`)
+    }
+    return material
   }
-  return material
+  return {
+    level:name=>made[name]??=build(name),
+    dispose() {
+      Object.values(made).forEach(m=>m.dispose())
+      Object.values(textures).forEach(t=>t.dispose())
+    }
+  }
 }
 
 // A range operator: broad hood with one lamp set to the side, padded coat, field radio, shoulder launcher.
 function operator(team) {
-  const {main,light}=TEAM[team], root=new T.Group(), cloth=painted(light,.75)
+  const {main,light}=TEAM[team], root=new T.Group(), cloth=paint(light,.75)
   const body=meld([
     [box(.50,.50,.34),ARMOUR,[0,.90,0]],
     [box(.56,.17,.40),main,[0,1.09,0]],
@@ -156,9 +232,9 @@ function operator(team) {
     [tube(.05,.05,.06,10),light,[.07,1.32,.22],[Math.PI/2,0,0]],
     [box(.14,.38,.17),ARMOUR,[.33,.90,.05],[-.25,0,.08]],[box(.15,.12,.18),main,[.33,1.02,.02],[0,0,.08]],
     [box(.13,.13,.15),DARK,[.33,.70,.13]],
-  ],cloth)
+  ],cloth,FINISH)
   const legs=[-1,1].map(side=>{
-    const leg=meld([[box(.18,.44,.21),ARMOUR,[0,-.22,0]],[box(.19,.13,.07),main,[0,-.27,.12]],[box(.21,.14,.31),DARK,[0,-.53,.04]]],cloth)
+    const leg=meld([[box(.18,.44,.21),ARMOUR,[0,-.22,0]],[box(.19,.13,.07),main,[0,-.27,.12]],[box(.21,.14,.31),DARK,[0,-.53,.04]]],cloth,FINISH)
     leg.position.set(side*.135,.60,0)
     root.add(leg)
     return leg
@@ -167,9 +243,10 @@ function operator(team) {
     [tube(.085,.085,.74,10),STEEL,[0,0,.06],[Math.PI/2,0,0]],[tube(.11,.11,.10,10),DARK,[0,0,.42],[Math.PI/2,0,0]],
     [tube(.105,.09,.12,10),main,[0,0,-.27],[Math.PI/2,0,0]],[box(.05,.09,.14),DARK,[0,.12,.05]],[box(.03,.04,.02),light,[0,.12,.13]],
     [box(.13,.32,.15),ARMOUR,[-.01,-.17,.02],[-.5,0,0]]
-  ],cloth)
+  ],cloth,FINISH)
   launcher.position.set(-.31,1.17,.02)
   root.add(body,launcher)
+  root.traverse(o=>{o.castShadow=o.receiveShadow=!!o.isMesh})
   return {root,pose(stride,pitch) {
     legs[0].rotation.x=Math.sin(stride)*.65
     legs[1].rotation.x=-Math.sin(stride)*.65
@@ -179,19 +256,19 @@ function operator(team) {
 }
 
 function shots() {
-  const paint=painted()
+  const hull=paint()
   const ring=y=>new T.TorusGeometry(.19,.025,5,18)
   return {
     rocket:meld([
       [tube(.11,.11,.52,10),0x77806a,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.11,.24,10),STEEL,[0,0,.38],[Math.PI/2,0,0]],
       [tube(.118,.118,.07,10),AMBER,[0,0,.12],[Math.PI/2,0,0]],
       [box(.44,.02,.17),DARK,[0,0,-.22]],[box(.02,.44,.17),DARK,[0,0,-.22]],[tube(.07,.10,.10,8),DARK,[0,0,-.31],[Math.PI/2,0,0]]
-    ],paint),
-    grenade:meld([[new T.IcosahedronGeometry(.185,1),0x313b44,[0,0,0]],[ring(),0x6ff0ff,[0,0,0]],[ring(),0x6ff0ff,[0,0,0],[0,Math.PI/2,0]],[tube(.06,.06,.07,8),AMBER,[0,.19,0]]],paint),
+    ],hull,FINISH),
+    grenade:meld([[new T.IcosahedronGeometry(.185,1),0x313b44,[0,0,0]],[ring(),0x6ff0ff,[0,0,0]],[ring(),0x6ff0ff,[0,0,0],[0,Math.PI/2,0]],[tube(.06,.06,.07,8),AMBER,[0,.19,0]]],hull,FINISH),
     digger:meld([
       [box(.27,.20,.34),0xe0a21c,[0,.03,-.08]],[box(.28,.05,.10),DARK,[0,.08,-.02]],[box(.09,.13,.44),DARK,[.17,-.06,-.06]],[box(.09,.13,.44),DARK,[-.17,-.06,-.06]],
       [new T.ConeGeometry(.17,.34,8),STEEL,[0,.02,.27],[Math.PI/2,0,0]],[tube(.175,.175,.05,8),DARK,[0,.02,.12],[Math.PI/2,0,0]]
-    ],paint)
+    ],hull,FINISH)
   }
 }
 
