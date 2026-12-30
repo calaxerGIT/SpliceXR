@@ -1,4 +1,5 @@
 import * as T from './three.module.min.js'
+import {layers,survey} from '../rules/terrain.js'
 
 // Surface nets. Each sign-changing grid edge owns a quad joining the four surrounding cells. Neighbouring
 // chunks compute the same vertices and normals from the shared samples, so no seams show.
@@ -11,26 +12,7 @@ export function terrain(scene, grid, material) {
   const edges=[]
   for (let i=0;i<8;i++) for (const bit of [1,2,4]) if (!(i&bit)) edges.push([i,i|bit])
 
-  // For every solid sample, the height where its own layer of untouched ground begins: terraces and tunnel floors each have a top.
-  const tops=new Float32Array(nx*ny*nz)
-  for (let z=0;z<nz;z++) for (let x=0;x<nx;x++) for (let y=ny-1,high=0;y>=0;y--) {
-    const i=x+nx*(y+ny*z)
-    if (data[i]<=127) continue
-    if (sample(x,y+1,z)<=127) high=origin.y+voxel*(y+(data[i]-127.5)/Math.max(1,data[i]-sample(x,y+1,z)))
-    tops[i]=high
-  }
-  // Cliffs lean, so a column in one starts below the terrace it belongs to: rock layers follow the highest top nearby.
-  let strata=tops
-  for (const step of [1,nx*ny]) {
-    const wide=strata.slice()
-    for (let i=0;i<wide.length;i++) {
-      if (!strata[i]) continue
-      let high=strata[i]
-      for (const way of [-step,step]) for (let k=1,at=i+way;k<6 && strata[at];k++,at+=way) if (strata[at]>high) high=strata[at]
-      wide[i]=high
-    }
-    strata=wide
-  }
+  const {tops,strata}=layers(grid) ?? survey(grid)      // where each layer of untouched ground begins, the same for looks and for blasts
   const found=[]
   function depth(px,py,pz,tops) {               // blended between columns of the same layer, so the bands run smoothly
     const x=Math.floor(px), y=Math.floor(py), z=Math.floor(pz), own=origin.y+voxel*py

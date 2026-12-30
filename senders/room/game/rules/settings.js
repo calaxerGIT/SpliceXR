@@ -45,6 +45,8 @@ export const TIERS = {
 }
 const TABLE = Object.fromEntries(Object.entries(WEAPONS).map(([n, w]) => [n, [w, {...w, ...TIERS[n][0]}, {...w, ...TIERS[n][0], ...TIERS[n][1]}]]))
 export const spec = (name, tier = 1) => TABLE[name][tier-1]
+// The ground lies in three layers. `under` is how deep each reaches below the first surface; `give` is the share of a crater's radius that it lets through.
+export const LAYERS = [{name: "topsoil", under: 2.05, give: 1}, {name: "concrete", under: 2.95, give: .8}, {name: "bedrock", under: Infinity, give: .62}]
 export const BASE = {health: 300, x: 1.6, z: 2, height: 2.6, near: 3}   // half widths, and how close an operator must be to research
 // Research: a step takes `turns` turns of the team, while one operator stays at the base. Walls: health added and the share of damage that still gets through. Arms: damage added a step.
 // Whoever finishes the nuke wins.

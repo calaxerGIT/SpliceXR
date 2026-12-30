@@ -156,6 +156,13 @@ game.shots[i]   {id, weapon, x, y, z, vx, vy, vz}
 game.terrain    below
 ```
 
+## Fire control
+
+`ballistics.js` tells what a fire-control computer would show. It reads the game and changes nothing.
+`solve(game, unit, {yaw, pitch, power})` returns `{arc, from, to, end, lands, range, bearing, seconds, apex, drift, windy, sees, blocked}`. `arc` is the same path as
+`preview`. `drift` is how many metres the wind moves the landing. `blocked` means that ground stops the shot close by or while it still climbs.
+`marks(arc, every)` gives the points where the shot has covered another so many metres, `bearing(a, b)` a compass bearing (north is -z), and `sees(terrain, a, b)` a clear line.
+
 ## Terrain
 
 ```
@@ -175,10 +182,13 @@ terrain.cx, cy, cz    10, 4, 6 chunks. Chunk index = a + cx * (b + cy * c)
 - `terrain.data` is changed in place. Build all 240 chunks after `createGame` and after `restore`.
 - The map is two mirrored islands of open terraces: a low ledge with a sunken road (about 6.6 m), main ground (11.4), a
   middle terrace (15), a summit (19) and an outer terrace (13.2), and two islands (11.4) that both share, joined by sloping paths, with a thin bridge over the gap. About 93% of standing room
-  is reachable on foot; the rest, such as the floating rocks, needs the jet pack. Blocks are 0.9 m high and the road is open
+  is reachable on foot; the rest, such as the floating rocks, needs the jet pack. Cover is 0.9 to 1.5 m high (`blocks` have a `kind`: `barrier`, `bags`, `crate`, `wall`) and the road is open
   to the sky except under a short arch at each end, so nobody can hide from every shot.
 - `terrain.plan` says where things stand on the untouched map, for decoration: `paths` (lists of `[x, y, z]`), `road`
   `{u, y, half, z, open}` (at `x = ±u`, along z from `-z` to `z`, without a roof between the two values of `open`), `outcrops` and `blocks` `{x, y, z, …}`. It never changes.
+- The ground has three layers, counted from the surface as it was built: topsoil to 2.05 m, concrete to 2.95 m, then bedrock. `LAYERS` in
+  `settings.js` says how much of a crater's radius each lets through: all, 80% and 62%. `carve.radius` in events is always the full radius. Tunnels are the
+  same size in every layer. `layers(terrain)` in `terrain.js` gives the heights where layers begin, also after a restore.
 - Each team has a base on its outer terrace. A blast cannot dig into it or under it while it stands. A team wins
   when the other has no soldiers left, or when it finishes its nuke. Without its base a team cannot research any more.
   Each step of walls adds 150 health and lets 20% less damage through. Each step of arms adds 12% damage for the operators who got it in a package.

@@ -287,7 +287,7 @@ function bore(game, s) {                       // tunnels straight on until it r
   const {speed, radius, every} = spec(s.weapon, s.tier).bore, b = s.bore, go = speed*DT
   if (b.left <= 0) return "hit"
   if (b.next <= 0) {
-    if (!dig(game, s.x, s.y, s.z, radius)) return "hit"
+    if (!dig(game, s.x, s.y, s.z, radius, true)) return "hit"
     b.next = every
   }
   s.x += s.vx*DT; s.y += s.vy*DT; s.z += s.vz*DT
@@ -295,8 +295,8 @@ function bore(game, s) {                       // tunnels straight on until it r
   return ""
 }
 
-function dig(game, x, y, z, radius) {
-  const chunks = carve(game.terrain, x, y, z, radius)
+function dig(game, x, y, z, radius, drill = false) {
+  const chunks = carve(game.terrain, x, y, z, radius, drill)
   if (!chunks.length) return false
   say(game, "terrainChanged", {chunks, carve: {x, y, z, radius}})
   loosen(game)
@@ -347,7 +347,7 @@ function pound(game, x, y, z, w) {             // what a blast does to the bases
     say(game, "baseHit", {team: b.team, amount, health: b.health, x: b.x, y: b.y, z: b.z})
     if (b.alive) continue
     guard(game)
-    for (const side of [-1, 1]) dig(game, b.x, b.y+1.3, b.z+side, 2.1)
+    for (const side of [-1, 1]) dig(game, b.x, b.y+1.3, b.z+side, 2.1, true)
   }
 }
 
@@ -399,15 +399,16 @@ function settle(game) {
 
 export function snapshot(game) {
   const {terrain, ...rest} = game
-  return {...JSON.parse(JSON.stringify(rest)), density: pack(terrain.data)}
+  return {...JSON.parse(JSON.stringify(rest)), ...(terrain.plan ? {} : {bare: true}), density: pack(terrain.data)}      // bare: ground that is no map
 }
 
 export function restore(data) {
   if (!data || data.version !== VERSION || !Array.isArray(data.units) || !Array.isArray(data.stations) || !Array.isArray(data.wood) || !Array.isArray(data.bases) || !Array.isArray(data.shots) || !Array.isArray(data.pending) || !Number.isSafeInteger(data.land))
     throw new Error("Not a snapshot this version knows")
-  const {density, ...rest} = data, terrain = emptyTerrain()
+  const {density, bare, ...rest} = data, terrain = emptyTerrain()
   unpack(density, terrain.data)
-  terrain.plan = layout(rest.land)
+  if (!bare) terrain.plan = layout(rest.land)
+  Object.defineProperty(terrain, "worn", {value: true, enumerable: false})      // may have holes: its layers come from the map as it was built
   const game = {...JSON.parse(JSON.stringify(rest)), terrain}
   guard(game)
   return game

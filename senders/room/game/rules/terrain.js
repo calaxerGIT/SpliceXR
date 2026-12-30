@@ -1,7 +1,7 @@
 // The voxel density grid: building the map, cutting holes, asking what is solid, and packing for snapshots.
 // Density is round(127.5 + 127.5 * metres inside), limited to one metre each way.
 import {atan2, clamp, cos, sin} from "./math.js"
-import {BASE, MAP} from "./settings.js"
+import {BASE, LAYERS, MAP} from "./settings.js"
 
 const NX = 160, NY = 64, NZ = 96, V = .5, OX = -40, OY = 0, OZ = -24, CHUNK = 16, CX = NX/CHUNK, CY = NY/CHUNK, CZ = NZ/CHUNK
 const level = metres => Math.round(127.5 + 127.5*clamp(metres, -1, 1))
@@ -188,10 +188,52 @@ export function groundBelow(t, x, z, from, reach) {
   return null
 }
 
+/** For every solid sample of untouched ground the height where its own layer begins (`tops`), and the same spread to the cliffs
+    beside it (`strata`), since cliffs lean and their columns start below the terrace they belong to. */
+export function survey(t) {
+  const {data, nx, ny, nz, origin, voxel} = t, tops = new Float32Array(nx*ny*nz), rise = nx, deep = nx*ny
+  for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) for (let y = ny-1, high = 0; y >= 0; y--) {
+    const i = x+rise*y+deep*z, over = y < ny-1 ? data[i+rise] : 0
+    if (data[i] <= 127) continue
+    if (over <= 127) high = origin.y+voxel*(y+(data[i]-127.5)/Math.max(1, data[i]-over))
+    tops[i] = high
+  }
+  let strata = tops
+  for (const step of [1, deep]) {
+    const wide = strata.slice()
+    for (let i = 0; i < wide.length; i++) {
+      if (!strata[i]) continue
+      let high = strata[i]
+      for (const way of [-step, step]) for (let k = 1, at = i+way; k < 6 && strata[at]; k++, at += way) if (strata[at] > high) high = strata[at]
+      wide[i] = high
+    }
+    strata = wide
+  }
+  return {tops, strata}
+}
+
+/** The layers of a map as it was built, worked out once and only when they are needed. Ground without a plan is all topsoil. */
+export function layers(t) {
+  if (!t.plan) return null
+  if (!t.layers) Object.defineProperty(t, "layers", {value: survey(t.worn ? buildMap(t.plan.seed) : t), enumerable: false})
+  return t.layers
+}
+
+/** The layer at a depth, as an index into LAYERS. */
+export const layerAt = depth => LAYERS.findIndex(l => depth < l.under)
+
+function give(depth) {                         // changes over 0.4 m, so that a crater has no torn edges
+  let share = LAYERS[0].give
+  for (let n = 1; n < LAYERS.length; n++) share += (LAYERS[n].give-LAYERS[n-1].give)*blend((depth-LAYERS[n-1].under)/.4+.5)
+  return share
+}
+
 /** Cuts a ball out of the ground. Returns the changed chunks, lowest first: none if there was nothing to cut. */
 const guarded = (list, x, y, z) => list.some(b => Math.abs(x-b.x) < BASE.x+.6 && Math.abs(z-b.z) < BASE.z+.6 && y > b.y-1.1 && y < b.y+BASE.height+.6)
 
-export function carve(t, x, y, z, radius) {
+/** With `drill` the hole is the same in every layer: tunnels, and what stood on a lost base. */
+export function carve(t, x, y, z, radius, drill = false) {
+  const known = layers(t), strata = drill ? null : known?.strata      // the layers are always read before the first hole
   const out = radius+1, touched = new Uint8Array(CX*CY*CZ), d = t.data
   const i0 = Math.max(0, Math.ceil((x-out-OX)/V)), i1 = Math.min(NX-1, Math.floor((x+out-OX)/V))
   const j0 = Math.max(0, Math.ceil((y-out-OY)/V)), j1 = Math.min(NY-1, Math.floor((y+out-OY)/V))
@@ -200,7 +242,7 @@ export function carve(t, x, y, z, radius) {
     const n = i + NX*(j + NY*k)
     if (!d[n] || t.guard && guarded(t.guard, OX+i*V, OY+j*V, OZ+k*V)) continue
     const dx = OX+i*V-x, dy = OY+j*V-y, dz = OZ+k*V-z
-    const now = level(Math.sqrt(dx*dx + dy*dy + dz*dz)-radius)
+    const now = level(Math.sqrt(dx*dx + dy*dy + dz*dz)-(strata?.[n] ? radius*give(strata[n]-OY-j*V) : radius))
     if (now >= d[n]) continue
     d[n] = now
     // A chunk draws samples 16a to 16a+16 and reads one more on each side for normals.
