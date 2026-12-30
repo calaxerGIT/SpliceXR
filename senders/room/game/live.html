@@ -61,7 +61,7 @@ import {code,isCode,meet} from './link/relay.js'
 const OUTSIDE='https://raw.githack.com/calaxerGIT/SpliceXR/claude/game-ui-trial/senders/room/game/live.html'      // the same page where a link is all it takes
 const $=id=>document.getElementById(id), root=$('sky'), lobby=$('lobby'), aside=root.querySelector('aside')
 const NONE='Claude does not allow live play for this visitor. Use the link below instead.', outside=!window.claude?.use
-let wire=null, timer, game=null, started=false, dead=false
+let wire=null, since=0, timer, game=null, started=false, dead=false
 const message=text=>{
   aside.textContent=text
   clearTimeout(timer)
@@ -85,7 +85,7 @@ function draw() {
   if (started || !game) return
   if (game.ready) return play({live:game})
   const hosting=!!game.match, open=hosting ? [] : game.open
-  $('note').textContent=dead ? NONE : wire && !wire.connected() ? 'Connecting…' : hosting ? (wire ? 'Send your friend the link and keep this page open. The game starts when they join.' : 'Waiting for your friend. They open this same page and tap Join.') :
+  $('note').textContent=dead ? NONE : wire && !wire.connected() ? (Date.now()-since>12000 ? 'No connection yet, still trying. Try another network, or switch off a VPN or ad blocker.' : 'Connecting…') : hosting ? (wire ? 'Send your friend the link and keep this page open. The game starts when they join.' : 'Waiting for your friend. They open this same page and tap Join.') :
     open.length ? 'Your friend is waiting.' : wire ? 'Looking for your friend. Keep this page open.' : outside ? 'Host a game, then send your friend the link. No account needed.' : 'Both players open this page. One hosts, the other joins.'
   $('share').hidden=$('link').hidden=!wire || !hosting
   $('host').hidden=hosting || open.length>0
@@ -125,6 +125,8 @@ const teams=[{name:'Blue Force'},{name:'Red Force'}]
 const off=()=>{ dead=true; $('note').textContent=NONE; $('host').disabled=true; $('host').hidden=true }
 async function connect() {
   const secret=location.hash.slice(1)
+  since=Date.now()
+  setTimeout(draw,12500)
   wire=await meet(secret,{relays:window.relays,changed:on=>{ if (!started) draw(); else if (!on) message('Connection lost. Trying again') }})
   $('link').value=location.href
   window.game=game=link(wire,{teams,changed:draw,key:'-'+secret.slice(0,8),every:200})

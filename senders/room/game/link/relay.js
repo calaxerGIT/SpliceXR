@@ -1,7 +1,7 @@
 // A channel for link.js that needs no account: both devices open the same link and meet at public MQTT relays.
 // The code in the link is never sent. It gives the topic's name and the key, so a relay only sees sealed bytes.
 // Every relay in the list is used at once: one that is down costs nothing, and what arrives twice is dropped.
-const RELAYS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt']
+const RELAYS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt']
 const GONE=8000, AGAIN=2000, utf=new TextEncoder(), text=new TextDecoder()
 
 export const code=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'')
