@@ -20,13 +20,13 @@ export function places(t,x,z) {
 
 export function wrist(root,{colours,css,label,go}) {
   const el=document.createElement('div'), ground=document.createElement('canvas'), marks=document.createElement('canvas')
-  el.className='wrist'
-  el.tabIndex=0
-  el.setAttribute('role','button')
+  el.className=go ? 'wrist' : 'survey'
+  if (go) el.tabIndex=0
+  el.setAttribute('role',go ? 'button' : 'img')
   el.setAttribute('aria-label',label)
   el.append(ground,marks)
   root.append(el)
-  let t, before=0
+  let t, before=-Infinity
   function draw(terrain) {                     // shades by height, lit from one side
     t=terrain
     const {nx,ny,nz,data}=t, tops=new Int16Array(nx*nz)
@@ -49,7 +49,7 @@ export function wrist(root,{colours,css,label,go}) {
     pen.putImageData(image,0,0)
   }
   function tick(state,now,yaw,aim) {            // aim: {from, to, lands}, the shot that is being pulled
-    if (now-before<(aim ? 30 : 120)) return
+    if (go && now-before<(aim ? 30 : 120)) return
     before=now
     const pen=marks.getContext('2d'), spot=p=>[(p.x-t.origin.x)/t.voxel*2,(p.z-t.origin.z)/t.voxel*2]
     pen.clearRect(0,0,marks.width,marks.height)
@@ -103,6 +103,7 @@ export function wrist(root,{colours,css,label,go}) {
       }
     }
   }
+  if (!go) return {draw,tick}
   function tapped(x,y) {
     const r=marks.getBoundingClientRect()
     go(places(t,t.origin.x+(x-r.left)/r.width*t.nx*t.voxel,t.origin.z+(y-r.top)/r.height*t.nz*t.voxel))

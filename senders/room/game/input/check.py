@@ -61,6 +61,13 @@ with sync_playwright() as p:
     if os.getenv("SHOT"):
         page.screenshot(path=os.environ["SHOT"])
     page.wait_for_function("!!testSky.sky.view")
+    page.locator("#sky .edit").tap()
+    field=page.locator("#sky .editor input")
+    field.fill("4294967296")
+    field.press("Enter")
+    assert page.locator("#sky .use").is_disabled()
+    field.press("Escape")
+    assert page.locator("#sky .start").is_visible()
     page.locator("#sky .start").tap()
     def action(name):
         return page.locator(f'#sky [data-do="{name}"]')
@@ -320,8 +327,14 @@ with sync_playwright() as p:
     for trigger in ("Space","Enter","touch",None):
         if not action("new").is_visible(): action("system").tap()
         action("new").tap()
+        if trigger=="touch":
+            page.locator("#sky .edit").tap()
+            field.fill("42")
+            field.press("Enter")
+            page.locator("#sky .use").tap()
         page.locator("#sky .start").tap()
         page.wait_for_function("v.state.phase==='aim' && !document.querySelector('#sky [data-do=lay]').disabled")
+        assert page.evaluate("v.state.seed")==(42 if trigger=="touch" else 7)
         if trigger:
             action("lay").tap()
             if trigger=="touch":

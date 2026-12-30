@@ -1,3 +1,5 @@
+import {wrist} from './map.js'
+import {createGame} from '../rules/index.js'
 import {ALWAYS,PRICES,SLOTS,TOP,WEAPONS} from '../rules/settings.js'
 
 // The armory: weapons are unlocked and upgraded with the points of finished games, and picked before each game.
@@ -37,7 +39,59 @@ export function armory(root, skin, {start,back,rival}) {
   make('small',title,words.armory.hint(SLOTS))
   leave.textContent=words.armory.back
   go.textContent=words.armory.start
+  // A map draft only affects the next match after it is accepted.
+  let seed=null
+  const text=words.editor
+  const edit=press(head,()=>{
+    head.hidden=grid.hidden=true
+    editor.hidden=false
+    field.value=String(seed ?? roll())
+    preview()
+    field.focus()
+  },'edit')
+  edit.textContent=text.open
   const grid=make('div',panel,'','cards')
+  const editor=make('div',panel,'','editor')
+  editor.hidden=true
+  const survey=wrist(editor,{colours:skin.map,css:skin.teams.map(t=>t.css),label:text.legend})
+  const tools=make('div',editor,'','tools')
+  make('b',tools,text.open)
+  const field=make('input',make('label',tools,text.seed))
+  field.inputMode='numeric'
+  field.maxLength=10
+  const hint=make('small',tools,text.legend)
+  hint.setAttribute('role','status')
+  const roll=()=>crypto.getRandomValues(new Uint32Array(1))[0]
+  const next=press(tools,()=>{field.value=String(roll());preview()})
+  next.textContent=text.roll
+  const show=press(tools,preview)
+  show.textContent=text.preview
+  const cancel=press(tools,closeEditor)
+  cancel.textContent=words.armory.back
+  const use=press(tools,()=>{
+    seed=Number(field.value)
+    edit.textContent=text.chosen(seed)
+    closeEditor()
+  },'use')
+  use.textContent=text.apply
+  function preview() {
+    const valid=/^[0-9]+$/.test(field.value) && Number(field.value)<=4294967295
+    field.setAttribute('aria-invalid',!valid)
+    use.disabled=!valid
+    hint.textContent=valid ? text.legend : text.invalid
+    if (!valid) return
+    const draft=createGame({seed:Number(field.value),size:4})
+    survey.draw(draft.terrain)
+    survey.tick(draft,performance.now(),0)
+  }
+  function closeEditor() {
+    editor.hidden=true
+    head.hidden=grid.hidden=false
+    edit.focus()
+  }
+  field.oninput=()=>{ use.disabled=true; hint.textContent=text.changed }
+  field.onkeydown=e=>{ if (e.key==='Enter') { e.preventDefault(); preview() } }
+  editor.onkeydown=e=>{ if (e.key==='Escape') { e.preventDefault(); closeEditor() } }
   const save=()=>{
     try { localStorage.setItem(KEY,JSON.stringify(my)) } catch {}
     draw()
@@ -85,9 +139,10 @@ export function armory(root, skin, {start,back,rival}) {
   draw()
   root.append(panel)
   return {
+    get seed(){return seed},
     get open(){return !panel.hidden},
     show(canLeave,foeName){foe.textContent=foeName;root.classList.add('packing');leave.hidden=!canLeave;panel.hidden=false;draw()},
-    hide(){panel.hidden=true;root.classList.remove('packing')},
+    hide(){seed=null; edit.textContent=text.open; panel.hidden=true;root.classList.remove('packing')},
     loadout:()=>Object.fromEntries([...ALWAYS,...my.picks,...ALL.filter(big)].map(n=>[n,my.levels[n]])),
     earn(points){my.points+=points;save()}
   }

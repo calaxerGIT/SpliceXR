@@ -1,4 +1,7 @@
 export const words={
+  editor:{open:'Map editor',seed:'Map seed',preview:'Preview',roll:'Randomize',apply:'Use map',chosen:n=>'Map '+n,
+    invalid:'Enter a whole number from 0 to 4294967295',changed:'Preview this seed to use it',
+    legend:'Circles show operators. Large squares mark bases and small squares mark heavy weapons.'},
   teams:['Blue Force','Red Force'],
   weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',mortar:'Field Mortar',flak:'Flak Burst',pulse:'Pulse Charge',digger:'Breach Drone',breaker:'Wall Breaker',thermite:'Thermite Shell',seeker:'Seeker Drone',siege:'Siege Mortar',salvo:'Salvo Rack',rail:'Rail Lance'},
   armory:{title:'Armory',hint:n=>'Pick '+n+'. Win by taking out all operators or finishing the nuke',points:n=>n+' points',earned:n=>'+'+n+' points',start:'Start game',rival:name=>'vs '+name,back:'Back',always:'Always',locked:'Locked',pack:'Equip',packed:'Equipped',
@@ -165,7 +168,21 @@ export const css=`
 #sky .top>b{flex:1;font-size:16px}
 #sky .top small{display:block;font-size:11px;font-weight:400;color:var(--dim)}
 #sky .purse{color:var(--amber);font-size:14px}
-#sky .armory .start{background:var(--amber);color:#14100a}
+#sky .armory .edit{color:var(--cyan)}
+#sky .armory .top{flex-wrap:wrap}
+#sky .armory .top>b{min-width:150px}
+#sky .editor{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:14px;margin:auto;width:100%}
+#sky .survey{position:relative;width:min(100%,48vw,520px);aspect-ratio:5/3;background:#0b1013;border:1px solid var(--edge)}
+#sky .survey canvas{width:100%;height:100%}
+#sky .tools{display:grid;width:min(100%,292px);grid-template-columns:1fr 1fr;align-items:center;gap:6px}
+#sky .tools :is(b,label,small){grid-column:1/-1}
+#sky .tools label{display:flex;align-items:center;gap:8px}
+#sky .tools input{flex:1;min-width:0;height:40px;box-sizing:border-box;padding:6px;color:var(--cyan);background:var(--panel);font:600 16px ${MONO};border:1px solid var(--edge)}
+#sky .tools input:focus{outline:2px solid var(--cyan)}
+#sky .tools input[aria-invalid=true]{border-color:var(--red)}
+#sky .tools small{line-height:1.4;color:var(--dim)}
+@media(max-width:660px){#sky .survey{width:min(98%,400px)}}
+#sky .tools .use,#sky .armory .start{background:var(--amber);color:#14100a}
 #sky .card{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:8px;border:1px solid var(--edge);border-radius:2px;background:var(--panel)}
 #sky .cards{display:grid;gap:8px;flex:1;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(max-content,1fr);min-height:0;overflow-y:auto;touch-action:pan-y}
 #sky .card .perk{color:var(--amber)}

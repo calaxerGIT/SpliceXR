@@ -31,7 +31,7 @@ export async function mount(root, room) {
   let first=0, level=room.test ? 'friend' : 'easy', fresh=true, banked=false
   const armoury=armory(root,skin,{
     start(){
-      if (fresh && level+JSON.stringify(armoury.loadout())===packed) fresh=false      // the islands behind the armory are still unplayed
+      if (fresh && armoury.seed===null && level+JSON.stringify(armoury.loadout())===packed) fresh=false      // the islands behind the armory are still unplayed
       else renew()
       armoury.hide()
     },
@@ -42,7 +42,7 @@ export async function mount(root, room) {
   const create=()=>{
     const loadout=armoury.loadout()
     packed=level+JSON.stringify(loadout)
-    return createGame({size:4,test:!!room.test,seed:crypto.getRandomValues(new Uint32Array(1))[0],first,
+    return createGame({size:4,test:!!room.test,seed:armoury.seed ?? crypto.getRandomValues(new Uint32Array(1))[0],first,
     teams:[{name:words.teams[0],loadout},level==='friend' ? {name:words.teams[1],loadout} : {name:words.teams[1],computer:true,level}]})
   }
   let state=create()

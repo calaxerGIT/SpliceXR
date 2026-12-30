@@ -30,6 +30,8 @@ and volume on this device. The filter starts off. N toggles sound.
 
 **Jet pack** arms a flight: tap where to land. A soldier gets it in a care package once it is researched: two flights, one a turn. Tap ground without it to walk there, or tap the **wrist map**. The operator finds a way, climbs walls of up to 4.8 m on it, and stops when the steps run out.
 
+**Map editor** in the armory previews a numeric seed or rolls a new one. Tap **Use map** to apply that layout to the next game. Save the number to play those islands again.
+
 **Armory** opens before each game, and the game waits for it. Rocket and mortar are always packed. Pick two more. A finished
 game pays a point for each health taken, 25 for each soldier and 50 for a win. Points unlock flak, pulse and drone, and
 upgrade any weapon twice (12% more damage and 6% more reach each time). They are kept in this browser only.
