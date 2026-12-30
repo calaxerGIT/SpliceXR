@@ -2,7 +2,7 @@ import * as T from './three.module.min.js'
 import {controls} from '../input/pull.js'
 import {createGame,command,preview,step,stray} from '../rules/index.js'
 import {gun,near,ready,stationOf} from '../rules/stations.js'
-import {rise} from '../rules/shots.js'
+import {reach,rise,strength} from '../rules/shots.js'
 import {wrist} from './map.js'
 import {PACKED,atHome,barred,kept} from '../rules/research.js'
 import {BASE,TECH,WEAPONS,spec} from '../rules/settings.js'
@@ -134,6 +134,55 @@ export async function mount(root, room) {
   const drop=element('drop',root,'div')          // shown in the corner while aiming: let go here and nothing is fired
   drop.hidden=true
   drop.textContent=words.cancel
+  // A window on the place where the shot will land, only while aiming. A second camera draws it into a picture, which is laid over the canvas.
+  const peek=element('peek',root,'div'), peekText=element('',peek,'b'), eye=new T.PerspectiveCamera(50,1.5,.1,200), shotAt=new T.Vector3()
+  peek.hidden=true
+  const film=new T.WebGLRenderTarget(8,8,{type:T.HalfFloatType}), sheet=new T.Scene(), flat=new T.OrthographicCamera(-1,1,1,-1,0,1)
+  sheet.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:film.texture,depthTest:false,fog:false})))
+  const zone=new T.Mesh(new T.RingGeometry(.96,1,48).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:skin.aim.line,side:T.DoubleSide,depthTest:false,toneMapped:false}))
+  zone.visible=false
+  zone.renderOrder=3
+  scene.add(zone)
+  let beat=0
+  function glimpse() {
+    const on=!!aim && !!guide
+    if (peek.hidden===on) { peek.hidden=!on; root.classList.toggle('aiming',on); beat=0 }
+    if (!on) return
+    const lands=guide.lands, {from,to}=guide, blast=strength(state,unit(),unit().weapon).blast
+    peek.classList.toggle('off',!lands)
+    if (!lands) { label(peekText,words.peek.off); beat=0; return }
+    const hit=[...state.units.filter(u=>u.alive && reach(u,to.x,to.y,to.z)<blast).map(u=>u.id.toUpperCase()+(u.team===unit().team ? words.peek.own : '')),
+      ...state.bases.filter(b=>b.alive && Math.hypot(Math.max(0,Math.abs(to.x-b.x)-BASE.x),Math.max(0,Math.abs(to.z-b.z)-BASE.z),Math.max(0,b.y-to.y,to.y-b.y-BASE.height))<blast).map(b=>words.peek.base+(b.team===unit().team ? words.peek.own : ''))]
+    label(peekText,hit.length ? words.peek.hits(hit.join(', ')) : words.peek.clear)
+    const r=peek.getBoundingClientRect(), c=canvas.getBoundingClientRect(), w=peek.clientWidth, h=peek.clientHeight
+    if (beat++%3===0) {                       // every third frame is enough, and spares the battery
+      const pw=Math.round(w*renderer.getPixelRatio()), ph=Math.round(h*renderer.getPixelRatio())
+      if (film.width!==pw || film.height!==ph) { film.setSize(pw,ph); eye.aspect=w/h; eye.updateProjectionMatrix() }
+      const dx=from.x-to.x, dz=from.z-to.z, d=Math.hypot(dx,dz) || 1, back=blast+3.5, up=blast+2
+      let free=1                               // nearer when rock is in the way
+      for (let s=.15;s<=1;s+=.05) if (land.solid(to.x+dx/d*back*s,to.y+.6+up*s,to.z+dz/d*back*s)) { free=Math.max(.25,s-.12); break }
+      eye.position.set(to.x+dx/d*back*free,to.y+.6+up*free,to.z+dz/d*back*free)
+      eye.lookAt(shotAt.set(to.x,to.y+.4,to.z))
+      zone.position.copy(to).y+=.1
+      zone.scale.setScalar(blast)
+      zone.visible=true
+      line.visible=false                       // the arc would hide the target
+      renderer.setRenderTarget(film)
+      renderer.render(scene,eye)
+      renderer.setRenderTarget(null)
+      zone.visible=false
+      line.visible=true
+    }
+    const x=r.left-c.left+peek.clientLeft, y=c.bottom-r.bottom+peek.clientTop
+    renderer.autoClear=false
+    renderer.setScissorTest(true)
+    renderer.setViewport(x,y,w,h)
+    renderer.setScissor(x,y,w,h)
+    renderer.render(sheet,flat)
+    renderer.setScissorTest(false)
+    renderer.setViewport(0,0,c.width,c.height)
+    renderer.autoClear=true
+  }
   // The joystick: push it and the operator walks that way as seen from the camera, which turns along. Let go and they stop.
   const stick=element('stick',root,'div'), knob=element('',stick,'b')
   stick.setAttribute('aria-hidden','true')       // tapping the ground or the wrist map does the same
@@ -748,6 +797,7 @@ export async function mount(root, room) {
       if (!g.tag.hidden) g.tag.style.transform=`translate(${((point.x+1)*width/2).toFixed(1)}px,${((1-point.y)*height/2).toFixed(1)}px)`
     }
     if (!idle || pace%2) renderer.render(scene,camera)      // half as often while nothing moves: cooler, and easier on the battery
+    glimpse()
     frames++
     if (now-start>=1000) {
       fps=Math.round(frames*1000/(now-start))
@@ -829,6 +879,8 @@ export async function mount(root, room) {
       o.skeleton?.dispose()
       o.material?.dispose()
     })
+    film.dispose()
+    for (const o of sheet.children) { o.geometry.dispose(); o.material.dispose() }
     renderer.dispose()
     renderer.forceContextLoss()
   }}

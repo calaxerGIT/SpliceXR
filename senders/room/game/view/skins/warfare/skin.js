@@ -33,6 +33,7 @@ const words={
   dig:'Dig in, end turn',steady:'Steady',rushed:'Rushed',
   jet:'Jet pack',map:'Wrist map. Tap where to go',
   jetReady:'Tap where to fly',
+  peek:{hits:list=>'Hits '+list,clear:'Hits nobody',off:'Off the map',base:'base',own:' (yours)'},
   pick:id=>'Play operator '+id,
   refused:{'already-moved':'Only before anyone has moved','dead':'Out of action','researching':'Busy in the lab','falling':'Wait for the landing','no-route':'Out of reach on foot','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','no-jet':'No jet pack yet','not-researched':'Research it first','has-it':'Has it already','one-a-round':'One package a round for each operator','flown':'One flight a turn','not-at-base':'Go back to your base first','base-lost':'Your base is gone','needs-arms':'Finish the weapons lab first','researched':'Already done','no-researcher':'Nobody is working there','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
   baseName:'BASE',nukeWon:name=>name+' finished the nuke',
@@ -76,6 +77,11 @@ const css=`
 #sky .squad button:disabled:not([aria-pressed=true]){opacity:.4}
 #sky .squad u{position:absolute;left:0;bottom:0;height:4px;background:var(--team);text-decoration:none}
 #sky .squad button[aria-pressed=true] u{background:#101316}
+#sky .peek{position:absolute;left:max(6px,env(safe-area-inset-left));top:max(62px,calc(env(safe-area-inset-top) + 60px));width:min(236px,38vw);height:150px;border:2px solid var(--cyan);pointer-events:none;box-shadow:0 2px 12px #000a}
+#sky .peek[hidden]{display:none}
+#sky .peek.off{background:#101316d9}
+#sky .peek b{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;background:#101316cc;font:600 11px Inter,system-ui,sans-serif;text-align:left}
+#sky.aiming :is(nav,.tag){visibility:hidden}
 #sky .drop{position:absolute;z-index:2;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));width:96px;height:96px;box-sizing:border-box;display:grid;place-items:center;text-align:center;padding:14px;border:1px solid #ff6a4a;border-radius:50%;background:#160d0bc0;color:#ffb8a6;font:600 13px/1.2 -apple-system,'Helvetica Neue',Arial,sans-serif;pointer-events:none}
 #sky .drop[hidden]{display:none}
 #sky .drop.over{background:#d8402a;color:#fff}
@@ -141,7 +147,7 @@ const css=`
 @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(500%)}}
 @keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
-@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}#sky .wrist{top:calc(max(6px,env(safe-area-inset-top)) + 108px);width:130px}#sky .squad{top:calc(max(6px,env(safe-area-inset-top)) + 196px);width:130px}}
+@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}#sky .wrist{top:calc(max(6px,env(safe-area-inset-top)) + 108px);width:130px}#sky .squad{top:calc(max(6px,env(safe-area-inset-top)) + 196px);width:130px}#sky .peek{top:calc(max(6px,env(safe-area-inset-top)) + 102px);width:calc(50vw - 40px)}}
 @media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(20% - 5px);min-width:0;padding:0 1px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 98px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 200px)}#sky :is(.stick,.drop){bottom:calc(max(6px,env(safe-area-inset-bottom)) + 142px)}#sky .labopen{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 250px)}#sky nav{top:calc(max(6px,env(safe-area-inset-top)) + 160px)}}
 @media(max-width:410px){#sky output{gap:5px}}
 `
@@ -362,6 +368,10 @@ function pieces() {
       [box(.05,1.85,.05),STEEL,[-.6,-2.2,1.27],[0,0,.7]],[box(.05,1.85,.05),STEEL,[.6,-3.6,1.27],[0,0,-.7]],[soft(.4,.34,.4,.04),HAZARD,[-.8,-2.68,.75]]],
     column:[[tube(.62,.8,1.4,12),CONCRETE,[0,.2,0]],[tube(.5,.62,2.2,12),CONCRETE,[0,-1.4,0]],[tube(.68,.68,.22,12),STEEL,[0,-.55,0]],[tube(.36,.5,.5,12),DARK,[0,-2.7,0]],[tube(.24,.3,.14,12),LAMP,[0,-3,0]]],
     barrier:[[soft(1.95,1,1.3,.09,.82),CONCRETE,[0,.44,0]],[box(1.2,.05,.012),WORN,[0,.62,.535],[-.12,0,0]],[box(1.2,.05,.012),WORN,[0,.62,-.535],[.12,0,0]]],
+    // three rows of sandbags, a stack of ammunition crates, and a tall concrete screen with a steel plate
+    bags:[0,1,2].flatMap(row=>[-1,0,1].slice(row%2).map(i=>[soft(.7,.4,1.06-row*.12,.13,.94),i%2 ? 0x716a55 : 0x625c4a,[(i-(row%2 ? .5 : 0))*.68,.14+row*.37,0],[0,(i+row)*.09,0]])),
+    crate:[[soft(1.62,.7,1.62,.05),ARMOUR,[0,.32,0]],[soft(1.3,.6,1.2,.05),STEEL,[.08,.95,-.05],[0,.2,0]],...[-.45,.45].map(x=>[box(.1,.72,1.66),DARK,[x,.33,0]]),[box(1.0,.1,1.24),HAZARD,[.08,1.05,-.05],[0,.2,0]]],
+    screen:[[soft(3,1.75,.96,.07,.86),CONCRETE,[0,.7,0]],[soft(3.1,.3,1.3,.05),WORN,[0,.08,0]],...[-1,1].flatMap(k=>[[box(1.3,.7,.04),PLATE,[-.5,.95,k*.47]],[box(.9,.06,.05),HAZARD,[.75,1.2,k*.46]]])],
     tree:[[loft([[1.15,.05,.05,.08],[.8,.07,.07,.02],[.4,.09,.09,-.03],[0,.15,.15],[-.2,.2,.2]],.04,8),BARK,[0,0,0]],[loft([[.4,.03,.03,.34],[.2,.04,.04,.16],[0,.06,.06]],0,6),BARK,[0,.72,0]],
       crown(1,.1,1.55,.5),crown(2,-.3,1.35,.4),crown(3,.45,1.3,.38,1),crown(4,.05,1.9,.36,1),crown(5,-.15,1.4,.42,1),crown(6,.28,1.65,.36,1)],
     // what fire leaves of a tree or a bush
@@ -380,7 +390,7 @@ function base(scene, solid, plan, wood) {
   let n=plan?.seed|0
   const luck=()=>{n=Math.imul(n^n>>>15,1|n)+0x6d2b79f5|0;return ((n^n>>>14)>>>0)/4294967296}
   if (plan) {
-    for (const {x,y,z,turn} of plan.blocks) add('barrier',x,y,z,[0,turn,0],[x,y+.3,z])
+    for (const {kind,x,y,z,turn} of plan.blocks) add(kind==='wall' ? 'screen' : kind,x,y,z,[0,turn,0],[x,y+.3,z])
   }
   if (plan) for (const side of [-1,1]) for (const way of [-1,1]) {      // the base shows in the long cliffs beside the tunnel
     for (const [off,kind] of way*plan.flip>0 ? [[-8.2,'lamp'],[-5.6,'cable'],[4.4,'wall'],[7.2,'rib']] : [[-6.4,'rib'],[-4.2,'vent'],[4.2,'door'],[6.6,'cable']]) {
@@ -415,7 +425,7 @@ function base(scene, solid, plan, wood) {
     many.count=mine.length
     many.frustumCulled=false
     many.receiveShadow=true
-    many.castShadow=kind!=='bush' && kind!=='char'      // small, and they stand in many places
+    many.castShadow=!['bush','char','bags','crate','screen','barrier'].includes(kind)      // small and many, or round ground that casts the same shadow
     scene.add(many)
     kinds[kind]=many
   }

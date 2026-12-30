@@ -8,10 +8,10 @@ export function plant(t, seed, keep) {
   const p = t.plan, r = {rng: seed | 0}, wood = [], flat = (a, b) => Math.sqrt((a[0]-b[0])**2 + (a[1]-b[1])**2)
   const taken = [...p.blocks, ...p.posts, ...p.bases, ...p.bases.map(b => ({x: b.x, z: b.z+2})), ...p.bases.map(b => ({x: b.x, z: b.z-2})), ...keep, ...p.outcrops.flatMap(a => [{x: a.x, z: a.z-3.5}, {x: a.x, z: a.z+3.5}])].map(o => [o.x, o.z])
   let trees = 0
-  for (let n = 0; n < 3000 && wood.length < 32; n++) {
-    const x = (random(r)*2-1)*38, z = (random(r)*2-1)*23, tree = trees < 6 && n < 1600, room = tree ? 1.7 : .8, y = groundBelow(t, x, z, 31, 31)
+  for (let n = 0; n < 4000 && wood.length < 32; n++) {
+    const x = (random(r)*2-1)*38, z = (random(r)*2-1)*23, tree = trees < 6 && n < 2600, room = tree ? 1.7 : .8, y = groundBelow(t, x, z, 31, 31)
     if (y === null || y < p.road.y+1.2 && Math.abs(Math.abs(x)-p.road.u) < 3.6 && Math.abs(z) < 8.5) continue
-    if (taken.some(o => flat(o, [x, z]) < room+(tree ? 2.2 : .4))) continue
+    if (taken.some(o => flat(o, [x, z]) < room+(tree ? 1.4 : .4))) continue
     if (tree && wood.filter(w => w.x*x > 0).length > 2) continue           // three on each side
     if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => { const g = groundBelow(t, x+a*room/2, z+b*room/2, 31, 31); return g === null || Math.abs(g-y) > .45 })) continue
     if (p.paths.some(way => way.slice(1).some((b, k) => {

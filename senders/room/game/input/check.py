@@ -153,7 +153,7 @@ with sync_playwright() as p:
     picks.nth(2).tap()
     page.wait_for_timeout(200)
     assert page.evaluate("v.state.active")=="a1"
-    page.evaluate("()=>{window.gone=v.state.walkLeft;v.state.walkLeft=10}")
+    page.evaluate("()=>{window.gone=v.state.walkLeft;v.state.walkLeft=10;v.state.target=v.state.route=null}")
     picks.nth(2).tap()
     page.wait_for_function("v.state.active==='a3'")
     picks.nth(0).tap()
@@ -186,12 +186,14 @@ with sync_playwright() as p:
     assert not page.locator("#sky .drop").is_visible()
     page.evaluate("()=>{const {x,y}=v.project();v.input.begin(5,x,y,0);v.input.move(5,x+30,y+58,10)}")
     page.wait_for_timeout(200)
+    assert page.locator("#sky .peek").is_visible() and page.locator("#sky .peek b").inner_text()       # the window on the target
     box=page.locator("#sky .drop").bounding_box()
     page.evaluate("([x,y])=>{v.input.move(5,x,y,20);v.input.end(5,30)}",[box["x"]+box["width"]/2,box["y"]+box["height"]/2])
     assert page.evaluate("v.state.phase==='aim' && !v.input.frozen()")
     page.evaluate("()=>{const {x,y}=v.project();v.input.begin(5,x,y,0);v.input.move(5,x+30,y+58,10);document.querySelector('#sky canvas').dispatchEvent(new PointerEvent('pointerdown',{pointerId:6}));v.input.end(5,30)}")
     assert page.evaluate("v.state.phase==='aim' && !v.input.frozen()")
     page.wait_for_timeout(200)
+    assert not page.locator("#sky .peek").is_visible()
     assert not page.locator("#sky .drop").is_visible()
     page.evaluate("""()=>{
       window.before=new Map(v.land.meshes)

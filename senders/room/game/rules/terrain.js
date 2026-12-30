@@ -26,6 +26,10 @@ function noise(seed) {                   // smooth value noise, -1 to 1
 const blend = p => { p = clamp(p, 0, 1); return p*p*(3-2*p) }
 const luck = (seed, k) => clamp(noise(seed | 0)(k*7+.5, 400, .5)*1.4, -1, 1)
 
+// Cover: half length, half thickness and height. Barriers and sandbags hide the legs and the waist, crates and walls almost everyone.
+// All of it is ordinary ground, so a blast takes it away, and a high shot still comes down behind it.
+const COVER = {barrier: [.8, .5, .85], bags: [.95, .45, 1.05], crate: [.75, .75, 1.2], wall: [1.4, .45, 1.5]}
+
 /** Where everything on a map stands, from its seed alone. One side is described with u away from the middle, and the other
     is its mirror image. Lists are in world metres, for the page: {paths: [[x, y, z], …], road, outcrops, blocks, rocks}. */
 export function layout(seed) {
@@ -43,7 +47,9 @@ export function layout(seed) {
     [[28, m, 1.4], [31.2, (m+far)/2, 2.8], [34, far, 3.6]], [[24, low, 11.4], [33, low+.2, 13.2]],
     [[14.5, low, 12.4], [10.8, low+1.9, 16.4], [5.5, g, 18.6]], [[14.5, low+.3, -12.8], [10.6, low+2.1, -16.6], [4.8, g, -18.8]]]
   const flat = [[[7.5, g, 2.2], [12, g, 1.5], [14, g, 5.4], [20.2, g, 5.8]], [[8, g, -2.4], [12, g, 1.5]], [[13, low, 11.2], [pipe, low, 11], [24, low, 11.4]], [[13, low+.3, -11.8], [pipe, low+.3, -11.6]], [[27, m, 1], [25, m, -2]], [[34, far, 3.6], [32, far, 2.2], [32, far, -2.2], [34, far, -3.8]], [[5.5, g, 18.6], [0, g, 18.8]], [[4.8, g, -18.8], [0, g, -18.9]]]
-  const blocks = [[10.6+.8*at(11), g, -3.9, .5], [20.4, g, -2.6+at(12), 1.2], [21.6, low, 12.9, .1], [27.9, m, -1.8, 1.4], [27.6, top, -8, .9], [33.6, far, -5.3, 1.3], [3.4, g, 17.2, .4], [3, g, -17.2, 1.1]]
+  const blocks = [[10.6+.8*at(11), g, -3.9, .5], [20.4, g, -2.6+at(12), 1.2], [21.6, low, 12.9, .1], [27.9, m, -1.8, 1.4], [27.6, top, -8, .9], [33.6, far, -5.3, 1.3], [3.4, g, 17.2, .4], [3, g, -17.2, 1.1],
+    [6.5, g, -.1, 1.5, "bags"], [10.9, g, 5, 1.2, "wall"], [11.5, low, 12.3, .3, "crate"], [25.4, m, 1.5, 1.4, "bags"], [27.4, top, -11.1, 1.3, "wall"], [24.7, top, -8, 1.6, "bags"],
+    [34, far, 5.6, 1.5, "wall"], [35.9, far, 4.8, .4, "crate"], [36.4, far, -4, .3, "crate"], [33.3, low+.2, 14.9, .9, "bags"], [7.6, g, 20.2, .5, "crate"], [3, g, 21.1, .2, "bags"], [7.4, g, -20.1, .8, "crate"], [3, g, -21.1, -.2, "bags"]]
   const rocks = [[4+.6*at(13), low+1.5, 11, 1.9], [15+3*at(14), top+1.6, -12.4, 2.3]]
   const world = side => ([u, y, v]) => [side*u, y, v*flip], both = list => [-1, 1].flatMap(side => list.map(p => world(side)(p)))
   const posts = [["siege", 23.6, low, 10.2], ["salvo", 23.3, m, -.8+at(10)]]     // where the big weapons stand
@@ -51,7 +57,7 @@ export function layout(seed) {
     paths: [...[-1, 1].flatMap(side => [...ways, ...flat].map(p => p.map(world(side)))), [[-7.5, g, 2.2*flip], [0, g+.2, 0], [7.5, g, 2.2*flip]]],
     road: {u: pipe, y: low, half: 1.9, z: 7.6, open: flip > 0 ? [-5.9, 4.5] : [-4.5, 5.9]},
     outcrops: [-1, 1].map(side => ({x: side*arch.u, y: g, z: arch.v*flip, radius: arch.radius})),
-    blocks: [-1, 1].flatMap(side => blocks.map(([u, y, v, turn]) => ({x: side*u, y, z: v*flip, turn: side*flip*turn}))),
+    blocks: [-1, 1].flatMap(side => blocks.map(([u, y, v, turn, kind = "barrier"]) => ({kind, x: side*u, y, z: v*flip, turn: side*flip*turn}))),
     bases: [-1, 1].map((side, team) => ({team, x: side*36.3, y: far, z: 0})),
     posts: [...[-1, 1].flatMap(side => posts.map(([weapon, u, y, v]) => ({weapon, x: side*u, y, z: v*flip}))), {weapon: "rail", x: 0, y: g+.2, z: -1.1*flip}, {weapon: "salvo", x: 0, y: g, z: 20*flip}, {weapon: "siege", x: 0, y: g, z: -20*flip}],
     rocks: both(rocks.map(([u, y, v]) => [u, y, v]))
@@ -59,7 +65,7 @@ export function layout(seed) {
 }
 
 /** One map: two mirrored islands of open terraces joined by winding paths, a sunken road through the main terrace, open to the sky but for a short cave at each end, a rock outcrop,
-    a thin bridge over the middle, low blocks that hide nobody, and floating rocks that only a jet pack reaches. */
+    a thin bridge over the middle, cover of four kinds, and floating rocks that only a jet pack reaches. */
 export function buildMap(seed) {
   const t = emptyTerrain(), n = noise(seed | 0), plan = t.plan = layout(seed), {flip, decks, ways, pipe, low} = plan
   const near = (u, v, a, b) => {           // distance to a line in plan, and how far along it
@@ -124,11 +130,12 @@ export function buildMap(seed) {
         t.data[at] = Math.max(t.data[at], level(Math.min(b.y+BASE.height-y, y-b.y+1.5, side)))
       }
     }
-    for (const b of plan.blocks) {         // 0.9 m high: chest and head stay in the open
-      if (Math.abs(b.x-x) > 2 || Math.abs(b.z-z) > 2) continue
-      const c = cos(b.turn), s = sin(b.turn), side = Math.min(.8-Math.abs((x-b.x)*c-(z-b.z)*s), .5-Math.abs((x-b.x)*s+(z-b.z)*c))
+    for (const b of plan.blocks) {
+      if (Math.abs(b.x-x) > 2.6 || Math.abs(b.z-z) > 2.6) continue
+      const [long, thick, high] = COVER[b.kind]
+      const c = cos(b.turn), s = sin(b.turn), side = Math.min(long-Math.abs((x-b.x)*c-(z-b.z)*s), thick-Math.abs((x-b.x)*s+(z-b.z)*c))
       for (let j = 0; j < NY; j++) {
-        const y = OY+j*V, at = i + NX*(j + NY*k), d = Math.min(b.y+.85-y, y-b.y+1, side)
+        const y = OY+j*V, at = i + NX*(j + NY*k), d = Math.min(b.y+high-y, y-b.y+1, side)
         t.data[at] = Math.max(t.data[at], level(d))
       }
     }

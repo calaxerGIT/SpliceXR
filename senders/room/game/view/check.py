@@ -91,11 +91,11 @@ with sync_playwright() as p:
     # The base: all kinds of pieces on both islands, and one breaks off when the ground that holds it goes, only once.
     print("base", page.evaluate("""()=>{
       const all=v.fort.spots, kinds=new Set(all.map(s=>s.kind)), wall=all.find(s=>s.kind==='wall'&&s.at.x>0)
-      if(kinds.size!==9||all.filter(s=>s.at.x<0).length<18||all.filter(s=>s.at.x>0).length<18)throw Error([...kinds]+' '+all.length)
+      if(kinds.size!==12||all.filter(s=>s.at.x<0).length<18||all.filter(s=>s.at.x>0).length<18)throw Error([...kinds]+' '+all.length)
       const [x,y,z]=wall.hold, first=v.crater({x,y,z,radius:2}), again=v.crater({x,y,z,radius:2})
       if(!first.lost.includes('wall')||!wall.lost||again.lost.length)throw Error(JSON.stringify([first.lost,again.lost]))
       // Nothing may look like cover that is not there: whatever a shot can meet above the paths has ground behind it.
-      for(const s of all)if(s.kind==='barrier'&&!s.lost&&!v.land.solid(...s.hold))throw Error(s.kind+' without ground')
+      for(const s of all)if(['barrier','bags','crate','screen'].includes(s.kind)&&!s.lost&&!v.land.solid(...s.hold))throw Error(s.kind+' without ground')
       return {pieces:all.length,lost:first.lost,calls:v.renderer.info.render.calls,triangles:v.renderer.info.render.triangles}
     }"""))
 
