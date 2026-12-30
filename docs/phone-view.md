@@ -310,3 +310,30 @@ Each newer hand gesture has a switch under **New gestures** in the settings. The
 **Low light glow** (on). With hand control on the front camera in a dark room, white grows in from the edges of the phone's picture until the tracker sees a hand, and then sinks to the least light that still works. The middle of the picture always stays clear. It never glows in a bright room or while a hand is already seen. If nobody shows a hand for about six seconds at full strength, it sinks to a faint edge and tries again when something moves. It goes away with the back camera, the lock button, Hide everything, a hidden page or its switch, and friends do not see it. It never flashes: the strength rises by at most 20% a second and sinks by at most 15%, or fades out within a second when you switch it off. *Reduce motion* halves the first two and only fades, without growing. A web page cannot raise the phone's own brightness, so turn that up yourself for more light. A very dark room may still not be enough. Checked with a simulated camera and tracker (`senders/tools/check_light.py`), not yet on a real iPhone in the dark.
 
 **With the wrist player on**, a closed hand held sideways belongs to the player, whatever it was doing: a drag lets go where it is, and a held pinch does nothing. A pinch that has been held for 0.4 seconds or longer goes on until the player really opens, so looking like a fist for a moment does not drop it. A pinch counts as such a hand when the other fingers are curled and the hand is tilted, so keep those fingers open. The new gestures work beside it otherwise. Checked with simulated hands only (`senders/tools/check_wrist_gestures.py`).
+
+## Video (prototype, off by default)
+
+The opened screen can come as H.264 over WebRTC instead of separate JPEGs. Every other screen stays JPEG, and so does the opened one until its video really plays and whenever it stops: the phone notices a stuck video within about 2 seconds, goes back to JPEG and tries again later, each time waiting longer. Without the steps below nothing changes.
+
+**This opens a network port.** Everything else in Splice XR listens on 127.0.0.1 only. Video is UDP, which Tailscale Serve cannot carry, so while a phone plays video the PC has one more socket per viewer:
+
+- UDP, on this PC's own Tailscale address (100.64.0.0/10, or fd7a:115c:a1e0::/48) and never on 0.0.0.0, the local network or a public address. Windows picks the port. It is closed when the screen is closed or hidden, 6 seconds after the phone falls silent, or after 8 seconds without a connection.
+- Without a Tailscale address there is no video. No STUN or TURN server is used, other addresses in the phone's offer are dropped, and `rtc.py` checks the sockets that were really opened before it answers.
+- Other devices that Tailscale lets reach this PC can send packets to that port. They need the one-time password of that session, which only goes to the phone over the HTTPS link, and the pictures are encrypted (DTLS-SRTP).
+- `POST /video` has the checks `/mouse` has: the owner's Tailscale account, origin and token. So it needs **control**. At most two viewers at once.
+
+To try it, on the PC in `senders`:
+
+1. `.venv\Scripts\python.exe -m pip install --require-hashes --only-binary=:all: -r requirements-video.txt` (about 35 MB; Python 3.13, 64-bit).
+2. `start-phone.bat --video`, then choose **control**. The window says whether video is on, on which address, and which encoder each video uses.
+
+| File | Purpose |
+| --- | --- |
+| `splicesend/video.py` | H.264 encoder: NVIDIA, AMD, Intel, another through Windows, or the processor. Each is tried with real pictures first |
+| `splicesend/rtc.py` | Sessions, the socket, what is accepted from the phone |
+| `room/index.html` | One marked block, "Video" |
+| `tools/check_video.py`, `tools/check_encoders.py` | End to end in Chrome, `--bench` compares with JPEG; which encoders work on a PC |
+
+Pictures are dropped before encoding and never after, since each H.264 picture builds on the last one. There are no B-frames, the encoder's buffer holds one picture, and key pictures are made at the start and when the phone lost something. These methods come from [Vibepollo](https://github.com/Nonary/Vibepollo) (GPLv3).
+
+**Checked:** Chrome on Linux over 127.0.0.1 with the processor's encoder. **Not checked:** iPhone Safari, a real Tailscale link or Windows Firewall, any graphics card's encoder.

@@ -6,11 +6,14 @@ The clipboard and the PC's sound are separate questions, and stay off unless you
 
     python phone.py            share up to three monitors, left to right
     python phone.py --local    this PC only, no phone link
+    python phone.py --video    also offer the opened screen as video (see docs/phone-view.md, Video)
 
 The phone link uses Tailscale Serve: HTTPS, reachable only by devices signed in to your own
-Tailscale account. Nothing listens on the local network or the public internet.
+Tailscale account. Nothing listens on the local network or the public internet. With --video, one UDP port per
+viewer is open on this PC's Tailscale address while video plays.
 """
 import argparse
+import atexit
 import base64
 import hashlib
 import json
@@ -261,7 +264,7 @@ class Phone(Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceFriends={json.dumps(self.server.friends is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceFriends={json.dumps(self.server.friends is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceVideo={json.dumps(self.server.video is not None)};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -348,6 +351,20 @@ class Phone(Handler):
                       Taken=round(now[2] * 1000, 1)):
             self.server.sent[slot] = self.server.sent.get(slot, 0) + 1     # handed to Tailscale, not yet seen on the phone
 
+    def film(self, e):
+        """Start or stop this viewer's video. The offer and answer say how to connect, and are never logged."""
+        if type(e) is not dict or type(e.get("viewer")) is not str or not re.fullmatch(r"[a-z0-9]{6,20}", e["viewer"]):
+            raise ValueError
+        if set(e) == {"viewer", "stop"} and e["stop"] is True:
+            self.server.video.stop(e["viewer"])
+            return self.reply(b"{}")
+        if set(e) != {"viewer", "slot", "sdp"} or type(e["slot"]) is not int or type(e["sdp"]) is not str:
+            raise ValueError
+        try:
+            return self.reply(json.dumps({"sdp": self.server.video.start(e["viewer"], e["slot"], e["sdp"])}).encode())
+        except self.server.video.Refused as x:
+            return self.reply(json.dumps({"why": str(x)}).encode(), x.status)
+
     def pop_frame(self):
         feed = self.server.popouts.feed(POPS[self.path])
         return self.side_frame(feed, POPS[self.path]) if feed else self.reply(status=404)
@@ -422,7 +439,8 @@ class Phone(Handler):
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or (self.server.music and self.path == "/music") or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
                 (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip") or
-                (self.server.friends and self.path == "/friends") or (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer")):
+                (self.server.friends and self.path == "/friends") or (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer") or
+                (self.server.video and self.path == "/video")):
             why = "this was not allowed on the PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -435,11 +453,13 @@ class Phone(Handler):
             return self.reply(json.dumps({"why": why}).encode(), 403)
         try:
             size = int(self.headers["Content-Length"])
-            if not 0 < size <= (6 * LONGEST + 64 if self.path == "/clip" else 512):
+            if not 0 < size <= {"/clip": 6 * LONGEST + 64, "/video": 20000}.get(self.path, 512):
                 raise ValueError
             e = json.loads(self.rfile.read(size))
             if self.path == "/music":
                 return self.reply(json.dumps(self.server.music.request(e)).encode())
+            if self.path == "/video":
+                return self.film(e)
             if self.path == "/clip":     # one request, one direction. The text is never logged
                 try:
                     if e == {"get": True}:
@@ -600,7 +620,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
+    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = srv.video = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -627,7 +647,23 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=(), allow=()):
+def video_for(srv, status, sources):
+    """Video over WebRTC, or None with the reason printed. It needs its own packages and a Tailscale address."""
+    from splicesend import rtc
+    why, address = rtc.missing(), rtc.own_address(status)
+    if why or not address:
+        print(f"Video is off: {why or 'this PC has no Tailscale address'}.")
+        return None
+
+    def feed(slot):
+        return srv.side if slot == SIDE else srv.popouts.feed(slot) if slot > SIDE and srv.popouts else None
+    video = rtc.Video(address, srv.desk.asked, sources, feed, srv.sent)
+    atexit.register(video.close)
+    print(f"Video: on. While your phone plays it, one UDP port is open on {address}, which only Tailscale can reach.")
+    return video
+
+
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=(), allow=(), video=False):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -635,8 +671,8 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
               "sign in with the same account here and on the phone, then start this again.")
         return None
     try:
-        login, name = account(json.loads(subprocess.run(
-            [exe, "status", "--json"], capture_output=True, timeout=15, check=True).stdout))
+        status = json.loads(subprocess.run([exe, "status", "--json"], capture_output=True, timeout=15, check=True).stdout)
+        login, name = account(status)
     except (OSError, ValueError, subprocess.SubprocessError):
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
@@ -660,6 +696,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
                 srv.mixer = Mixer(apps and apps.desktop.owners)
             except OSError as e:
                 print(f"No sound: {e}")
+    srv.video = video_for(srv, status, sources) if video and mouse else None     # the page's token comes with control
     srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)
     srv.speed.start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -673,6 +710,7 @@ def share(argv=None):
     p = argparse.ArgumentParser(description="Share this PC's monitors with your own phone.")
     p.add_argument("--local", action="store_true", help="no phone link")
     p.add_argument("--no-discord", action="store_true", help="do not give Discord a screen")
+    p.add_argument("--video", action="store_true", help="with control, offer the opened screen as video. Opens a UDP port on Tailscale")
     p.add_argument("--ask", action="store_true", help="ask again, even if the answer is remembered")
     p.add_argument("--run", choices=("share", "control"), help=argparse.SUPPRESS)
     p.add_argument("--allow", choices=EXTRAS, action="append", default=[], help=argparse.SUPPRESS)
@@ -729,7 +767,7 @@ def share(argv=None):
                 answer = "control"
         if answer != "share" and not (windows and answer == "control"):
             raise SystemExit("Nothing was shared.")
-        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on]
+        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord), ("--video", args.video)) if on]
                             + [w for x in allow for w in ("--allow", x)])
     if windows and answer == "control":     # also said after an update, when an older version may have allowed them
         for x in EXTRAS:
@@ -770,7 +808,7 @@ def share(argv=None):
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror, monitors = Mirror(), []
     link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
-                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list], args.allow)
+                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list], args.allow, args.video)
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
