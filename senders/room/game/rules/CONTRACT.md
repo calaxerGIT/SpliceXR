@@ -46,7 +46,7 @@ Skins belong to the page. The rules know nothing about them, and these lines kee
 | `preview(game, fire)` | `[{x, y, z}, …]`, one point per 3 steps. Last is the explosion, or where a digger enters the ground. Never changes the game. `[]` if `fire` would be refused |
 | `snapshot(game)` | Plain data, safe for `JSON.stringify`, at any moment |
 | `restore(data)` | A new game that continues exactly. Throws on data it does not know |
-`test: true` unlocks everything for trying things out: every weapon at tier III, both steps of arms and a jet pack for everyone.
+`test: true` unlocks everything for trying things out: every weapon at tier III, both steps of arms and a jet pack for everyone. Turns have no time limit and walking never runs out.
 
 The team that starts has an advantage, so let the other one start a rematch.
 

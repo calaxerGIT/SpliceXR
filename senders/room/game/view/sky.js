@@ -735,10 +735,10 @@ export async function mount(root, room) {
     const hp=team=>state.units.filter(u=>u.team===team).reduce((sum,u)=>sum+Math.ceil(u.health),0)
     label(health,`${hp(0)} : ${hp(1)}`)
     label(clock,`${wind.toFixed(1)} · ${fps} fps`)
-    const left=Math.ceil(state.ticksLeft/60)
+    const left=room.test ? '∞' : Math.ceil(state.ticksLeft/60)
     if (timer.textContent!==String(left)) {
       timer.textContent=left
-      timer.style.setProperty('--left',left/45*100+'%')
+      timer.style.setProperty('--left',room.test ? '100%' : left/45*100+'%')
       timer.classList.toggle('late',left<=10)
     }
     label(action,state.phase==='over' ? (state.winner==null?words.draw:(state.teams[state.winner].tech.nuke>=TECH.nuke.steps ? words.nukeWon : words.wins)(state.teams[state.winner].name))+' · '+words.armory.earned(earned()) :

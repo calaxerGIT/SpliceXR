@@ -30,7 +30,7 @@ export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}], fi
   if (!teams.every(t => t.level === undefined || typeof t.level === "string" && Object.hasOwn(LEVELS, t.level))) throw new Error("level must be easy, normal or hard")
   if (!Number.isInteger(size) || size < 1 || size > 4) throw new Error("size must be 1 to 4 soldiers a team")
   if (first !== 0 && first !== 1) throw new Error("first must be 0 or 1")
-  const game = {version: VERSION, seed, rng: seed | 0, tick: 0, turn: 0, phase: "aim", active: null, ticksLeft: 0, walkLeft: 0, quiet: 0, settling: 0, flown: 0,
+  const game = {version: VERSION, test: !!test, seed, rng: seed | 0, tick: 0, turn: 0, phase: "aim", active: null, ticksLeft: 0, walkLeft: 0, quiet: 0, settling: 0, flown: 0,
     wind: {x: 0, z: 0}, teams: teams.map((t, i) => ({name: String(t.name ?? `Team ${i+1}`), computer: t.computer === true, level: t.level ?? "normal", loadout: test ? Object.fromEntries(Object.keys(WEAPONS).map(n => [n, TOP])) : kit(t.loadout), points: 0, tech: test ? {walls: 0, arms: TECH.arms.steps, jet: 1, nuke: 0} : {walls: 0, arms: 0, jet: 0, nuke: 0}, lab: null})),
     units: [], shots: [], shotCount: 0, target: null, route: null, climb: null, jet: null, bot: null, last: [-1, -1], pending: [], terrain: null}
   game.land = Math.floor(random(game)*2**31)       // the seed of the map alone
@@ -240,12 +240,14 @@ function aim(game) {
     if (cmd) obey(game, cmd, true)
     if (game.phase !== "aim") return
   }
-  if (walk(game, u)) {
+  const went = walk(game, u)
+  if (game.test) game.walkLeft = Math.max(game.walkLeft, WALK.metres-CALM.metres-.5)      // no end to walking, but a long walk still costs accuracy
+  if (went) {
     moved(game, u)
     const s = stationOf(game, u)
     if (s?.carried) Object.assign(s, {x: u.x, y: u.y, z: u.z})
   }
-  if (--game.ticksLeft <= 0) leaveAim(game, "settle")
+  if (!game.test && --game.ticksLeft <= 0) leaveAim(game, "settle")
 }
 
 function fire(game) {
@@ -342,7 +344,7 @@ function explode(game, {id, owner, weapon, x, y, z}) {
     if (!u.alive) continue
     if (w.ablaze) u.ablaze = Math.max(u.ablaze, w.ablaze)
     const dx = u.x-x, dy = u.y+BODY.height/2-y, dz = u.z-z, d = Math.sqrt(dx*dx + dy*dy + dz*dz) || 1, v = w.knock*near
-    drop(u, dx/d*v, dy/d*v + 3*near, dz/d*v)
+    drop(u, dx/d*v, dy/d*v + 2*near, dz/d*v)
   }
   dig(game, x, y, z, w.crater)
   pound(game, x, y, z, w)

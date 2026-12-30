@@ -1,7 +1,7 @@
 // The big weapons, the newer hand weapons, collapse and fire.
 import test from "node:test"
 import assert from "node:assert/strict"
-import {createGame, preview, restore, snapshot, step, stray} from "../index.js"
+import {command, createGame, preview, restore, snapshot, step, stray} from "../index.js"
 import {inside} from "../terrain.js"
 import {BASE, CALM, JET, TECH, WEAPONS, spec} from "../settings.js"
 import {strength} from "../shots.js"
@@ -291,4 +291,17 @@ test("a test game has everything unlocked for both teams", () => {
   const game = createGame({seed: 2, size: 1, test: true})
   assert.ok(game.teams.every(t => Object.keys(WEAPONS).every(n => t.loadout[n] === 3) && !t.computer))
   assert.ok(game.units.every(u => u.jets === JET.flights && u.kit.arms === 2 && u.kit.jet))
+})
+
+test("a test game has no time limit and walking never runs out", () => {
+  const game = createGame({seed: 2, size: 1, test: true}), u = game.units[0]
+  let far = 0
+  for (let n = 0; n < 60*60; n++) {
+    if (n%240 === 0) command(game, {type: "walk", id: u.id, x: u.x+(n%480 ? -3 : 3), z: u.z})
+    const x = u.x, z = u.z
+    step(game)
+    far += Math.hypot(u.x-x, u.z-z)
+  }
+  assert.ok(game.turn === 1 && game.phase === "aim" && far > 15, `turn ${game.turn}, ${far} m`)
+  assert.ok(restore(JSON.parse(JSON.stringify(snapshot(game)))).test)
 })
