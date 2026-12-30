@@ -8,13 +8,15 @@ import com.limelight.nvstream.av.video.VideoDecoderRenderer
 import com.limelight.nvstream.jni.MoonBridge
 
 /** One H.264 decoder. Moonlight delivers SPS, PPS and picture data separately. */
-internal class Avc(private val surface: Surface, private val report: (String) -> Unit) : VideoDecoderRenderer() {
+internal class Avc(private val surface: Surface, private val report: (String) -> Unit,
+                   private val end: (String) -> Unit) : VideoDecoderRenderer() {
     private var stats = DecodeStats(System.nanoTime() / 1000)
     private var codec: MediaCodec? = null
     private var sps: ByteArray? = null
     private var pps: ByteArray? = null
     private var draining: Thread? = null
     @Volatile private var running = false
+    @Volatile private var broken = false
 
     override fun setup(format: Int, width: Int, height: Int, redrawRate: Int): Int {
         if (format != MoonBridge.VIDEO_FORMAT_H264 || !surface.isValid) return -1
@@ -48,7 +50,7 @@ internal class Avc(private val surface: Surface, private val report: (String) ->
                     stats.sample(now)?.let(report)
                 }
             } catch (_: IllegalStateException) {
-                if (running) report("Decoder stopped. Close and reopen the test.")
+                if (running) fail()
             }
         }
     }
@@ -60,6 +62,11 @@ internal class Avc(private val surface: Surface, private val report: (String) ->
             MoonBridge.BUFFER_TYPE_PPS -> pps = data.copyOf(length)
             MoonBridge.BUFFER_TYPE_PICDATA -> {
                 stats.picture(frame)
+                // No new picture repairs a dead codec. Asking for one each time would flood the host.
+                if (broken) {
+                    stats.reject()
+                    return MoonBridge.DR_OK
+                }
                 val decoder = codec ?: return rejectPicture()
                 try {
                     val index = decoder.dequeueInputBuffer(10_000)
@@ -77,11 +84,17 @@ internal class Avc(private val surface: Surface, private val report: (String) ->
                     sps = null
                     pps = null
                 } catch (_: IllegalStateException) {
-                    return rejectPicture()
+                    fail()
+                    stats.reject()
                 }
             }
         }
         return MoonBridge.DR_OK
+    }
+
+    private fun fail() {
+        broken = true
+        end("Decoder stopped. Close and reopen the test.")
     }
 
     private fun rejectPicture(): Int {
