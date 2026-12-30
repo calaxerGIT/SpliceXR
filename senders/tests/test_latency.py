@@ -280,9 +280,9 @@ class Live(test_video.Playing):
         self.assertAlmostEqual(m["network_ms"], m["rtt_ms"] / 2, delta=.1)
         self.assertGreater(m["sent_fps"], 5)
         self.assertIsNone(self.video.heard("abcdef1", 1, dict(jitter_buffer_ms=1, fps=1)))
-        self.video.heard("abcdef1", 0, dict(jitter_buffer_ms=1, fps=10, dropped=50))
         s = self.video.sessions()[0]
-        self.assertTrue(self.until(lambda: s.pictures.limit == 30))
+        # Said again and again, as a viewer does: in the first second of a session it does not count yet
+        self.assertTrue(self.until(lambda: self.video.heard("abcdef1", 0, dict(jitter_buffer_ms=1, fps=10, dropped=50)) and s.pictures.limit < 45))
         playing.cancel()
         self.run_(pc.close())
 

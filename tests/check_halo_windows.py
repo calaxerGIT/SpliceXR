@@ -105,10 +105,10 @@ def notepad():
 def approve():
     app = notepad()["id"]
     assert halo.answer("apps/launch", dict(id=app))[1]["error"]["code"] == "not_approved"
-    threading.Thread(target=press, args=(6,), daemon=True).start()
+    threading.Thread(target=press, args=(1,), daemon=True).start()
     ask("apps/approve", id=app)
     until(lambda: notepad()["approved"])
-    return "after Yes at the PC"
+    return "after OK at the PC"
 
 
 def launch():
