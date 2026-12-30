@@ -3,6 +3,8 @@ package dev.five
 import android.content.Context
 import androidx.xr.runtime.math.Quaternion
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -85,24 +87,29 @@ class MainActivity : ComponentActivity() {
             })
             return
         }
-        router = Router(relay)
-        if (relay.remote) watchNetwork()
         val prefs = getSharedPreferences("layout", MODE_PRIVATE)
         if (intent.getBooleanExtra("resetLayout",false)) {
             prefs.edit().clear().apply()
             intent.removeExtra("resetLayout")
         }
-        val saved = Array(5) { Placement.restore(it,prefs.getString("panel$it",null)) }
-        val initial = saved.copyOf()
-        fun persist(id:Int, value:Placement) {
-            saved[id] = value
-            prefs.edit().putString("panel$id",value.encoded()).apply()
+        fun open(workspace: Workspace) = LayoutSession(workspace) { prefs.getString(it, null) }
+        val layout = mutableStateOf(open(Workspace.restore(prefs.getString("workspace", null))))
+        router = Router(relay, layout.value.workspace) { workspace ->
+            layout.value = open(workspace)
+            prefs.edit().putString("workspace", workspace.name).apply()
+        }
+        if (relay.remote) watchNetwork()
+        fun persist(session: LayoutSession, id: Int, value: Placement) {
+            session.persist(id, value, layout.value) { name, data ->
+                prefs.edit().putString(name, data).apply()
+            }
         }
         setContent {
             val density = LocalDensity.current.density
             Subspace {
-                for (id in 0..4) {
-                    val a = initial[id]
+                val session = layout.value
+                for (id in 0..4) key(session, id) {
+                    val a = session.initial[id]
                     SpatialPanel(
                         SubspaceModifier.offset(a.x.dp,a.y.dp,a.z.dp)
                             .rotate(Quaternion(a.qx,a.qy,a.qz,a.qw))
@@ -111,13 +118,13 @@ class MainActivity : ComponentActivity() {
                                 if (e.type == SpatialMoveEventType.End) {
                                     val t = e.pose.translation
                                     val q = e.pose.rotation
-                                    persist(id,saved[id].copy(x=t.x/density,y=t.y/density,z=t.z/density,
+                                    persist(session,id,session[id].copy(x=t.x/density,y=t.y/density,z=t.z/density,
                                         qx=q.x,qy=q.y,qz=q.z,qw=q.w))
                                 }
                             })
                             .resizable(resizePolicy = ResizePolicy.system { e ->
                                 if (e.type == SpatialResizeEventType.End) {
-                                    persist(id,saved[id].copy(w=e.size.width/density,h=e.size.height/density))
+                                    persist(session,id,session[id].copy(w=e.size.width/density,h=e.size.height/density))
                                 }
                             })
                     ) {
@@ -160,7 +167,18 @@ class MainActivity : ComponentActivity() {
 // Identity distinguishes two consecutive selections of the same panel.
 private class Selection(val view: Feed, var token: String = "")
 
-private class Router(val relay: Relay) {
+private class Router(val relay: Relay, initial: Workspace, val onSwitch: (Workspace) -> Unit) {
+    var workspace = initial
+        private set
+
+    fun switchTo(next: Workspace) {
+        if (workspace == next) return
+        generation++
+        clear()
+        workspace = next
+        onSwitch(next)
+    }
+
     @Volatile var saver = false
     private var manualPause = false
     private var foreground = false
@@ -181,6 +199,22 @@ private class Router(val relay: Relay) {
         feeds.forEach { it.invalidate() }
     }
     @Volatile var priority = 0
+    var scope = PanelScope()
+        private set
+
+    fun toggleSolo(id: Int) {
+        val previous = scope
+        scope = previous.toggle(id)
+        priority = id
+        generation++
+        clear()
+        // Keep the selected image and its decoder loop alive when possible.
+        feeds.forEach {
+            if (previous.includes(it.idNumber) != scope.includes(it.idNumber)) it.restart()
+            else it.invalidate()
+        }
+    }
+
     fun promote(id:Int) {
         priority = id
         feeds.forEach { it.invalidate() }
@@ -240,7 +274,7 @@ private class Router(val relay: Relay) {
     private fun send(session: Selection, kind: String, value: String = "") {
         if (worker.isShutdown) return
         val epoch = generation
-        if (paused || unavailable != null) return
+        if (!scope.allows(session.view.idNumber, paused, unavailable)) return
         worker.execute {
             if (generation != epoch) return@execute
             if (kind != "drop" && current !== session) return@execute
@@ -269,6 +303,7 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
     private val unit = resources.displayMetrics.density
     private var loop: java.util.concurrent.ScheduledExecutorService? = null
     private var frame: Bitmap? = null
+    private var choosing = false
     private var viewOnly = false
     private val traffic = FrameTraffic()
     private var detail = ""
@@ -301,7 +336,7 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
         started = SystemClock.elapsedRealtime()
         stats = if (router.paused) "Paused" else router.unavailable ?: "Connecting…"
         invalidate()
-        if (router.paused || router.unavailable != null) return
+        if (!router.scope.allows(idNumber, router.paused, router.unavailable)) return
         val pool = Executors.newSingleThreadScheduledExecutor()
         loop = pool
         val policy = StreamPolicy()
@@ -405,19 +440,52 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
         val bar = 100f * unit
         val w = width.toFloat()
         val h = (height - bar).coerceAtLeast(1f)
-        val buttonWidth = w / 3
-        for (i in 0..2) {
+        val included = router.scope.includes(idNumber)
+        val buttonWidth = w / 4
+        val choices = Workspace.values()
+        for (i in 0..3) {
             val left = i * buttonWidth
-            val label = when (i) {
+            val label = if (choosing) {
+                if (i == 3) "Back" else choices[i].label
+            } else when (i) {
                 0 -> if (router.saver) "Saver on" else "Saver off"
                 1 -> if (router.paused) "Resume" else "Pause all"
-                else -> "Drop"
+                2 -> when {
+                    !included -> "Switch"
+                    router.scope.solo == idNumber -> "Show all"
+                    else -> "Solo"
+                }
+                else -> router.workspace.label + " ▾"
             }
-            paint.color = if (i == 0 && router.saver) Color.rgb(28,97,90) else Color.rgb(33,48,71)
+            val selected = if (choosing) choices.getOrNull(i) == router.workspace
+                else (i == 0 && router.saver) || (i == 2 && router.scope.solo == idNumber)
+            paint.color = if (selected) Color.rgb(28,97,90) else Color.rgb(33,48,71)
             canvas.drawRoundRect(left+4*unit,56*unit,left+buttonWidth-4*unit,94*unit,7*unit,7*unit,paint)
-            paint.textSize = min(15*unit,w/21)
+            paint.textSize = min(15*unit,w/30)
             paint.color = Color.WHITE
             canvas.drawText(label,left+(buttonWidth-paint.measureText(label))/2,80*unit,paint)
+        }
+        if (choosing) {
+            paint.color = Color.rgb(153,181,203)
+            paint.textSize = min(16f * unit, w / 25)
+            canvas.drawText("Workspace · " + router.workspace.label, 10*unit, 32*unit, paint)
+            canvas.drawText("Moves and sizes save automatically", 10*unit, bar + 30*unit, paint)
+            if (included && !router.paused) {
+                paint.color = Color.rgb(33,48,71)
+                canvas.drawRoundRect(8*unit,bar+48*unit,w-8*unit,bar+96*unit,7*unit,7*unit,paint)
+                paint.color = Color.WHITE
+                canvas.drawText("Drop · test connection", 20*unit, bar + 78*unit, paint)
+            }
+            return
+        }
+        if (!included) {
+            paint.color = Color.rgb(153,181,203)
+            paint.textSize = min(16f * unit, w / 25)
+            canvas.drawText(names[idNumber], 9*unit, 26*unit, paint)
+            val active = names[requireNotNull(router.scope.solo)]
+            val hint = if (router.paused) "All screens paused" else "Solo · $active"
+            canvas.drawText(hint, 12*unit, bar + h/2, paint)
+            return
         }
         if (frame == null) {
             paint.color = Color.rgb(153,181,203)
@@ -462,11 +530,19 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_UP) {
-            if (e.y in 54*unit..98*unit) {
+            if (choosing) {
+                choosing = false
+                invalidate()
+                if (e.y in 54*unit..98*unit && width > 0 && e.x >= 0) {
+                    Workspace.values().getOrNull((4 * e.x / width).toInt())?.let(router::switchTo)
+                } else if (e.y in 148*unit..196*unit && e.x in 8*unit..(width-8*unit) &&
+                    !router.paused && router.scope.includes(idNumber)) router.drop(this)
+            } else if (e.y in 54*unit..98*unit) {
                 when {
-                    e.x < width / 3f -> router.toggleSaver()
-                    e.x < width * 2f / 3f -> router.togglePause()
-                    !router.paused -> router.drop(this)
+                    e.x < width / 4f -> router.toggleSaver()
+                    e.x < width / 2f -> router.togglePause()
+                    e.x < width * .75f -> router.toggleSolo(idNumber)
+                    else -> { router.clear(); choosing = true; invalidate() }
                 }
             }
             else if (e.y < 100*unit) router.clear()
