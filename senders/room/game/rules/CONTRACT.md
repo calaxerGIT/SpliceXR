@@ -42,14 +42,17 @@ Skins belong to the page. The rules know nothing about them, and these lines kee
 
 | Call | Result |
 | --- | --- |
-| `createGame({seed, teams})` | A game. `seed` is a whole number. `teams` is two of `{name, computer?}` |
+| `createGame({seed, teams, first?})` | A game. `seed` is a whole number: use a new one for each game. `teams` is two of `{name, computer?, level?}`. `first` is the team that starts, 0 unless given |
 | `command(game, cmd)` | `{ok: true, reason: ""}` or `{ok: false, reason}`. A refused command changes nothing |
 | `step(game)` | Advances 1/60 s and returns an array of events |
 | `preview(game, fire)` | `[{x, y, z}, …]`, one point per 3 steps. Last is the explosion, or where a digger enters the ground. Never changes the game. `[]` if `fire` would be refused |
 | `snapshot(game)` | Plain data, safe for `JSON.stringify`, at any moment |
 | `restore(data)` | A new game that continues exactly. Throws on data it does not know |
 
+The team that starts has an advantage, so let the other one start a rematch.
+
 A team with `computer: true` plays by itself inside `step`. The page sends nothing for it.
+`level` is how well it aims: `easy`, `normal` (unless given) or `hard`. The stand-in ignores `first` and `level`.
 
 ## Commands
 
@@ -106,7 +109,7 @@ game.phase      "aim" | "shot" | "settle" | "over"    commands work only in "aim
 game.ticksLeft  of the 45 s turn; counts down only in "aim"
 game.walkLeft   metres
 game.wind       {x, z}, a push in m/s². Changes every turn
-game.teams[i]   {name, computer}
+game.teams[i]   {name, computer, level}
 game.units[i]   {id, team, x, y, z, yaw, health, alive, weapon, falling}    ids a1 a2 b1 b2
 game.shots[i]   {id, weapon, x, y, z, vx, vy, vz}
 game.terrain    below

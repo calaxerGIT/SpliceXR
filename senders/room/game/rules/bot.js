@@ -2,7 +2,7 @@
 // small error and fires. Its thinking lives on the game, so a snapshot can be taken in the middle of it.
 import {reach, trace} from "./shots.js"
 import {atan2, clamp, random} from "./math.js"
-import {WEAPONS} from "./settings.js"
+import {LEVELS, WEAPONS} from "./settings.js"
 
 const EACH = 4, ARMS = ["rocket", "grenade"], PITCHES = [.15, .4, .65, .85, 1.05, 1.25], POWERS = [.35, .45, .53, .6, .67, .74, .81, .88, .95, 1], TURNS = [0, -.12, .12]
 const GRID = ARMS.length*PITCHES.length*POWERS.length*TURNS.length, REFINE = 60
@@ -29,7 +29,7 @@ export function think(game, me) {
   }
   if (score < -40) return {type: "endTurn", id: me.id}
   if (me.weapon !== fire.weapon) return {type: "weapon", id: me.id, name: fire.weapon}
-  const off = size => (random(game)+random(game)-1)*size
+  const off = size => (random(game)+random(game)-1)*size*LEVELS[game.teams[me.team].level]
   return {type: "fire", id: me.id, yaw: fire.yaw+off(.1), pitch: fire.pitch+off(.05), power: clamp(fire.power+off(.07), 0, 1)}
 }
 

@@ -4,7 +4,7 @@ import {drop, fall, letGo, supported, walk} from "./bodies.js"
 import {fly, launch, reach, trace} from "./shots.js"
 import {cos, random, sin} from "./math.js"
 import {think} from "./bot.js"
-import {BODY, DT, HEALTH, ISLANDS, PAUSE, TURN_TICKS, WALK, WEAPONS, WIND} from "./settings.js"
+import {BODY, DT, HEALTH, ISLANDS, LEVELS, PAUSE, TURN_TICKS, WALK, WEAPONS, WIND} from "./settings.js"
 
 export {LABELS} from "./settings.js"
 
@@ -13,11 +13,13 @@ const say = (game, type, more) => { game.pending.push({type, tick: game.tick, ..
 const find = (game, id) => game.units.find(u => u.id === id)
 const real = (...v) => v.every(n => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 1e6)
 
-export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}]} = {}) {
+export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}], first = 0} = {}) {
   if (!Number.isSafeInteger(seed)) throw new Error("seed must be a whole number")
   if (!Array.isArray(teams) || teams.length !== 2 || !teams.every(t => t && typeof t === "object")) throw new Error("teams must be two teams")
+  if (!teams.every(t => t.level === undefined || typeof t.level === "string" && Object.hasOwn(LEVELS, t.level))) throw new Error("level must be easy, normal or hard")
+  if (first !== 0 && first !== 1) throw new Error("first must be 0 or 1")
   const game = {version: VERSION, seed, rng: seed | 0, tick: 0, turn: 0, phase: "aim", active: null, ticksLeft: 0, walkLeft: 0, quiet: 0, settling: 0,
-    wind: {x: 0, z: 0}, teams: teams.map((t, i) => ({name: String(t.name ?? `Team ${i+1}`), computer: t.computer === true})),
+    wind: {x: 0, z: 0}, teams: teams.map((t, i) => ({name: String(t.name ?? `Team ${i+1}`), computer: t.computer === true, level: t.level ?? "normal"})),
     units: [], shots: [], shotCount: 0, target: null, climb: null, bot: null, last: [-1, -1], pending: [], terrain: null}
   game.terrain = buildIslands(Math.floor(random(game)*2**31))
   for (const team of [0, 1]) {
@@ -29,7 +31,7 @@ export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}]} = 
         falling: false, vx: 0, vy: 0, vz: 0, peak: y, still: 0, hop: 0})
     }
   }
-  begin(game, 0)
+  begin(game, first)
   return game
 }
 

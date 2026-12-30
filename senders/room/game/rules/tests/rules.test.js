@@ -226,6 +226,24 @@ test("the same seed gives the same game, another seed another", () => {
   assert.throws(() => createGame({seed: 1, teams: [{name: "Alone"}]}))
 })
 
+test("either team can start", () => {
+  const game = createGame({seed: 4, teams: TEAMS, first: 1}), order = []
+  for (let n = 0; n < 4; n++) { order.push(game.active); act(game, "endTurn"); nextTurn(game) }
+  assert.deepEqual(order, ["b1", "a1", "b2", "a2"])
+  for (const first of [2, -1, "1", null]) assert.throws(() => createGame({seed: 4, teams: TEAMS, first}))
+})
+
+test("a harder computer beats an easier one", () => {
+  let wins = 0
+  for (let seed = 1; seed <= 20; seed++) {
+    const game = createGame({seed, first: seed%2, teams: [{name: "One", computer: true, level: "hard"}, {name: "Two", computer: true, level: "easy"}]})
+    until(game, g => g.phase === "over", 60*60*20)
+    wins += game.winner === 0
+  }
+  assert.ok(wins >= 15, `${wins} of 20`)
+  for (const level of ["toString", "", 1, null]) assert.throws(() => createGame({seed: 1, teams: [{name: "One"}, {name: "Two", level}]}))
+})
+
 test("200 islands give everyone safe ground", () => {
   for (let seed = 0; seed < 200; seed++) {
     const game = createGame({seed, teams: TEAMS})
