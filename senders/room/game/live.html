@@ -34,6 +34,8 @@ button:focus-visible{outline:2px solid #fff}
 #lobby p{color:#a9b9bf}
 #lobby button{min-height:48px;border:1px solid #5f757e;border-radius:4px;background:#1d2930;color:#e6eef0;font:600 15px system-ui}
 #lobby button.main{background:#ffb547;border-color:#ffb547;color:#14191d}
+#lobby a{color:#ffb547}
+#lobby input{box-sizing:border-box;min-height:44px;padding:0 10px;border:1px solid #5f757e;border-radius:4px;background:#0d1216;color:#e6eef0;font:16px system-ui}
 #lobby [hidden],#lobby[hidden]{display:none}
 #lobby button:disabled{opacity:.45}
 #lobby claude-share{justify-self:start;width:auto}
@@ -44,6 +46,9 @@ button:focus-visible{outline:2px solid #fff}
 <p id="note" role="status">Connecting…</p>
 <div id="open" style="display:grid;gap:10px"></div>
 <button id="host" class="main" disabled>Host a game</button>
+<button id="share" class="main" hidden>Send link to friend</button>
+<input id="link" readonly hidden aria-label="Link for your friend">
+<p id="outside" hidden><a target="_blank" rel="noopener">Play with a link instead</a>. Your friend needs no account.</p>
 <button id="resume" hidden>Resume last game</button>
 <button id="leave" hidden>Cancel</button>
 <claude-share></claude-share>
@@ -52,8 +57,11 @@ button:focus-visible{outline:2px solid #fff}
 </section>
 <script type="module">
 import {link} from './link/link.js'
+import {code,isCode,meet} from './link/relay.js'
+const OUTSIDE='https://raw.githack.com/calaxerGIT/SpliceXR/claude/game-ui-trial/senders/room/game/live.html'      // the same page where a link is all it takes
 const $=id=>document.getElementById(id), root=$('sky'), lobby=$('lobby'), aside=root.querySelector('aside')
-let timer, game=null, started=false, dead=false
+const NONE='Claude does not allow live play for this visitor. Use the link below instead.', outside=!window.claude?.use
+let wire=null, timer, game=null, started=false, dead=false
 const message=text=>{
   aside.textContent=text
   clearTimeout(timer)
@@ -77,8 +85,9 @@ function draw() {
   if (started || !game) return
   if (game.ready) return play({live:game})
   const hosting=!!game.match, open=hosting ? [] : game.open
-  $('note').textContent=dead ? 'Live play is not available here. Sign in to Claude and open the page from the invitation.' : hosting ? 'Waiting for your friend. They open this same page and tap Join.' :
-    open.length ? 'Your friend is waiting.' : 'Both players open this page. One hosts, the other joins.'
+  $('note').textContent=dead ? NONE : wire && !wire.connected() ? 'Connecting…' : hosting ? (wire ? 'Send your friend the link and keep this page open. The game starts when they join.' : 'Waiting for your friend. They open this same page and tap Join.') :
+    open.length ? 'Your friend is waiting.' : wire ? 'Looking for your friend. Keep this page open.' : outside ? 'Host a game, then send your friend the link. No account needed.' : 'Both players open this page. One hosts, the other joins.'
+  $('share').hidden=$('link').hidden=!wire || !hosting
   $('host').hidden=hosting || open.length>0
   $('host').disabled=dead
   $('leave').hidden=!hosting
@@ -94,16 +103,46 @@ function draw() {
     return b
   }))
 }
-$('host').onclick=()=>game.host()
+$('host').onclick=async()=>{
+  if (outside && !wire) {                      // a new link for a new game
+    $('host').disabled=true
+    history.replaceState(null,'','#'+code())
+    await connect()
+  }
+  game.host()
+}
+$('share').onclick=async()=>{
+  try {
+    if (navigator.share) return await navigator.share({title:'Sky Lobbers',url:location.href})
+    await navigator.clipboard.writeText(location.href)
+    $('share').textContent='Link copied'
+  } catch (e) { if (e.name!=='AbortError') $('link').select() }
+}
 $('leave').onclick=()=>game.leave()
 $('resume').onclick=()=>game.resume()
 $('local').onclick=()=>play({squad:true})
-const off=()=>{ dead=true; $('note').textContent='Live play is not available here. Sign in to Claude and open the page from the invitation.'; $('host').disabled=true }
-const room=await window.claude?.use('room').catch(()=>null)
-if (!room) off()
-else {
-  game=link({presence:p=>room.presence(p),onPeers:fn=>room.onPeers(fn,()=>{ if (!started) off(); else message('Connection lost. Reload the page') })},{teams:[{name:'Blue Force'},{name:'Red Force'}],changed:()=>draw()})
-  window.game=game
+const teams=[{name:'Blue Force'},{name:'Red Force'}]
+const off=()=>{ dead=true; $('note').textContent=NONE; $('host').disabled=true; $('host').hidden=true }
+async function connect() {
+  const secret=location.hash.slice(1)
+  wire=await meet(secret,{relays:window.relays,changed:on=>{ if (!started) draw(); else if (!on) message('Connection lost. Trying again') }})
+  $('link').value=location.href
+  window.game=game=link(wire,{teams,changed:draw,key:'-'+secret.slice(0,8),every:200})
   draw()
+}
+addEventListener('hashchange',()=>location.reload())
+if (outside) {
+  if (isCode(location.hash.slice(1))) await connect()
+  else { game={open:[],match:null}; draw() }
+} else {
+  const link_=$('outside')
+  link_.hidden=false
+  link_.querySelector('a').href=OUTSIDE
+  const room=await window.claude.use('room').catch(()=>null)
+  if (!room) off()
+  else {
+    window.game=game=link({presence:p=>room.presence(p),onPeers:fn=>room.onPeers(fn,()=>{ if (!started) off(); else message('Connection lost. Reload the page') })},{teams,changed:draw})
+    draw()
+  }
 }
 </script></body></html>
