@@ -26,6 +26,7 @@ Skins belong to the page. The rules know nothing about them, and these lines kee
 - A unit's model must fit the body above (1.6 m tall, 0.4 m radius), because that is what shots hit.
 - A skin is a choice on one phone. It is not in commands, events or snapshots, so two players may use different skins
   in one game, and a skin can change in the middle of a game.
+- `LABELS` from `index.js` holds warfare words for now. It goes away once the page has skin packs.
 - All designs, names, art and sounds must be original: no real armies, makers or insignia, and nothing from other games.
 
 ## Units and axes
