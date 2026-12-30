@@ -1,35 +1,96 @@
 import * as T from './three.module.min.js'
 
 // Joins simple shapes into one mesh with colours in its vertices, so a whole model costs one draw call.
-// parts: [geometry, colour, [x,y,z], [turn x,y,z]?, [scale x,y,z]?]
+// parts: [geometry, colour, [x,y,z], [turn x,y,z]?, [scale x,y,z]?, bone?]
 // finishes: colour -> [roughness, metalness, glow]. A glow of -1 is camouflage cloth, -2 plain woven cloth. Colours without
-// an entry are plastic.
-export function meld(parts, material, finishes={}) {
-  const position=[], normal=[], colour=[], finish=[], index=[], c=new T.Color(), m=new T.Matrix4(), q=new T.Quaternion()
-  for (const [shape,paint,at,turn=[0,0,0],size=[1,1,1]] of parts) {
+// an entry are plastic. With `bones` the whole model bends as one: `bone` is the number of the one a part hangs on, or
+// a function from a corner's place to [bone, other bone, share of the other], for cloth that stretches over a joint.
+export function meld(parts, material, finishes={}, bones=null) {
+  const position=[], normal=[], colour=[], finish=[], index=[], skin=[], weight=[], solids=[], c=new T.Color(), q=new T.Quaternion(), v=new T.Vector3()
+  for (const [shape,paint,at,turn=[0,0,0],size=[1,1,1],bone=0] of parts) {
+    const m=new T.Matrix4().compose(new T.Vector3(...at),q.setFromEuler(new T.Euler(...turn)),new T.Vector3(...size))
+    shape.computeBoundingBox()
+    const middle=shape.boundingBox.getCenter(new T.Vector3()), half=shape.boundingBox.getSize(new T.Vector3()).multiplyScalar(.5)
     const g=shape.clone(), first=position.length/3, look=finishes[paint]||[.6,0,0]
-    m.compose(new T.Vector3(...at),q.setFromEuler(new T.Euler(...turn)),new T.Vector3(...size))
     g.applyMatrix4(m)
-    for (const v of g.attributes.position.array) position.push(v)
-    for (const v of g.attributes.normal.array) normal.push(v)
+    solids.push({from:first,to:first+g.attributes.position.count,back:m.clone().invert().elements,middle,half,centre:middle.clone().applyMatrix4(m),reach:half.length()*Math.max(...size.map(Math.abs))})
+    for (const n of g.attributes.position.array) position.push(n)
+    for (const n of g.attributes.normal.array) normal.push(n)
     if (g.index) for (const i of g.index.array) index.push(first+i)      // corners that triangles share are worked out once
     else for (let i=0;i<g.attributes.position.count;i++) index.push(first+i)
     c.set(paint)
-    for (let i=0;i<g.attributes.position.count;i++) { colour.push(c.r,c.g,c.b); finish.push(...look) }
+    for (let i=0;i<g.attributes.position.count;i++) {
+      colour.push(c.r,c.g,c.b)
+      finish.push(...look,1)
+      if (bones) {
+        const [a,b,share]=typeof bone==='function' ? bone(v.fromBufferAttribute(g.attributes.position,i)) : [bone,0,0]
+        skin.push(a,b,0,0)
+        weight.push(1-share,share,0,0)
+      }
+    }
     g.dispose()
     shape.dispose()
   }
+  enclosed(position,normal,finish,solids)
   const out=new T.BufferGeometry()
   out.setAttribute('position',new T.Float32BufferAttribute(position,3))
   out.setAttribute('normal',new T.Float32BufferAttribute(normal,3))
   out.setAttribute('color',new T.Float32BufferAttribute(colour,3))
-  out.setAttribute('finish',new T.Float32BufferAttribute(finish,3))
+  out.setAttribute('finish',new T.Float32BufferAttribute(finish,4))
+  if (bones) {
+    out.setAttribute('skinIndex',new T.Uint16BufferAttribute(skin,4))
+    out.setAttribute('skinWeight',new T.Float32BufferAttribute(weight,4))
+  }
   out.setIndex(index)
-  return new T.Mesh(out,material)
+  return bones ? rig(out,material,bones) : new T.Mesh(out,material)
+}
+
+/** A model that bends. bones: [parent, x, y, z] with places in the model's own space; every one hangs on an earlier one. */
+export function rig(geometry, material, bones) {
+  const mesh=new T.SkinnedMesh(geometry,material), made=[]
+  for (const [parent,x,y,z] of bones) {
+    const b=new T.Bone(), p=bones[parent]
+    b.position.set(...(p ? [x-p[1],y-p[2],z-p[3]] : [x,y,z]))
+    ;(made[parent]||mesh).add(b)
+    made.push(b)
+  }
+  mesh.updateMatrixWorld(true)
+  mesh.bind(new T.Skeleton(made))
+  mesh.boundingSphere=new T.Sphere(new T.Vector3(0,.8,0),1.4)       // room for every pose
+  return mesh
+}
+
+// How open each corner lies between the other parts, 0 to 1, worked out once. It darkens gaps and folds under pouches and plates.
+function enclosed(position, normal, finish, solids) {
+  let low=Infinity, high=-Infinity
+  for (let i=0;i<position.length;i+=3) { low=Math.min(low,position[i],position[i+1]); high=Math.max(high,position[i],position[i+1]) }
+  const far=Math.min(.45,Math.max(.05,(high-low)*.075)), steps=[.18*far,.5*far,far], near=[]
+  for (const own of solids) {
+    near.length=0
+    for (const s of solids) if (s!==own && s.centre.distanceTo(own.centre)<s.reach+own.reach+far) near.push(s)
+    if (near.length) for (let i=own.from;i<own.to;i++) {
+      const x=position[i*3], y=position[i*3+1], z=position[i*3+2], a=normal[i*3], b=normal[i*3+1], c=normal[i*3+2]
+      const flat=Math.abs(b)>.8 ? [1,0,0] : [0,1,0], u=[b*flat[2]-c*flat[1],c*flat[0]-a*flat[2],a*flat[1]-b*flat[0]], w=[b*u[2]-c*u[1],c*u[0]-a*u[2],a*u[1]-b*u[0]]
+      let shut=0
+      for (let k=0;k<5;k++) {
+        const s=k===1 ? 1 : k===2 ? -1 : 0, t=k===3 ? 1 : k===4 ? -1 : 0
+        const dx=a+u[0]*s+w[0]*t, dy=b+u[1]*s+w[1]*t, dz=c+u[2]*s+w[2]*t
+        look: for (let n=0;n<3;n++) {
+          const px=x+dx*steps[n], py=y+dy*steps[n], pz=z+dz*steps[n]
+          for (const {back:e,middle,half} of near) {
+            const lx=(e[0]*px+e[4]*py+e[8]*pz+e[12]-middle.x)/half.x, ly=(e[1]*px+e[5]*py+e[9]*pz+e[13]-middle.y)/half.y, lz=(e[2]*px+e[6]*py+e[10]*pz+e[14]-middle.z)/half.z
+            if (lx*lx*lx*lx+ly*ly*ly*ly+lz*lz*lz*lz<1) { shut+=(k ? .17 : .32)*(1-n*.25); break look }
+          }
+        }
+      }
+      finish[i*4+3]=Math.max(.12,1-shut)
+    }
+  }
 }
 
 // Models seen from far away are built from the same parts with far fewer triangles.
 let coarse=false
+export const isCoarse=()=>coarse
 export function simpler(make) {
   coarse=true
   try { return make() } finally { coarse=false }
@@ -37,7 +98,7 @@ export function simpler(make) {
 
 /** A box with rounded edges that light runs smoothly over. `top` makes it narrower upwards. */
 export function soft(w,h,d,r=.02,top=1) {
-  if (coarse || r<.009) return new T.BoxGeometry(w,h,d)  // too small to see the bend
+  if (coarse || r<.0115) return new T.BoxGeometry(w,h,d)  // too small to see the bend
   r=Math.min(r,w/2.01,h/2.01,d/2.01)
   const g=new T.BoxGeometry(1,1,1,3,3,3), p=g.attributes.position, n=g.attributes.normal, v=new T.Vector3(), core=new T.Vector3()
   const place=(t,half)=>{                       // even steps become: corner, straight, straight, corner
@@ -89,32 +150,40 @@ export function paint(rim=0, strength=0) {
   const material=new T.MeshStandardMaterial({vertexColors:true}), colour={value:new T.Color(rim).multiplyScalar(strength)}
   material.onBeforeCompile=s=>{
     s.uniforms.rim=colour
-    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 finish;varying vec3 look;varying vec3 spot;varying float sky;')
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 finish;varying vec4 look;varying vec3 spot;varying float sky;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\nlook=finish;spot=position;{vec3 o=normal;\n#ifdef USE_INSTANCING\no=mat3(instanceMatrix)*o;\n#endif\nsky=normalize(mat3(modelMatrix)*o).y;}')
     s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
-      uniform vec3 rim;varying vec3 look;varying vec3 spot;varying float sky;float grime,relief;
-      float shard(vec3 p){vec3 a=abs(fract(p)-.5),b=abs(fract(p.zxy*1.31+.37)-.5);return dot(a,vec3(1.,.8,.6))-dot(b,vec3(.9,.7,.8));}
+      uniform vec3 rim;varying vec4 look;varying vec3 spot;varying float sky;float grime,relief,rubbed;
       float speck(vec3 p){return fract(sin(dot(p,vec3(12.99,78.23,37.72)))*43758.55);}
       float dirt(vec3 p){vec3 i=floor(p),f=fract(p);f*=f*(3.-2.*f);vec2 e=vec2(0.,1.);
         return mix(mix(mix(speck(i),speck(i+e.yxx),f.x),mix(speck(i+e.xyx),speck(i+e.yyx),f.x),f.y),mix(mix(speck(i+e.xxy),speck(i+e.yxy),f.x),mix(speck(i+e.xyy),speck(i+e.yyy),f.x),f.y),f.z);}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
+      vec3 across=fwidth(spot);float pixel=max(1e-5,max(across.x,max(across.y,across.z))),close=1.-smoothstep(.004,.014,pixel);
+      grime=0.;relief=.5;rubbed=0.;
       if(look.x>.86){float e=sin(spot.x*3.1+sin(spot.y*2.3)*1.7)*sin(spot.z*2.7+spot.y*1.9);diffuseColor.rgb*=.9+.1*e-.12*smoothstep(.55,.9,abs(sin(spot.x*7.+e*2.)))*smoothstep(.2,-1.5,spot.y);}
-      if(look.z<-.5){
-        if(look.z>-1.5){float a=shard(spot*vec3(5.,4.2,5.)+.2),b=shard(spot.yzx*vec3(6.5,7.,6.)+.6);
-          diffuseColor.rgb=a>.16?vec3(.017,.019,.016):b>.2?vec3(.145,.13,.085):b<-.2?vec3(.05,.062,.034):vec3(.085,.09,.055);}
-        diffuseColor.rgb*=.86+.14*sin(spot.y*900.)*sin((spot.x+spot.z)*900.);}
-      // Dirt in patches, streaks that run down, and small chips. Parts that glow stay clean.
-      grime=0.;relief=.5;
-      if(look.z<.5){grime=smoothstep(.35,.85,dirt(spot*vec3(3.3,1.4,3.3))*.65+dirt(spot*11.)*.35);
-        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.42,.37,.31)+vec3(.009,.009,.009),grime*.8);
-        if(look.z>-.5){float sand=smoothstep(.72,.95,sky)*smoothstep(.38,.62,dirt(spot*vec3(2.1,1.,2.1)+5.)*.7+dirt(spot*8.)*.3);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.335,.225)*(.85+.3*dirt(spot*31.)),sand*.8);grime=max(grime,sand);}
-        // Small pits and scratches, close up only.
-        relief=look.z>-.5&&look.z<.5&&vViewPosition.z<22.?dirt(spot*13.)*.55+dirt(spot*41.)*.45:.5;diffuseColor.rgb*=.8+.4*relief;}`)
-      .replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(look.x,.95,grime*.7);')
-      .replace('#include <metalnessmap_fragment>','float metalnessFactor=look.y*(1.-.6*grime);')
+      if(look.z<-.5){                          // cloth: camouflage in soft patches, a weave close up, creases
+        if(look.z>-1.5){float a=dirt(spot*vec3(11.,8.,11.)+.2),b=dirt(spot.yzx*vec3(17.,21.,17.)+3.6);
+          vec3 k=mix(vec3(.135,.125,.083),vec3(.075,.085,.052),smoothstep(.5,.58,a));k=mix(k,vec3(.082,.06,.04),smoothstep(.6,.66,b));
+          diffuseColor.rgb=mix(k,vec3(.21,.185,.13),smoothstep(.36,.3,b)*.8);}
+        diffuseColor.rgb*=1.+.22*close*sin(spot.y*800.)*sin((spot.x+spot.z)*800.);
+        relief=dirt(spot*vec3(15.,27.,15.));diffuseColor.rgb*=.84+.32*relief;}
+      if(look.z<.5){                           // dust in patches, and sand that settled on top
+        grime=smoothstep(.4,.9,dirt(spot*vec3(4.3,2.,4.3))*.6+dirt(spot*15.)*.4)*.6+.4*(1.-look.w);
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.5,.45,.39)+vec3(.016,.013,.009),grime*.65);
+        float sand=smoothstep(.75,.97,sky)*smoothstep(.42,.66,dirt(spot*vec3(2.1,1.,2.1)+5.)*.7+dirt(spot*8.)*.3)*look.w;
+        if(look.z>-.5){diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.335,.225)*(.85+.3*dirt(spot*31.)),sand*.6);grime=max(grime,sand);}
+        if(look.z>-.5&&close>0.){              // paint rubbed off along bevelled edges, small pits
+          float bend=length(fwidth(normalize(vNormal)))/length(fwidth(vViewPosition)),fleck=dirt(spot*38.);
+          rubbed=smoothstep(22.,60.,bend)*smoothstep(.3,.62,fleck)*close*(1.-grime);
+          diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.5+vec3(.085,.083,.08),rubbed*.75);
+          relief=mix(.5,fleck,close*.35);diffuseColor.rgb*=.93+.14*fleck;}
+        diffuseColor.rgb*=.45+.55*look.w;}`)
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(mix(look.x,.95,grime*.6),.38,rubbed*.7);')
+      .replace('#include <metalnessmap_fragment>','float metalnessFactor=max(look.y*(1.-.5*grime),rubbed*.6);')
       .replace('#include <normal_fragment_maps>',`{vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition),r1=cross(py,normal),r2=cross(normal,px);float k=dot(px,r1);
-        vec3 lean=sign(k)*(dFdx(relief)*r1+dFdy(relief)*r2)*.016;normal=normalize(abs(k)*normal-lean);}`)
-      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=rim*pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.)+vColor*max(0.,look.z);')
+        vec3 lean=sign(k)*(dFdx(relief)*r1+dFdy(relief)*r2)*.014;normal=normalize(abs(k)*normal-lean);}`)
+      .replace('#include <aomap_fragment>','reflectedLight.indirectDiffuse*=look.w;reflectedLight.indirectSpecular*=look.w*look.w;')
+      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=rim*look.w*max(0.,sky*.5+.5)*pow(1.-saturate(dot(normal,normalize(vViewPosition))),4.)+vColor*max(0.,look.z);')
   }
   return material
 }
@@ -160,11 +229,11 @@ function pack() {
   }
   const layers=[0,1,2,3].map(()=>new Float32Array(all))
   for (let y=0;y<SIZE;y++) for (let x=0;x<SIZE;x++) {
-    const i=x+y*SIZE, w=wrap(x+Math.round((big[i]-.5)*150))+wrap(y+Math.round((other[i]-.5)*150))*SIZE       // a bent look-up, so nothing runs straight
+    const i=x+y*SIZE, w=wrap(x+Math.round((big[i]-.5)*60))+wrap(y+Math.round((other[i]-.5)*60))*SIZE       // a bent look-up, so nothing runs straight
     layers[0][i]=.42*Math.max(blades[w],cross[w],slant[w])+.33*other[i]+.25*grain[i]
     layers[1][i]=.38*big[i]+.2*grain[i]+.5*stones[i]
     const plate=other[w]*7, ledge=(Math.floor(plate)+step(.55,.95,plate-Math.floor(plate)))/7                  // broken into slabs
-    layers[2][i]=.62*ledge+.3*big[i]+.16*grain[i]-.3*(1-step(0,.022,Math.abs(big[w]-.52)))
+    layers[2][i]=.62*ledge+.3*big[i]+.16*grain[i]-.1*(1-step(0,.012,Math.abs(big[w]-.52)))
     layers[3][i]=.5+.2*Math.sin((y*9/SIZE+(big[i]-.5)*2.6)*2*Math.PI)*step(.25,.7,other[i]+.1)+.16*(grain[i]-.5)+.25*(big[i]-.5)
   }
   packed=new Uint8Array(all*16)

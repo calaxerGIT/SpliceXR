@@ -1,15 +1,16 @@
 // 2030 warfare: a training range on bright floating islands, seen through a tactical display. Looks, words and sounds only, all original.
 import * as T from '../../three.module.min.js'
-import {detail,loft,meld,paint,soft} from '../../shapes.js'
+import {detail,isCoarse,loft,meld,paint,rig,soft} from '../../shapes.js'
 
 const TEAM=[{main:0x2c5590,light:0x5cc4e0,css:'#7fc0ea'},{main:0xa8401f,light:0xf0a040,css:'#f08a60'}]
 const ARMOUR=0x4a5560, DARK=0x1d252d, STEEL=0x8b98a3, AMBER=0xffb52e
-const box=(...a)=>new T.BoxGeometry(...a), tube=(...a)=>new T.CylinderGeometry(...a), ball=(r,...a)=>new T.SphereGeometry(r,...a)
+const box=(...a)=>new T.BoxGeometry(...a), tube=(a,b,h,n=8)=>new T.CylinderGeometry(a,b,h,isCoarse() ? Math.max(5,n>>1) : n), ball=(r,...a)=>new T.SphereGeometry(r,...a)
 // Roughness, metalness and glow by colour. Everything else is matt cloth and plastic.
 const PLATE=0x62656a, BLACK=0x24272b, VEST=0x5d5746, STRAP=0x3b392f, CAMO=0x4a4d3a, WOOL=0x202226, GLOVE=0x1a1c1f, LEAF=0x474d36, LEAF2=0x5d5a42, BARK=0x3a332d
+const KIT=0x4b4e41, TUBE=0x50554a, LENS=0x0d1218
 const CONCRETE=0x7f8385, WORN=0x606467, HAZARD=0xb8862a, LAMP=0xffd9a0
 const FINISH={[CONCRETE]:[.88,0,0],[WORN]:[.92,0,0],[HAZARD]:[.6,0,0],[LAMP]:[.4,0,1.8],[STEEL]:[.32,1,0],[AMBER]:[.5,0,.9],[TEAM[0].light]:[.5,0,1.5],[PLATE]:[.4,1,0],
-  [ARMOUR]:[.55,0,0],[DARK]:[.7,0,0],[CAMO]:[.7,0,-1],[VEST]:[.7,0,-2],[STRAP]:[.7,0,-2],[WOOL]:[.7,0,-2],[BLACK]:[.55,0,0],[GLOVE]:[.6,0,0],[LEAF]:[.7,0,0],[LEAF2]:[.7,0,0],[BARK]:[.7,0,0],
+  [ARMOUR]:[.5,.25,0],[KIT]:[.62,0,0],[TUBE]:[.55,.2,0],[LENS]:[.08,.3,0],[DARK]:[.7,0,0],[CAMO]:[.7,0,-1],[VEST]:[.7,0,-2],[STRAP]:[.7,0,-2],[WOOL]:[.7,0,-2],[BLACK]:[.55,0,0],[GLOVE]:[.6,0,0],[LEAF]:[.7,0,0],[LEAF2]:[.7,0,0],[BARK]:[.7,0,0],
   [TEAM[0].main]:[.5,0,0],[TEAM[1].main]:[.5,0,0]}
 
 const words={
@@ -25,7 +26,7 @@ const words={
   waiting:'Opponent is planning',
   flight:'Tracking shot',
   settle:'Assessing',
-  locked:'Power locked',
+  locked:'Power locked',cancel:'Cancel shot',
   wins:name=>name+' wins the exercise',
   draw:'Exercise drawn',
   pass:name=>'Pass the phone to '+name,
@@ -65,7 +66,13 @@ const css=`
 #sky footer button{height:47px;min-width:82px;display:grid;justify-items:center;align-content:center;gap:0;padding:0 4px;font-size:9px}
 #sky footer button[hidden],#sky .grab[hidden]{display:none}
 #sky footer button[data-big]{border-color:#ff8a1f}
-#sky .grab{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ff8a1f}
+#sky .drop{position:absolute;z-index:2;left:50%;top:calc(max(6px,env(safe-area-inset-top)) + 62px);transform:translateX(-50%);padding:11px 20px;border:1px solid #ff6a4a;background:#160d0be0;color:#ffb8a6;font:600 13px -apple-system,'Helvetica Neue',Arial,sans-serif;pointer-events:none}
+#sky .drop[hidden]{display:none}
+#sky .drop.over{background:#d8402a;color:#fff}
+#sky .stick{position:absolute;z-index:1;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));width:96px;height:96px;box-sizing:border-box;border:1px solid #ffffff40;border-radius:50%;background:radial-gradient(circle,#10131655 45%,#101316b0);touch-action:none;transition:opacity .2s}
+#sky .stick b{position:absolute;inset:27px;border-radius:50%;background:#ff8a1f;box-shadow:0 0 0 5px #10131680;pointer-events:none}
+#sky .stick.off{opacity:.25}
+#sky .grab{position:absolute;right:calc(max(8px,env(safe-area-inset-right)) + 106px);bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ff8a1f}
 #sky .armory{position:absolute;inset:0;padding:calc(max(6px,env(safe-area-inset-top)) + 52px) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:auto;touch-action:pan-y;background:#101316e8;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;color:#eef1f3}
 #sky .armory[hidden],#sky .armory button[hidden]{display:none}
 #sky .top{display:flex;align-items:center;gap:8px}
@@ -89,7 +96,7 @@ const css=`
 #sky .row button{height:38px;padding:0 4px;font-size:11px}
 #sky header{z-index:1}
 #sky :is(i,aside){z-index:2}
-#sky.packing :is(nav,output,strong,footer,.wrist,.grab,.labopen,.lab,.clock,.mark,.tag,.scan){display:none}
+#sky.packing :is(nav,output,strong,footer,.wrist,.stick,.grab,.labopen,.lab,.clock,.mark,.tag,.scan){display:none}
 #sky .labopen{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 116px);height:44px;padding:0 12px;background:#ff8a1f;color:#101820}
 #sky .labopen[hidden],#sky .lab[hidden],#sky .lab button[hidden],#sky .lab .drops[hidden]{display:none}
 #sky .lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,calc(100vw - 16px));grid-template-columns:1fr 1fr;box-sizing:border-box;padding:8px;display:grid;gap:5px;max-height:calc(100vh - 12px);overflow:auto;background:#101316f2;border:1px solid var(--edge);border-radius:1px;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;z-index:1}
@@ -124,8 +131,8 @@ const css=`
 @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(500%)}}
 @keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
-@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}#sky .wrist{top:calc(max(6px,env(safe-area-inset-top)) + 108px);width:130px}}
-@media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(25% - 5px);min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
+@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}#sky .drop{top:calc(max(6px,env(safe-area-inset-top)) + 166px)}#sky .wrist{top:calc(max(6px,env(safe-area-inset-top)) + 108px);width:130px}}
+@media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(25% - 5px);min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}#sky .stick{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
 @media(max-width:410px){#sky output{gap:5px}}
 `
 
@@ -269,7 +276,7 @@ function ground() {
         paved=slabs;
         if(b>2.05&&b<2.95&&lined<.5){float along=abs(up.x)>abs(up.z)?at.z:at.x;
           c*=1.-.45*step(abs(fract(along/3.)-.5),.012);
-          vec2 r=vec2(fract(along/.75)-.5,(b-2.5)/.75);if(length(r)<.075)c=vec3(.26,.11,.05);}
+          vec2 r=vec2(fract(along/.75)-.5,(b-2.5)/.75);if(length(r)<.075&&abs(up.y)<.4)c=vec3(.26,.11,.05);}
         layer=grass>.5?0.:b<2.05?1.:2.;open=baked.y;
         side=pow(abs(up),vec3(4.));side/=side.x+side.y+side.z;
         float burnt=baked.z;
@@ -437,92 +444,137 @@ function base(scene, solid, plan, wood) {
   }
 }
 
-// An operator with a real figure: camouflage cloth with folds, load vest, padded helmet with a lit visor, armour plates in the
-// team colour, a slab of a jet pack and a shoulder launcher. 1.6 m tall and 0.4 m to each side, the size that shots hit.
-function operator(team) {
-  const {main,light}=TEAM[team], root=new T.Group(), cloth=paint(light,.22), lean=[Math.PI/2,0,0]
-  const pouch=(x,y,z,w=.085,h=.13,turn=0)=>[[soft(w,h,.06,.018),VEST,[x,y,z],[0,turn,0]],[soft(w*1.04,h*.36,.066,.014),STRAP,[x,y+h*.33,z],[0,turn,0]]]
-  const buckle=(x,y,z,s=.03)=>[soft(s,s*.8,.014,.005),PLATE,[x,y,z]]
-  const body=meld([
-    // trunk, neck and hips
-    [loft([[1.33,.07,.07],[1.275,.1,.085,0,-.01],[1.235,.165,.1,0,-.012],[1.17,.19,.118,0,-.008],[1.05,.178,.12],[.93,.152,.108],[.84,.155,.11],[.76,.168,.12],[.69,.15,.112]],.012,16),CAMO,[0,0,0]],
-    [loft([[1.37,.078,.082,0,.008],[1.335,.092,.094,0,.004],[1.295,.1,.098],[1.26,.09,.085]],.05,12),WOOL,[0,0,0]],
-    // vest: front and back plates, shoulder straps, ladder of webbing
-    [soft(.29,.33,.09,.04,.88),VEST,[0,1.055,.098]],[soft(.3,.34,.08,.035,.92),VEST,[0,1.06,-.1]],[soft(.06,.2,.2,.03),VEST,[-.158,.99,0]],[soft(.06,.2,.2,.03),VEST,[.158,.99,0]],
-    ...[-1,1].map(s=>[loft([[.13,.034,.014],[.05,.036,.02],[-.06,.036,.018],[-.13,.034,.014]],0,10),STRAP,[s*.105,1.245,.005],[Math.PI/2,0,s*.12]]),
-    [soft(.17,.075,.02,.008),STRAP,[0,1.165,.142]],[soft(.12,.045,.012,.005),BLACK,[0,1.165,.154]],...[1.0,.955,.91].map(y=>[soft(.275,.014,.012,.004),STRAP,[0,y,.142]]),
-    ...pouch(-.092,.985,.162,.082,.15,-.12),...pouch(0,.985,.168,.082,.15),...pouch(.092,.985,.162,.082,.15,.12),
-    ...[-.092,0,.092].map(x=>[soft(.05,.05,.03,.008),BLACK,[x,1.065,.16]]),
-    // radio with its aerial and cord
-    [soft(.055,.12,.045,.012),BLACK,[.155,1.1,.13],[0,.3,0]],[tube(.006,.006,.2,6),BLACK,[.17,1.25,.125]],[tube(.012,.012,.03,8),PLATE,[.17,1.165,.125]],
-    // belt, pouches, buckles
-    [loft([[.825,.168,.123],[.8,.172,.127],[.775,.17,.125]],0,14,1),STRAP,[0,0,0]],[soft(.07,.05,.02,.008),PLATE,[0,.8,.132]],
-    ...pouch(-.165,.765,.06,.075,.12,-1),...pouch(.165,.765,.06,.075,.12,1),...pouch(-.09,.77,-.135,.09,.11,Math.PI),...pouch(.09,.77,-.135,.09,.11,Math.PI),buckle(-.1,.8,.12),buckle(.1,.8,.12),
-    // jet pack
-    [soft(.2,.44,.085,.03),PLATE,[0,1.07,-.19]],[soft(.145,.5,.06,.026),PLATE,[0,1.07,-.215]],[soft(.085,.05,.02,.01),BLACK,[0,1.23,-.243]],[soft(.085,.05,.02,.01),BLACK,[0,.91,-.243]],
-    [soft(.018,.2,.012,.005),light,[0,1.07,-.247]],...[-1,1].map(s=>[tube(.028,.042,.07,8),GLOVE,[s*.062,.825,-.2]]),
-    // head: balaclava, helmet with rails, ear cups, visor and mask
-    [new T.SphereGeometry(.102,10,8),WOOL,[0,1.43,.004],[0,0,0],[.95,1.12,1.06]],
-    [new T.SphereGeometry(.128,20,8,0,Math.PI*2,0,Math.PI*.53),STRAP,[0,1.455,-.006],[-.09,0,0],[.96,1.04,1.1]],
-    [new T.SphereGeometry(.1305,5,8,-.24+Math.PI/2*3,.48,0,Math.PI*.5),main,[0,1.456,-.006],[-.09,0,0],[.96,1.045,1.1]],
-    [new T.SphereGeometry(.1305,5,8,-.24+Math.PI/2,.48,0,Math.PI*.5),main,[0,1.456,-.006],[-.09,0,0],[.96,1.045,1.1]],
-    [new T.TorusGeometry(.125,.008,5,20),BLACK,[0,1.447,-.004],[Math.PI/2-.09,0,0],[.965,1.1,1]],
-    [soft(.055,.05,.028,.008),PLATE,[0,1.53,.118],[-.5,0,0]],[soft(.03,.032,.04,.008),BLACK,[0,1.528,.138],[-.4,0,0]],
-    [loft([[.028,.092,.05],[0,.099,.058],[-.03,.09,.052]],0,14),GLOVE,[0,1.435,.058]],[soft(.135,.011,.012,.005),light,[0,1.437,.113]],
-    [loft([[.035,.066,.05],[0,.064,.056],[-.035,.045,.04]],0,10),BLACK,[0,1.375,.062]],...[-1,1].map(s=>[tube(.016,.018,.024,8),PLATE,[s*.034,1.366,.105],[Math.PI/2,0,s*.4]]),
-    ...[-1,1].flatMap(s=>[[loft([[.045,.02,.032],[.02,.027,.043],[-.02,.027,.043],[-.05,.02,.03]],0,12),BLACK,[s*.112,1.42,-.004]],[soft(.012,.02,.13,.005),PLATE,[s*.126,1.482,-.005]],[tube(.013,.015,.028,8),PLATE,[s*.132,1.485,.052],lean],[tube(.009,.009,.03,8),light,[s*.132,1.485,.054],lean]]),
-    [loft([[.05,.006,.006,.02],[0,.006,.006,0,.03],[-.03,.008,.008,-.05,.045]],0,6),BLACK,[.108,1.39,.03]]
-  ],cloth,FINISH)
-  const legs=[-1,1].map(side=>{
-    const leg=meld([
-      [loft([[.02,.085,.095],[-.06,.094,.102],[-.17,.088,.094,0,.004],[-.28,.072,.078,0,.01],[-.35,.064,.07,0,.012],[-.43,.068,.078,0,-.004],[-.53,.064,.073,0,-.01],[-.6,.054,.06],[-.64,.056,.06]],.03,12),CAMO,[0,0,0]],
-      [soft(.055,.15,.12,.02),VEST,[side*.092,-.15,0]],[soft(.06,.055,.125,.014),STRAP,[side*.093,-.095,0]],
-      ...[-.235,-.395,-.55].map(y=>[loft([[.014,.079,.086],[-.014,.077,.084]],0,12,1),STRAP,[0,y,y<-.5 ? -.008 : .008],[0,0,0],y<-.3 ? [.88,1,.92] : [1,1,1]]),
-      [soft(.115,.135,.05,.022,1.1),PLATE,[0,-.325,.082],[-.1,0,0]],[soft(.085,.075,.03,.014),PLATE,[0,-.33,.108],[-.1,0,0]],[soft(.055,.012,.012,.004),light,[0,-.283,.113]],
-      [soft(.09,.14,.04,.02,1.25),PLATE,[0,-.47,.072],[.08,0,0]],[tube(.022,.022,.016,8),PLATE,[side*.077,-.33,.03],[0,0,Math.PI/2]],[tube(.012,.012,.02,8),light,[side*.078,-.33,.03],[0,0,Math.PI/2]],
-      [loft([[-.59,.06,.064],[-.64,.06,.066],[-.7,.058,.075,0,.008],[-.74,.06,.1,0,.03]],.015,14),GLOVE,[0,0,0]],[soft(.112,.075,.25,.036),GLOVE,[0,-.735,.045]],[soft(.122,.03,.265,.012),BLACK,[0,-.768,.045]],
-      ...[0,1,2,3].map(i=>[soft(.05,.007,.01,.003),STRAP,[0,-.63-i*.022,.07+i*.008]])
-    ],cloth,FINISH)
-    leg.position.set(side*.09,.783,0)
-    leg.rotation.z=side*.05
-    root.add(leg)
-    return leg
+// An operator with a real figure: camouflage cloth with folds, plate carrier, high-cut helmet with goggles, armour in the
+// team colour, a slim jet pack and a shoulder launcher. 1.6 m tall and 0.4 m to each side, the size that shots hit.
+// One mesh on nine bones, so that knees, waist and head move and a soldier costs a single draw call.
+const HIP=.783, KNEE=.45, ARMS=[-.24,1.235,-.005]
+const BONES=[[-1,0,.8,0],[0,0,.86,0],[1,0,1.33,0],[1,...ARMS],...[-1,1].flatMap((s,i)=>[[0,s*.085,HIP,0],[4+i*2,s*.102,KNEE,0]])]
+const calm=matchMedia('(prefers-reduced-motion: reduce)'), bodies=new Map()
+function figure(team, cloth) {
+  const {main,light}=TEAM[team], lean=[Math.PI/2,0,0], ease=(a,b,v)=>{v=Math.max(0,Math.min(1,(v-a)/(b-a)));return v*v*(3-2*v)}
+  const hang=(bone,parts,[x,y,z]=[0,0,0])=>parts.map(([g,c,at,turn=[0,0,0],size=[1,1,1],own])=>[g,c,[at[0]+x,at[1]+y,at[2]+z],turn,size,own??bone])
+  const waist=v=>[0,1,ease(.8,.98,v.y)], collar=v=>[1,2,ease(1.26,1.35,v.y)]
+  const pouch=(x,y,z,w=.07,h=.11,turn=0,d=.042)=>[[soft(w,h,d,.013),VEST,[x,y,z],[0,turn,0]],[soft(w*1.03,h*.4,d+.008,.011),VEST,[x,y+h*.32,z],[0,turn,0]],[soft(w*.3,h*.16,d+.016,.004),STRAP,[x,y+h*.14,z],[0,turn,0]]]
+  const trunk=[
+    [loft([[1.325,.068,.068],[1.275,.1,.08,0,-.01],[1.235,.158,.094,0,-.012],[1.17,.182,.108,0,-.008],[1.05,.166,.108],[.93,.138,.096],[.84,.142,.1],[.76,.156,.11],[.69,.14,.1]],.014,18),CAMO,[0,0,0],undefined,undefined,waist],
+    [loft([[1.35,.066,.07,0,.008],[1.315,.082,.084,0,.004],[1.28,.094,.092],[1.25,.085,.08]],.06,14),WOOL,[0,0,0],undefined,undefined,collar],
+    // plate carrier: front and back, cut away at the shoulders, side straps, webbing and a flat admin panel
+    [soft(.255,.2,.058,.024,.98),VEST,[0,1.02,.098]],[soft(.205,.13,.05,.022,.84),VEST,[0,1.15,.092],[-.08,0,0]],[soft(.27,.32,.055,.024,.9),VEST,[0,1.07,-.098]],
+    ...[-1,1].flatMap(s=>[[soft(.035,.13,.19,.014),STRAP,[s*.153,.985,0]],[soft(.044,.03,.1,.008),VEST,[s*.157,1.01,0]],
+      [loft([[.12,.026,.009],[.05,.029,.015],[-.06,.029,.014],[-.12,.026,.009]],0,10),VEST,[s*.09,1.243,.0],[Math.PI/2,0,s*.1]],[soft(.026,.03,.012,.004),PLATE,[s*.083,1.2,.113],[-.35,0,0]]]),
+    ...[1.045,1.015,.985,.955].map(y=>[soft(.245,.011,.008,.003),STRAP,[0,y,.128]]),
+    [soft(.13,.062,.014,.006),KIT,[0,1.155,.121],[-.08,0,0]],[soft(.05,.026,.008,.003),main,[-.032,1.163,.13],[-.08,0,0]],[soft(.045,.026,.008,.003),STRAP,[.034,1.163,.13],[-.08,0,0]],
+    // three magazines in open pouches
+    ...[-.078,0,.078].flatMap(x=>[[soft(.066,.1,.036,.01),VEST,[x,.965,.146]],[soft(.052,.05,.024,.008),BLACK,[x,1.03,.147]],[soft(.07,.018,.04,.006),STRAP,[x,.985,.147]]]),
+    // radio, its aerial and a cable to the headset; a torch and shears on the other side
+    [soft(.046,.11,.034,.01),BLACK,[.132,1.1,.105],[0,.35,0]],[tube(.004,.005,.2,6),BLACK,[.142,1.25,.1],[.08,0,-.08]],[tube(.009,.009,.022,8),PLATE,[.142,1.163,.1]],
+    [loft([[.1,.005,.005,.02,.02],[.03,.005,.005,.03,.06],[-.06,.005,.005,.02,.05],[-.12,.005,.005,-.02,.02]],0,6),BLACK,[.09,1.2,.07]],
+    [tube(.012,.015,.07,10),BLACK,[-.13,1.15,.1],[-.1,0,.1]],[tube(.011,.011,.006,10),light,[-.134,1.113,.104],[-.1,0,.1]],
+    // jet pack: a slim shell, two canisters with nozzles, a light strip
+    [soft(.17,.32,.07,.028,.92),KIT,[0,1.09,-.16]],[soft(.1,.2,.03,.012),TUBE,[0,1.11,-.2]],[soft(.012,.15,.008,.003),light,[0,1.11,-.217]],[soft(.19,.03,.05,.01),STRAP,[0,1.0,-.165]],
+    ...[-1,1].flatMap(s=>[[loft([[.17,.016,.016],[.155,.034,.034],[.12,.04,.04],[-.1,.04,.04],[-.13,.03,.03],[-.15,.024,.024]],0,14),PLATE,[s*.085,1.05,-.185]],[tube(.041,.041,.016,14),BLACK,[s*.085,1.12,-.185]],[tube(.041,.041,.012,14),main,[s*.085,.985,-.185]],
+      [tube(.022,.036,.06,12),BLACK,[s*.085,.875,-.185]],[tube(.007,.007,.16,6),BLACK,[s*.045,1.2,-.19],[0,0,s*.5]]])
+  ]
+  const hips=[
+    [loft([[.822,.153,.112],[.8,.158,.116],[.775,.157,.114]],0,18,1),STRAP,[0,0,0]],[soft(.055,.04,.014,.006),BLACK,[0,.798,.118]],
+    ...pouch(-.158,.755,.045,.06,.1,-1.1),...pouch(.158,.755,.045,.06,.1,1.1),...pouch(-.075,.765,-.128,.08,.09,Math.PI),...pouch(.08,.765,-.126,.07,.1,Math.PI),
+    [tube(.022,.022,.09,10),KIT,[.158,.76,-.055],[0,0,.1]],[soft(.03,.05,.03,.008),BLACK,[-.1,.765,.112],[0,-.4,0]]
+  ]
+  const head=hang(2,[
+    [new T.SphereGeometry(.09,12,10),WOOL,[0,1.418,.006],[0,0,0],[.92,1.14,1.05]],
+    // a high-cut shell with a brim, a cover with a counterweight, side rails, ear cups
+    [new T.SphereGeometry(.113,24,10,0,Math.PI*2,0,Math.PI*.5),KIT,[0,1.448,-.004],[-.1,0,0],[.96,1.06,1.12]],
+    [loft([[.008,.108,.125],[0,.1115,.13],[-.022,.111,.129],[-.03,.106,.122]],0,24,1),KIT,[0,1.452,-.004],[-.1,0,0]],
+    [soft(.034,.012,.15,.005),STRAP,[0,1.566,-.01],[-.04,0,0]],[soft(.045,.05,.014,.006),main,[0,1.485,-.126],[.32,0,0]],[soft(.06,.04,.03,.01),STRAP,[0,1.44,-.13]],
+    [soft(.05,.045,.022,.008),BLACK,[0,1.515,.116],[-.5,0,0]],[soft(.028,.022,.03,.006),PLATE,[0,1.522,.13],[-.4,0,0]],
+    ...[-1,1].flatMap(s=>[[soft(.01,.018,.12,.004),BLACK,[s*.109,1.468,.004],[-.1,0,0]],[soft(.008,.042,.06,.004),main,[s*.107,1.505,-.03],[-.1,0,s*.32]],
+      [loft([[.04,.013,.024],[.022,.021,.034],[-.02,.021,.034],[-.042,.013,.022]],0,14),KIT,[s*.095,1.405,-.002]],[soft(.01,.035,.03,.005),BLACK,[s*.116,1.405,-.002]],
+      [tube(.009,.01,.04,10),BLACK,[s*.118,1.482,.05],lean],[tube(.008,.008,.004,10),light,[s*.118,1.482,.072],lean],
+      [soft(.007,.07,.012,.003),STRAP,[s*.075,1.365,.05],[.35,0,-s*.35]]]),
+    // goggles: a dark curved lens in a frame, a thin display line at its lower edge, and a cloth mask
+    [loft([[.03,.078,.046],[.024,.086,.055],[-.02,.086,.056],[-.03,.076,.048]],0,20,1),BLACK,[0,1.428,.045]],[loft([[.02,.074,.053],[.016,.079,.0585],[-.014,.079,.0595],[-.02,.072,.054]],0,20,1),LENS,[0,1.429,.046]],
+    [soft(.07,.004,.006,.002),light,[0,1.414,.1045]],
+    [loft([[.03,.066,.05],[0,.064,.056],[-.03,.052,.048],[-.045,.03,.03]],.03,14),STRAP,[0,1.372,.04]],[soft(.045,.02,.014,.006),BLACK,[0,1.365,.094],[.15,0,0]],
+    [loft([[.02,.004,.004,.012,-.05],[0,.004,.004,.012,-.02],[-.03,.004,.004,-.004,.02],[-.035,.006,.006,-.03,.035]],0,6),BLACK,[.09,1.398,.05]]
+  ])
+  const legs=[-1,1].flatMap((side,i)=>{
+    const thigh=4+i*2, shin=thigh+1, bend=v=>[thigh,shin,ease(KNEE+.05,KNEE-.05,v.y)], tilt=x=>[x[0]||0,x[1]||0,(x[2]||0)+side*.03]
+    const top=[
+      [loft([[.03,.076,.09],[-.06,.087,.098],[-.17,.08,.088,0,.004],[-.27,.066,.073,0,.008],[-.33,.06,.067,0,.01],[-.4,.061,.073,0,-.002],[-.5,.059,.07,0,-.01],[-.58,.053,.06],[-.63,.056,.062]],.045,14),CAMO,[0,0,0],[0,0,0],[1,1,1],bend],
+      // a holster on one thigh, a dump pouch on the other
+      ...(side<0 ? [[soft(.03,.15,.075,.012),KIT,[side*.092,-.15,.01],[.06,0,0]],[soft(.028,.07,.045,.01),BLACK,[side*.094,-.06,.0],[.35,0,0]]] : [[soft(.045,.12,.1,.018),VEST,[side*.088,-.14,0]],[soft(.05,.04,.104,.012),VEST,[side*.09,-.09,0]]]),
+      ...[-.1,-.185].map(y=>[loft([[.011,.0885,.099],[-.011,.087,.097]],0,16,1),STRAP,[0,y,.002]])
+    ]
+    const low=[
+      [loft([[.062,.036,.018],[.04,.05,.03],[-.02,.052,.032],[-.055,.036,.016]],0,14),KIT,[0,-.33,.056],[-.08,0,0]],[soft(.05,.05,.014,.006),BLACK,[0,-.335,.088],[-.08,0,0]],
+      [loft([[.009,.066,.073],[-.009,.065,.072]],0,14,1),STRAP,[0,-.375,.004]],
+      [loft([[-.57,.055,.062],[-.62,.055,.062],[-.68,.053,.066,0,.006],[-.725,.054,.09,0,.026]],.02,16),STRAP,[0,0,0]],
+      [loft([[.032,.036,.075,0,-.004],[.02,.047,.105],[-.012,.052,.122],[-.03,.05,.12]],0,18,1),STRAP,[0,-.735,.042]],[loft([[.012,.053,.125],[-.016,.055,.128]],0,18,1),BLACK,[0,-.767,.042]],[soft(.075,.03,.05,.012),BLACK,[0,-.742,.142],[.25,0,0]],
+      ...[0,1,2,3,4].map(k=>[soft(.045,.006,.008,.002),BLACK,[0,-.61-k*.021,.066+k*.0075]])
+    ]
+    const place=list=>list.map(([g,c,at,turn=[0,0,0],size,own])=>[g,c,[at[0]-side*Math.sin(.03)*at[1]*-1,at[1],at[2]],tilt(turn),size,own])
+    return [...hang(thigh,place(top),[side*.085,HIP,0]),...hang(shin,place(low),[side*.085,HIP,0])]
   })
   // Both arms hold the launcher, so they turn with it.
   const limb=(from,to,rings,colour,folds)=>{
     const p=new T.Vector3(...from), d=new T.Vector3(...to).sub(p), turn=new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,-1,0),d.clone().normalize()))
-    return [loft(rings.map(([t,r,q=r])=>[-t*d.length(),r,q]),folds,12),colour,from,[turn.x,turn.y,turn.z]]
+    return [loft(rings.map(([t,r,q=r])=>[-t*d.length(),r,q]),folds,13),colour,from,[turn.x,turn.y,turn.z]]
   }
-  const plate=(from,to,t,out,shape,colour=main)=>{       // armour on the outside of a limb
+  const plate=(from,to,t,out,shape,colour,lift=.05)=>{       // armour on the outside of a limb
     const p=new T.Vector3(...from), d=new T.Vector3(...to).sub(p), y=d.clone().normalize().negate(), z=new T.Vector3(...out), x=new T.Vector3().crossVectors(y,z).normalize()
     z.crossVectors(x,y).normalize()
-    const turn=new T.Euler().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z)), at=p.addScaledVector(d,t).addScaledVector(z,.058)
+    const turn=new T.Euler().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z)), at=p.addScaledVector(d,t).addScaledVector(z,lift)
     return [shape,colour,at.toArray(),[turn.x,turn.y,turn.z]]
   }
-  const upper=[[-.12,.03],[0,.066],[.3,.07],[.7,.056],[1.05,.05]], lower=[[-.08,.046],[.15,.056],[.55,.05],[1,.036]]
-  const hand=(at,turn)=>[[soft(.062,.075,.05,.022),GLOVE,at,turn],...[0,1,2,3].map(i=>[soft(.017,.05,.028,.008),GLOVE,[at[0]-.024+i*.016,at[1]+.03,at[2]+.026],turn])]
-  const r0=[.045,-.035,0], r1=[-.045,-.225,.09], r2=[.05,-.09,.27], l0=[.435,-.035,0], l1=[.455,-.215,.15], l2=[.105,-.075,.42]
-  const launcher=meld([
-    [tube(.062,.062,.78,16),PLATE,[.02,.085,.08],lean],[tube(.082,.07,.1,16),GLOVE,[.02,.085,.49],lean],[tube(.064,.064,.012,16),BLACK,[.02,.085,.545],lean],[tube(.066,.066,.045,16),AMBER,[.02,.085,.37],lean],
-    [tube(.084,.062,.13,16),STRAP,[.02,.085,-.31],lean],[tube(.068,.068,.14,16),BLACK,[.02,.085,-.05],lean],[tube(.068,.068,.03,16),BLACK,[.02,.085,.24],lean],
-    [soft(.042,.075,.15,.014),BLACK,[.085,.14,.1]],[tube(.024,.024,.13,8),BLACK,[.085,.185,.1],lean],[tube(.018,.018,.006,8),light,[.085,.185,.167],lean],
-    [soft(.03,.1,.045,.012),BLACK,[.03,-.02,.27],[.25,0,0]],[soft(.03,.09,.04,.012),BLACK,[.07,-.01,.42]],
-    limb(r0,r1,upper,CAMO,.03),limb(r1,r2,lower,CAMO,.03),limb(l0,l1,upper,CAMO,.03),limb(l1,l2,lower,CAMO,.03),
+  const upper=[[-.14,.026],[-.02,.058],[.25,.063],[.65,.052],[1.04,.046]], lower=[[-.08,.043],[.15,.051],[.55,.044],[.95,.033]]
+  const hand=(at,turn)=>[[soft(.052,.064,.042,.018),GLOVE,at,turn],[soft(.056,.02,.046,.008),KIT,[at[0],at[1]+.014,at[2]-.004],turn],...[0,1,2,3].map(i=>[soft(.0135,.044,.024,.006),GLOVE,[at[0]-.021+i*.014,at[1]+.03,at[2]+.024],turn])]
+  const r0=[.055,-.035,0], r1=[-.03,-.225,.09], r2=[.05,-.09,.27], l0=[.425,-.035,0], l1=[.44,-.215,.15], l2=[.105,-.075,.42]
+  const guard=()=>loft([[.052,.03,.012],[.03,.046,.024],[-.03,.05,.026],[-.062,.034,.014]],0,14)
+  const arms=hang(3,[
+    // launcher: a ribbed tube, flared front and rear, sleeve, optic on a rail, two grips, sling
+    [tube(.054,.054,.74,20),TUBE,[.02,.085,.08],lean],[tube(.066,.057,.07,20),BLACK,[.02,.085,.475],lean],[tube(.05,.05,.004,20),LENS,[.02,.085,.512],lean],[tube(.057,.072,.09,20),BLACK,[.02,.085,-.31],lean],
+    ...[.17,.2,.23,.26,.29].map(z=>[tube(.0585,.0585,.011,20),TUBE,[.02,.085,z],lean]),[tube(.0585,.0585,.02,20),HAZARD,[.02,.085,.4],lean],[tube(.06,.06,.16,20),KIT,[.02,.085,-.08],lean],[tube(.062,.062,.012,20),BLACK,[.02,.085,.005],lean],[tube(.062,.062,.012,20),BLACK,[.02,.085,-.165],lean],
+    [soft(.022,.014,.24,.004),BLACK,[.02,.145,.12]],...[0,1,2,3,4,5].map(i=>[soft(.026,.006,.014,.002),BLACK,[.02,.153,.03+i*.036]]),
+    [soft(.05,.06,.11,.014),KIT,[.07,.145,.12]],[tube(.021,.021,.05,12),BLACK,[.07,.15,.19],lean],[tube(.017,.017,.004,12),LENS,[.07,.15,.2155],lean],[tube(.017,.014,.05,12),BLACK,[.07,.15,.045],lean],[soft(.018,.01,.03,.003),light,[.07,.178,.12]],
+    [soft(.026,.09,.036,.01),BLACK,[.03,-.012,.27],[.25,0,0]],[soft(.028,.085,.034,.01),BLACK,[.07,-.005,.42]],[soft(.018,.03,.05,.006),BLACK,[.028,.025,.22]],
+    [loft([[.0,.004,.014,0,-.27],[-.09,.004,.014,-.02,-.17],[-.12,.004,.014,-.02,0],[-.05,.004,.014,0,.2]],0,8,4),STRAP,[-.03,.05,0]],
+    limb(r0,r1,upper,CAMO,.045),limb(r1,r2,lower,CAMO,.045),limb(l0,l1,upper,CAMO,.045),limb(l1,l2,lower,CAMO,.045),
     ...hand([.045,-.075,.28],[-.3,0,0]),...hand([.085,-.06,.425],[-.2,.5,0]),
-    // team plates: shoulders in two leaves, forearms
-    [soft(.1,.125,.155,.04,.8),main,[.015,-.03,0],[0,0,-.3]],[soft(.085,.07,.14,.028),main,[-.012,-.1,.018],[-.3,0,-.15]],[soft(.1,.125,.155,.04,.8),main,[.465,-.03,0],[0,0,.3]],[soft(.085,.07,.14,.028),main,[.492,-.1,.022],[-.35,0,.15]],
-    buckle(.0,-.02,.08,.018),buckle(.48,-.02,.08,.018),
-    plate(r1,r2,.42,[-1,-.5,0],soft(.075,.15,.026,.012,1.12)),plate(l1,l2,.42,[.6,-.7,.5],soft(.075,.19,.026,.012,1.12)),
-    [new T.SphereGeometry(.05,10,7),STRAP,r1,[0,0,0],[1,1,1]],[new T.SphereGeometry(.05,10,7),STRAP,l1]
-  ],cloth,FINISH)
-  launcher.position.set(-.24,1.235,-.005)
-  root.add(body,launcher)
-  root.traverse(o=>{o.castShadow=o.receiveShadow=!!o.isMesh})
+    // shoulder shells in the team colour over a dark pad, a light tab, forearm guards, elbow pads, watch
+    ...[[r0,r1,-1],[l0,l1,1]].flatMap(([a,b,s])=>[plate(a,b,.2,[s,.12,0],soft(.1,.13,.036,.016,.86),KIT,.046),plate(a,b,.16,[s,.12,0],soft(.082,.1,.034,.014,.84),main,.058),plate(a,b,.3,[s,.12,0],soft(.03,.007,.006,.002),light,.077)]),
+    plate(r1,r2,.45,[-1,-.5,0],soft(.06,.12,.02,.009,1.12),KIT,.044),plate(l1,l2,.42,[.6,-.7,.5],soft(.06,.16,.02,.009,1.12),KIT,.044),plate(l1,l2,.8,[.6,.5,.3],soft(.04,.03,.016,.006),BLACK,.036),plate(l1,l2,.8,[.6,.5,.3],soft(.028,.02,.004,.002),light,.045),
+    [guard(),KIT,[r1[0]-.018,r1[1]-.02,r1[2]-.02],[1.9,0,0]],[guard(),KIT,[l1[0]+.012,l1[1]-.024,l1[2]-.014],[1.9,0,0]]
+  ],ARMS)
+  return meld([...hang(1,trunk),...hang(0,hips),...head,...legs,...arms],cloth,FINISH,BONES)
+}
+function operator(team) {
+  const root=new T.Group(), cloth=paint(TEAM[team].light,.1), key=team+(isCoarse() ? ' far' : '')
+  let mesh=bodies.get(key)                     // everyone in a team shares one shape
+  if (mesh) mesh=rig(mesh.geometry,cloth,BONES)
+  else bodies.set(key,mesh=figure(team,cloth))
+  const [hips,spine,head,arms,...legs]=mesh.skeleton.bones
+  mesh.castShadow=mesh.receiveShadow=true
+  root.add(mesh)
+  let run=0, last=0, before=0
   return {root,pose(stride,pitch,up=0) {
-    legs[0].rotation.x=Math.sin(stride)*.6
-    legs[1].rotation.x=-Math.sin(stride)*.6
-    body.position.y=Math.abs(Math.sin(stride))*.02
-    launcher.rotation.x=up ? -1.5+Math.sin(stride)*.35 : -pitch*.8
+    const now=performance.now(), dt=Math.min(.1,(now-before)/1000), going=up || Math.abs(stride-last)>1e-4 && stride>.03
+    before=now
+    last=stride
+    run+=((going ? 1 : 0)-run)*(1-Math.exp(-9*dt))
+    const breath=calm.matches ? 0 : Math.sin(now*.0016+team*2)
+    let stand=-1
+    for (const i of [0,1]) {                   // a loose stance, one foot ahead; walking bends the knee of the leg that swings
+      const s=stride+i*Math.PI, a=up ? -.65+Math.sin(s)*.45 : (i ? -.24 : .1)*(1-run)+(Math.sin(s)*.58-.1)*run, k=up ? 1.1+Math.sin(s)*.4 : (i ? .3 : .16)*(1-run)+(.18+1.05*Math.max(0,-Math.cos(s)))*run
+      legs[i*2].rotation.x=a
+      legs[i*2+1].rotation.x=k
+      stand=Math.max(stand,.333*Math.cos(a)+.45*Math.cos(a+k))
+    }
+    hips.position.y=.8+stand-.783
+    hips.rotation.y=up ? 0 : Math.sin(stride)*.1*run
+    spine.rotation.set((up ? .05 : .05+.11*run)+breath*.006,-hips.rotation.y*1.6,0)
+    head.rotation.x=(up ? -.35 : -pitch*.35)-spine.rotation.x*.8
+    arms.position.y=ARMS[1]-.86+breath*.003
+    arms.rotation.x=up ? -1.5+Math.sin(stride)*.35 : -pitch*.8-spine.rotation.x
   }}
 }
 
@@ -554,22 +606,32 @@ function shots() {
 }
 
 // The big weapons. The mount turns, the barrel also tips; both face +Z, and shots leave from about 1.3 m up.
+const mounts=new Map()                         // guns of one kind share their shapes
 function station(kind) {
-  const hull=paint(), root=new T.Group(), head=new T.Group(), lie=[Math.PI/2,0,0]
-  const legs=[.6,2.5,4.7].map(a=>[box(.16,.12,.95),ARMOUR,[Math.sin(a)*.45,.14,Math.cos(a)*.45],[.18,a,0]])
-  const mount=[...legs,[tube(.3,.38,.22,10),DARK,[0,.28,0]],[tube(.18,.22,.4,12),PLATE,[0,.55,0]]]
-  const yoke=[[box(.12,.6,.36),ARMOUR,[-.36,.98,0]],[box(.12,.6,.36),ARMOUR,[.36,.98,0]],[soft(.84,.12,.4,.03),ARMOUR,[0,.72,0]],[box(.03,.3,.05),AMBER,[-.43,1,0]],[box(.03,.3,.05),AMBER,[.43,1,0]]]
+  const hull=paint(), root=new T.Group(), key=kind+isCoarse(), joints=[[-1,0,0,0],[0,0,1.05,0]], lie=[Math.PI/2,0,0]
+  // three hinged legs with pads, a turntable with bolts and a motor, a yoke with bearings, a gunner's screen
+  const legs=[.6,2.5,4.7].flatMap(a=>{const at=(r,y)=>[Math.sin(a)*r,y,Math.cos(a)*r];return [[soft(.13,.13,.62,.03),TUBE,at(.5,.24),[.2,a,0]],[soft(.17,.09,.2,.02),PLATE,at(.32,.32),[0,a,0]],[tube(.032,.032,.44,10),STEEL,at(.52,.36),[Math.PI/2+.42,a,0,'YXZ']],
+    [tube(.13,.16,.07,14),BLACK,at(.86,.05)],[tube(.045,.045,.16,10),PLATE,at(.82,.14)]]})
+  const bolts=(n,r,y,size=.02)=>Array.from({length:n},(_,i)=>[tube(size,size,.025,6),STEEL,[Math.sin(i/n*6.283)*r,y,Math.cos(i/n*6.283)*r]])
+  const mount=[...legs,[tube(.3,.34,.16,24),TUBE,[0,.36,0]],[tube(.33,.33,.035,24),PLATE,[0,.45,0]],...bolts(10,.295,.475),[tube(.2,.24,.2,20),BLACK,[0,.56,0]],[tube(.255,.255,.03,20),PLATE,[0,.655,0]],[soft(.16,.2,.16,.03),TUBE,[-.24,.55,-.14]]]
+  const yoke=[...[-1,1].flatMap(s=>[[soft(.09,.5,.3,.035,.8),TUBE,[s*.37,.94,0]],[soft(.05,.3,.16,.02),PLATE,[s*.415,.86,0]],[tube(.1,.1,.06,18),PLATE,[s*.43,1.05,0],[0,0,Math.PI/2]],[tube(.05,.05,.08,12),STEEL,[s*.44,1.05,0],[0,0,Math.PI/2]]]),
+    [soft(.82,.1,.34,.03),TUBE,[0,.71,0]],[soft(.1,.16,.2,.02),BLACK,[-.49,.9,-.16]],[soft(.13,.1,.02,.006),BLACK,[-.49,1.02,-.28],[-.4,0,0]],[box(.1,.07,.004),LAMP,[-.49,1.024,-.292],[-.4,0,0]],[box(.012,.12,.02),AMBER,[.42,.86,.14]],[tube(.014,.014,.5,8),BLACK,[.3,.62,-.16],[.5,0,.4]]]
+  const vents=(x,y,z,n,w=.02)=>Array.from({length:n},(_,i)=>[box(w,.09,.018),BLACK,[x,y,z+i*.045]])
   const barrel={
-    siege:[[tube(.25,.29,1.3,12),0x59614f,[0,0,.42],lie],[tube(.3,.3,.14,12),DARK,[0,0,1.02],lie],[tube(.19,.19,.02,12),BLACK,[0,0,1.1],lie],[tube(.31,.31,.09,12),HAZARD,[0,0,.5],lie],[soft(.5,.5,.4,.08),0x59614f,[0,0,-.3]],[tube(.05,.05,.7,8),STEEL,[.2,.27,.3],lie]],
-    salvo:[[soft(.62,.5,1,.05),0x59614f,[0,0,.1]],[box(.64,.05,.1),HAZARD,[0,.24,.35]],...[-.2,0,.2].flatMap(x=>[-.12,.12].flatMap(y=>[[tube(.085,.085,.03,10),BLACK,[x,y,.61],lie],[new T.ConeGeometry(.055,.1,8),0xf04e23,[x,y,.62],lie]]))],
-    rail:[[box(.09,.16,1.9),PLATE,[-.12,0,.55]],[box(.09,.16,1.9),PLATE,[.12,0,.55]],[box(.06,.05,1.8),LAMP,[0,0,.55]],...[0,.5,1,1.4].map(z=>[box(.4,.3,.12),ARMOUR,[0,0,z]]),[soft(.5,.42,.55,.07),0x59614f,[0,0,-.36]],[box(.3,.05,.02),LAMP,[0,.08,-.64]]]
+    siege:[[tube(.215,.25,1.15,26),TUBE,[0,0,.5],lie],[tube(.255,.235,.16,26),BLACK,[0,0,1.05],lie],[tube(.2,.2,.02,24),LENS,[0,0,1.128],lie],...[.25,.36,.47].map(z=>[tube(.262,.262,.045,26),PLATE,[0,0,z],lie]),[tube(.24,.24,.03,26),HAZARD,[0,0,.86],lie],
+      [soft(.5,.48,.42,.07),TUBE,[0,0,-.22]],[tube(.17,.2,.14,20),PLATE,[0,0,-.48],lie],[soft(.3,.05,.05,.015),STEEL,[0,.05,-.57]],...[-1,1].flatMap(s=>[[tube(.034,.034,.62,12),STEEL,[s*.2,.25,.34],lie],[tube(.05,.05,.3,12),BLACK,[s*.2,.25,.1],lie],...vents(s*.252,.03,-.34,5)])],
+    salvo:[[soft(.62,.46,.98,.045),TUBE,[0,0,.1]],[soft(.66,.5,.09,.02),PLATE,[0,0,.52]],[soft(.65,.49,.07,.02),PLATE,[0,0,-.3]],[box(.5,.36,.012),BLACK,[0,0,.566]],[box(.02,.03,.7),HAZARD,[.315,.16,.1]],[soft(.34,.09,.4,.02),BLACK,[0,.26,-.05]],[tube(.045,.045,.03,14),LENS,[.09,.27,.16],lie],
+      ...[-.17,0,.17].flatMap(x=>[-.095,.095].flatMap(y=>[[tube(.072,.072,.05,16),PLATE,[x,y,.565],lie],[tube(.06,.06,.012,16),LENS,[x,y,.587],lie],[new T.ConeGeometry(.045,.05,12),0xb7421f,[x,y,.6],lie],[tube(.06,.06,.03,14),BLACK,[x,y,-.4],lie]])),...[-1,1].flatMap(s=>vents(s*.312,-.1,-.2,7))],
+    rail:[...[-1,1].flatMap(s=>[[soft(.07,.15,1.85,.02),PLATE,[s*.1,0,.6]],[soft(.03,.06,1.7,.01),BLACK,[s*.145,0,.6]]]),[box(.035,.02,1.75),0x4fb4cc,[0,0,.6]],...[.14,.42,.7,.98,1.26].map(z=>[soft(.32,.24,.075,.02),TUBE,[0,0,z]]),...[.28,.56,.84,1.12].map(z=>[tube(.03,.03,.24,10),STEEL,[0,.1,z],lie]),
+      [soft(.3,.22,.13,.025),BLACK,[0,0,1.5]],[box(.07,.13,.01),LENS,[0,0,1.567]],[soft(.46,.38,.62,.05),TUBE,[0,0,-.28]],[soft(.4,.12,.4,.03),KIT,[0,.23,-.28]],[tube(.05,.05,.16,14),BLACK,[.12,.33,-.16],lie],[tube(.042,.042,.01,14),LENS,[.12,.33,-.077],lie],...[-1,1].flatMap(s=>[...vents(s*.232,.05,-.5,9),[tube(.03,.03,.5,8),BLACK,[s*.17,-.17,.1],lie]]),[box(.2,.02,.01),LAMP,[0,.08,-.594]]]
   }[kind]
-  const base=meld([...mount,...yoke],hull,FINISH), top=meld(barrel,hull,FINISH)
-  head.position.y=1.05
-  head.add(top)
-  root.add(base,head)
-  for (const m of [base,top]) m.castShadow=m.receiveShadow=true
-  return {root,pose:pitch=>{head.rotation.x=-Math.max(-.5,Math.min(1.4,pitch))}}
+  const glow={...FINISH,[0x4fb4cc]:[.4,0,1.6]}, all=()=>meld([...mount,...yoke,...barrel.map(([g,c,[x,y,z],turn,size])=>[g,c,[x,y+1.05,z],turn,size,1])],hull,glow,joints)
+  if (!mounts.has(key)) mounts.set(key,all().geometry)
+  const mesh=rig(mounts.get(key),hull,joints)
+  mesh.boundingSphere.radius=2.6
+  mesh.castShadow=mesh.receiveShadow=true
+  root.add(mesh)
+  return {root,pose:pitch=>{mesh.skeleton.bones[1].rotation.x=-Math.max(-.5,Math.min(1.4,pitch))}}
 }
 
 // A command post round the solid block that shots hit: 3.2 by 4 m and 2.6 m high. The door faces the middle of the map.
@@ -582,15 +644,26 @@ function crate(team) {
 
 function hq(team, walls=0) {                // concrete, then steel plates, then dark composite with light strips
   const shell=[CONCRETE,STEEL,ARMOUR][walls], trim=[WORN,PLATE,DARK][walls], hull=paint(), {main,light}=TEAM[team], way=team ? -1 : 1, side=[0,way*Math.PI/2,0]
+  const front=(w,h,d,c,z,y,out=1.68,r=.03)=>[r ? soft(w,h,d,r) : box(w,h,d),c,[way*out,y,z],side]
+  const bags=[-1,1].flatMap(q=>[0,1,2].flatMap(row=>[0,1,2].slice(row>1 ? 1 : 0).map(i=>[soft(.42,.17,.26,.075),i+row&1 ? 0x7d6d4e : 0x6d6045,[way*(1.95+i*.36+(row%2)*.14),.08+row*.145,q*1.12],[0,(i*7+row*3)%5*.05-.1,0]])))
   return meld([
-    ...(walls ? [-1.3,0,1.3].flatMap(z=>[-1,1].map(s=>[box(.14,1.9,.9),trim,[s*1.68,1.1,z*1.0]])) : []),
-    ...(walls>1 ? [-1,1].flatMap(s=>[-1,1].map(q=>[box(.16,2.1,.16),light,[s*1.68,1.1,q*2.06]])) : []),
-    [soft(3.3,2.3,4.1,.12),shell,[0,1.1,0]],[soft(3.7,.3,4.5,.08),trim,[0,2.4,0]],[box(3.5,.3,4.3),DARK,[0,.1,0]],[box(3.72,.12,4.52),main,[0,2.2,0]],
-    [soft(1.3,1.7,.2,.05),ARMOUR,[way*1.68,.95,0],side],[box(1.1,.08,.06),light,[way*1.8,1.9,0],side],[box(.5,1.5,.04),HAZARD,[way*1.8,.9,0],side],
-    ...[-1.45,1.45].flatMap(z=>[[box(.8,.3,.08),DARK,[way*1.68,1.5,z],side],[box(.7,.12,.1),LAMP,[way*1.69,1.5,z],side]]),
-    ...[[-1.68,-1.4],[-1.68,1.4]].map(([x,z])=>[soft(.3,2.2,.6,.05),WORN,[way*x,1.05,z]]),
-    [tube(.5,.6,.35,10),PLATE,[-way*.7,2.7,1.1]],[new T.SphereGeometry(.62,12,5,0,Math.PI*2,0,1.1),STEEL,[-way*.7,2.95,1.1],[0,0,way*2.3]],
-    [tube(.05,.07,1.9,6),STEEL,[-way*.9,3.4,-1.3]],[box(.05,.5,.9),main,[-way*.9,4,-.85]],[ball(.09,6,4),light,[-way*.9,4.4,-1.3]],[box(.9,.4,1),ARMOUR,[way*.6,2.7,-.9]]
+    ...(walls ? [-1.3,0,1.3].flatMap(z=>[-1,1].map(s=>[soft(.14,1.8,.86,.03),trim,[s*1.68,1.1,z*1.0]])) : []),
+    ...(walls>1 ? [-1,1].flatMap(s=>[-1,1].map(q=>[box(.05,1.9,.05),light,[s*1.7,1.1,q*2.08]])) : []),
+    // walls with buttresses and joints, a parapet with a handrail, a team band under the roof
+    [soft(3.3,2.3,4.1,.08),shell,[0,1.1,0]],[soft(3.62,.2,4.42,.05),trim,[0,2.32,0]],[soft(3.46,.16,4.26,.04),WORN,[0,.1,0]],[box(3.335,.09,4.135),main,[0,2.12,0]],
+    ...[-1,1].flatMap(s=>[[soft(3.6,.22,.14,.04),trim,[0,2.52,s*2.12]],[soft(.14,.22,4.1,.04),trim,[s*1.72,2.52,0]],...[-1.05,0,1.05].map(x=>[soft(.26,2.1,.16,.03),WORN,[x,1.05,s*2.08]]),...[-.52,.52].map(x=>[box(.025,1.9,.01),DARK,[x,1.1,s*2.052]]),
+      ...[-1.6,-.55,.55,1.6].map(x=>[tube(.02,.02,.4,8),STEEL,[x,2.8,s*2.12]]),[tube(.018,.018,3.3,8),STEEL,[0,2.98,s*2.12],[0,0,Math.PI/2]]]),
+    // the door: a steel frame, two leaves with ribs, a keypad, a lamp under a hood
+    front(1.36,1.86,.18,PLATE,0,.93),front(.56,1.62,.1,ARMOUR,-.29,.86,1.76),front(.56,1.62,.1,ARMOUR,.29,.86,1.76),...[-.29,.29].flatMap(z=>[.4,.86,1.32].map(y=>front(.44,.05,.05,PLATE,z,y,1.81,.012))),front(1.1,.07,.012,HAZARD,0,.12,1.815,0),
+    front(1.5,.07,.42,trim,0,1.98,1.86),front(.7,.035,.05,LAMP,0,1.93,1.92,0),front(.13,.2,.06,BLACK,.86,1.05,1.68,.012),front(.08,.05,.01,light,.86,1.1,1.715,0),
+    // window slits with shutters, grilles at the back, pipes up one corner
+    ...[-1.42,1.42].flatMap(z=>[front(.86,.36,.1,DARK,z,1.5,1.66),front(.74,.13,.03,LAMP,z,1.5,1.7,0),front(.9,.06,.2,trim,z,1.7,1.72,.015),front(.03,.2,.05,PLATE,z,1.5,1.72,0)]),
+    ...[-1.1,1.1].flatMap(z=>[front(.8,.6,.08,DARK,z,1.35,-1.66),...[0,1,2,3,4].map(i=>[box(.05,.03,.74),STEEL,[-way*1.71,1.13+i*.11,z],[0,0,way*.6]])]),...[0,1,2].map(i=>[tube(.035,.035,2.2,10),i ? STEEL : HAZARD,[-way*1.71,1.1,1.75+i*.1]]),
+    ...bags,
+    // on the roof: a dish on a mount, coolers with fans, crates, the mast and flag
+    [tube(.3,.36,.3,16),PLATE,[-way*.7,2.55,1.1]],[tube(.05,.05,.4,10),STEEL,[-way*.7,2.85,1.1]],[new T.SphereGeometry(.6,20,6,0,Math.PI*2,0,1.05),STEEL,[-way*.52,2.95,1.1],[0,0,way*2.2]],[tube(.012,.012,.5,6),STEEL,[-way*.95,3.22,1.1],[0,0,way*.95]],[ball(.05,10,6),BLACK,[-way*1.15,3.36,1.1]],
+    ...[-.2,-1.25].flatMap((z,i)=>[[soft(.74,.4,.8,.04),i ? PLATE : ARMOUR,[way*.7,2.62,z]],[tube(.27,.27,.05,18),BLACK,[way*.7,2.84,z]],[tube(.08,.08,.07,10),STEEL,[way*.7,2.85,z]],...[0,1.571].map(a=>[box(.52,.02,.05),STEEL,[way*.7,2.87,z],[0,a+i*.5,0]])]),[soft(.5,.34,.7,.03),TUBE,[way*.9,2.58,1.2]],
+    [tube(.025,.05,2.1,10),STEEL,[-way*.9,3.4,-1.3]],...[0,1,2,3].map(i=>[box(.012,.46,.2),main,[-way*(.9+Math.sin(i*1.5)*.035),4.1,-1.18+i*.19],[0,way*Math.cos(i*1.5)*.26,0]]),[ball(.04,8,6),light,[-way*.9,4.47,-1.3]],[tube(.012,.012,1.4,6),BLACK,[-way*1.4,3.2,-1.7]],[tube(.012,.012,1.1,6),BLACK,[-way*1.4,3.05,-1.5]]
   ],hull,FINISH)
 }
 

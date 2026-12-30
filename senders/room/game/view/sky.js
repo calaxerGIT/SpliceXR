@@ -45,7 +45,7 @@ export async function mount(root, room) {
   const fire=aim=>({type:'fire',id:state.active,...aim})
   const send=cmd=>playable() && command(state,{id:state.active,...cmd})
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  const renderer = new T.WebGLRenderer({antialias:false})
+  const renderer = new T.WebGLRenderer({antialias:true})
   const canvas = renderer.domElement
   root.prepend(canvas)
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(52,1,.1,170)
@@ -80,9 +80,9 @@ export async function mount(root, room) {
     return {...model,plain,shadow,mark,name,bar,hurt,stride:0,hurtFor:0}
   })
   const guns=state.stations.map(s=>{          // every map has the same big weapons, in the same order
-    const model=skin.station(s.weapon), tag=element('tag',root,'div')
-    scene.add(model.root)
-    return {...model,id:s.id,tag}
+    const model=skin.station(s.weapon), plain=simpler(()=>skin.station(s.weapon)), tag=element('tag',root,'div')
+    scene.add(model.root,plain.root)
+    return {...model,plain,id:s.id,tag}
   })
   const posts=state.bases.map(b=>{            // the two bases stand in much the same place on every map
     const model=skin.hq(b.team), mark=element('mark base',root,'div')
@@ -124,6 +124,40 @@ export async function mount(root, room) {
   const focus=new T.Vector3(), offset=new T.Vector3(), target=new T.Vector3()
   const ray=new T.Raycaster(), point=new T.Vector3()
   const get=s=>root.querySelector(s)
+  const drop=element('drop',root,'div')          // shown while aiming: let go here and nothing is fired
+  drop.hidden=true
+  drop.textContent=words.cancel
+  // The joystick: push it and the operator walks that way as seen from the camera, which turns along. Let go and they stop.
+  const stick=element('stick',root,'div'), knob=element('',stick,'b')
+  stick.setAttribute('aria-hidden','true')       // tapping the ground or the wrist map does the same
+  let push=null, thumb=null, asked=0, driven=null
+  function steer(x,y) {
+    if (x===null) push=null
+    else {
+      const r=stick.getBoundingClientRect(), half=r.width/2, dx=(x-r.left-half)/half, dy=(y-r.top-half)/half, far=Math.hypot(dx,dy)
+      push=far<.22 ? null : {x:dx/far,y:dy/far}
+      knob.style.transform=`translate(${dx/Math.max(1,far)*half*.55}px,${dy/Math.max(1,far)*half*.55}px)`
+    }
+    if (x===null) knob.style.transform=''
+  }
+  stick.onpointerdown=e=>{ if (thumb!==null || input.frozen()) return; thumb=e.pointerId; stick.setPointerCapture(thumb); steer(e.clientX,e.clientY) }
+  stick.onpointermove=e=>{ if (e.pointerId===thumb) steer(e.clientX,e.clientY) }
+  stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=e=>{ if (e.pointerId===thumb) { thumb=null; steer(null) } }
+  function drive(now,dt) {
+    stick.classList.toggle('off',!playable() || input.frozen())
+    if (driven && (!push || driven!==state.active)) {         // stop where they stand
+      if (driven===state.active) send({type:'walk',x:unit().x,z:unit().z})
+      driven=null
+    }
+    if (!push || !playable() || input.frozen()) return
+    desired-=push.x*dt*1.1
+    if (now-asked<90) return
+    asked=now
+    const ahead=2, s=Math.sin(yaw), c=Math.cos(yaw)
+    const result=send({type:'walk',x:unit().x+(push.x*c+push.y*s)*ahead,z:unit().z+(push.y*c-push.x*s)*ahead})
+    if (result?.ok) driven=state.active
+    else if (result?.reason==='no-walk-left') { room.message(words.refused['no-walk-left']); asked=now+2500 }
+  }
   const cursor=get('i'), status=get('output'), action=get('strong')
   const health=element('',status), windName=element('',status), arrow=element('dial',status), clock=element('',status)
   arrow.textContent='→'
@@ -232,6 +266,7 @@ export async function mount(root, room) {
   })
   const rivalName=()=>words.armory.rival(difficulty.textContent)
   root.classList.toggle('testing',!!room.test)
+  difficulty.hidden=!!room.test
   if (!room.test) armoury.show(false,rivalName())
   else { armoury.hide(); fresh=false }
   const endTurn=option(words.dig,()=>{
@@ -289,6 +324,7 @@ export async function mount(root, room) {
       if (map.el.contains(under)) return ()=>map.tapped(x,y)
       if (b && root.contains(b)) return ()=>b.click()
       if (!playable()) return null
+      if (stick.contains(under)) return 'stick'
       const p=project()
       if (Math.hypot(x-p.x,y-p.y)<36) return 'actor'
       ray.setFromCamera({x:x/canvas.clientWidth*2-1,y:1-y/canvas.clientHeight*2},camera)
@@ -314,6 +350,12 @@ export async function mount(root, room) {
       path.setDrawRange(0,count)
       points.needsUpdate=true
     },
+    steer:(x,y)=>{ if (x!==null || thumb===null) steer(x,y) },
+    away(x,y) {
+      const r=drop.getBoundingClientRect(), over=!drop.hidden && x>r.left-8 && x<r.right+8 && y>r.top-8 && y<r.bottom+8
+      drop.classList.toggle('over',over)
+      return over
+    },
     heading:()=>yaw+Math.PI,
     look(dx,dy) {
       desired+=dx
@@ -323,6 +365,7 @@ export async function mount(root, room) {
     walk:go
   })
   canvas.onpointerdown=e=>{
+    if (input.frozen()) return input.cancel()     // a second finger drops the shot as well
     canvas.setPointerCapture(e.pointerId)
     input.begin(e.pointerId,e.clientX,e.clientY,e.timeStamp)
   }
@@ -455,6 +498,8 @@ export async function mount(root, room) {
     const dt=Math.min(.1,(now-(previous??now))/1000)
     previous=now
     input.tick(now)
+    drive(now,dt)
+    if (drop.hidden===input.frozen()) { drop.hidden=!input.frozen(); drop.classList.remove('over') }
     accumulator=armoury.open ? 0 : Math.min(5/60,accumulator+dt)       // the game waits while the armory is open
     const changed=new Set()
     while (accumulator>=1/60) {
@@ -518,14 +563,16 @@ export async function mount(root, room) {
     })
     guns.forEach(g=>{
       const s=state.stations.find(s=>s.id===g.id), u=s && state.units.find(u=>u.id===s.owner), mine=s && aim && big() && s.owner===state.active
-      g.root.visible=!!s
+      const far=!!s && !mine && camera.position.distanceTo(s)>(g.plain.root.visible ? 13 : 15), show=far ? g.plain : g
+      g.root.visible=!!s && !far
+      g.plain.root.visible=far
       g.tag.hidden=true
       if (!s) return
-      g.root.position.copy(s)
-      g.root.scale.setScalar(s.carried ? .5 : 1)
-      if (s.carried) g.root.position.set(u.x-Math.sin(u.yaw)*.55,u.y+.55,u.z-Math.cos(u.yaw)*.55)
-      g.root.rotation.y=mine ? aim.yaw : s.carried ? u.yaw : s.yaw
-      g.pose(mine ? aim.pitch : s.carried ? 1.2 : s.pitch)
+      show.root.position.copy(s)
+      show.root.scale.setScalar(s.carried ? .5 : 1)
+      if (s.carried) show.root.position.set(u.x-Math.sin(u.yaw)*.55,u.y+.55,u.z-Math.cos(u.yaw)*.55)
+      show.root.rotation.y=mine ? aim.yaw : s.carried ? u.yaw : s.yaw
+      show.pose(mine ? aim.pitch : s.carried ? 1.2 : s.pitch)
       const text=words.weapons[s.weapon]+' '+s.rounds
       if (g.tag.textContent!==text) g.tag.textContent=text
       g.tag.style.setProperty('--team',u ? skin.teams[u.team].css : '#fff')
@@ -609,7 +656,7 @@ export async function mount(root, room) {
     let casting=changed.size
     for (const a of actors) casting+=a.root.position.x+a.root.position.y*3+a.root.position.z*7+a.root.rotation.y*11+a.stride*13+a.root.visible*17
     for (const s of state.shots) casting+=s.x*19+s.y*23+s.z*29
-    for (const g of guns) casting+=g.root.position.x*37+g.root.position.y*41+g.root.position.z*43+g.root.rotation.y*47+g.root.visible*53
+    for (const g of guns) casting+=g.root.position.x*37+g.root.position.y*41+g.root.position.z*43+g.root.rotation.y*47+(g.root.visible ? 53 : 0)+g.plain.root.position.x*31+g.plain.root.position.y*29+g.plain.root.visible*59
     for (const {model} of crates) casting+=model.position.y*67+1
     for (const {model} of posts) casting+=model.position.y*59+model.visible*61
     casting+=aim ? aim.pitch*31 : 0
@@ -644,8 +691,8 @@ export async function mount(root, room) {
       if (p.hurtFor>0 && (p.hurtFor-=dt)<=0) p.hurt.textContent=''
     })
     for (const g of guns) {
-      if (!g.root.visible) continue
-      point.copy(g.root.position)
+      if (!g.root.visible && !g.plain.root.visible) continue
+      point.copy((g.root.visible ? g : g.plain).root.position)
       const close=point.distanceTo(camera.position)<28
       point.y+=2
       point.project(camera)
@@ -731,6 +778,7 @@ export async function mount(root, room) {
     root.removeEventListener('click',wake)
     scene.traverse(o=>{
       o.geometry?.dispose()
+      o.skeleton?.dispose()
       o.material?.dispose()
     })
     renderer.dispose()

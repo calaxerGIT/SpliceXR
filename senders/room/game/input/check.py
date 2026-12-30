@@ -147,6 +147,27 @@ with sync_playwright() as p:
         }""",deltas)
     drag([[30,58],[0,0]])
     assert page.evaluate("v.state.phase==='aim'")
+    # The joystick walks while it is held and stops when it is let go.
+    r=page.locator("#sky .stick").bounding_box()
+    left,spot=page.evaluate("[v.state.walkLeft,[v.state.units[0].x,v.state.units[0].z]]")
+    page.evaluate("([x,y])=>{v.input.begin(7,x,y-34,0);v.input.move(7,x,y-34,10)}",[r["x"]+48,r["y"]+48])
+    page.wait_for_function("left=>v.state.walkLeft<left-.5",arg=left)
+    page.evaluate("v.input.end(7,900)")
+    page.wait_for_timeout(400)
+    left=page.evaluate("v.state.walkLeft")
+    page.wait_for_timeout(400)
+    assert page.evaluate("v.state.walkLeft")==left and page.evaluate("v.state.phase==='aim'")
+    # Dragging on to the cancel button, or a second finger, drops the shot.
+    assert not page.locator("#sky .drop").is_visible()
+    page.evaluate("()=>{const {x,y}=v.project();v.input.begin(5,x,y,0);v.input.move(5,x+30,y+58,10)}")
+    page.wait_for_timeout(200)
+    box=page.locator("#sky .drop").bounding_box()
+    page.evaluate("([x,y])=>{v.input.move(5,x,y,20);v.input.end(5,30)}",[box["x"]+box["width"]/2,box["y"]+box["height"]/2])
+    assert page.evaluate("v.state.phase==='aim' && !v.input.frozen()")
+    page.evaluate("()=>{const {x,y}=v.project();v.input.begin(5,x,y,0);v.input.move(5,x+30,y+58,10);document.querySelector('#sky canvas').dispatchEvent(new PointerEvent('pointerdown',{pointerId:6}));v.input.end(5,30)}")
+    assert page.evaluate("v.state.phase==='aim' && !v.input.frozen()")
+    page.wait_for_timeout(200)
+    assert not page.locator("#sky .drop").is_visible()
     page.evaluate("""()=>{
       window.before=new Map(v.land.meshes)
       window.changed=[]
