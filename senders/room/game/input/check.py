@@ -15,7 +15,7 @@ window.testSky={readHands,turned,tell,setShade,openSky,closeSky,
    const k=Math.max(width/852,height/393)
    return [426+(x/852-.5)*width/k,196.5+(y/393-.5)*height/k]
  }}
-function watch(now){""")
+function watch(now){""").replace("module.mount(panel,{message:", "module.mount(panel,{test:!!window.testMode,message:")
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.getenv("CHROMIUM"),args=["--enable-unsafe-swiftshader"])
     page = browser.new_page(viewport={"width":852,"height":393},has_touch=True)
@@ -69,7 +69,7 @@ with sync_playwright() as p:
     page.wait_for_function("!document.querySelector('#sky [data-do=lay]').disabled")
     action("lay").tap()
     page.wait_for_function("!!v.aim")
-    for width,height in [(390,844),(320,740),(1280,800),(844,390),(852,393)]:
+    def layout(width,height):
         page.set_viewport_size(dict(width=width,height=height))
         page.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))")
         assert page.evaluate("""()=>{
@@ -81,6 +81,8 @@ with sync_playwright() as p:
             (i>=controls.length || b.width>=40 && b.height>=40) &&
             boxes.slice(0,i).every(a=>a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top))
         }"""), (width,height)
+    for size in [(390,844),(320,568),(320,740),(1280,800),(844,390),(852,393)]:
+        layout(*size)
     power=page.evaluate("v.aim.power")
     page.locator('#sky [data-lay="power+"]').tap()
     assert page.evaluate("v.aim.power")>power
@@ -206,6 +208,10 @@ with sync_playwright() as p:
     page.keyboard.press("A")
     page.wait_for_timeout(300)
     assert not [x for x in requests if x.startswith(("mouse","key","typ","frame/","preview"))],requests
+    page.evaluate("""()=>{
+      for(const key of ['map','lock','follow','quieter'])
+        document.querySelector('#sky [data-do='+key+']').click()
+    }""")
     page.evaluate("pose(426,200,'exit',6)")
     assert not page.locator("#sky").count()
     page.wait_for_timeout(850)
@@ -216,6 +222,11 @@ with sync_playwright() as p:
     page.locator("#sky .start").tap()
     # Touch walk, pull, return to cancel, then fire into nearby ground.
     page.evaluate("window.v=testSky.sky.view")
+    assert page.evaluate("!v.rig.follow && v.rig.lock && v.audio.volume===.6 && document.querySelector('#sky .wrist').hidden")
+    page.evaluate("""()=>{
+      for(const key of ['map','lock','follow','louder'])
+        document.querySelector('#sky [data-do='+key+']').click()
+    }""")
     page.touchscreen.tap(355,242)
     page.wait_for_function("v.state.walkLeft<10")
     page.wait_for_timeout(1100)
@@ -348,6 +359,17 @@ with sync_playwright() as p:
       const r=b.getBoundingClientRect()
       return r.left>=0 && r.right<=393
     })""")
+    page.evaluate("testSky.closeSky()")
+    page.evaluate("window.testMode=true;testSky.openSky()")
+    page.wait_for_function("!!testSky.sky.view")
+    page.evaluate("window.v=testSky.sky.view")
+    assert page.evaluate("v.state.test && v.state.units.every(u=>u.kit.jet)")
+    for size in [(320,568),(390,844),(844,390)]:
+        layout(*size)
+        assert page.locator("#sky .clock").inner_text()=="∞"
+        action("lay").tap()
+        layout(*size)
+        page.keyboard.press("Escape")
     page.locator("#sky header button").last.tap()
     assert page.locator("#shade").is_visible()
     assert not page.locator("#sky").count()

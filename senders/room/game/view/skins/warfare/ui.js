@@ -287,6 +287,13 @@ export const css=`
  #sky.aiming .pad button:nth-child(4){order:3}
  #sky.aiming .load{grid-template-columns:40px 40px}
 }
+@media(max-width:600px) and (max-height:620px){
+ #sky.testing strong{display:none}
+ #sky.testing.aiming .wrist{width:104px}
+ #sky.testing.aiming .squad{top:calc(var(--safeT) + 168px);width:83px;grid-template-columns:repeat(2,40px)}
+ #sky.testing.aiming .load{bottom:calc(var(--safeB) + 176px);gap:2px}
+ #sky.testing.aiming .shoot{height:40px}
+}
 @media(prefers-reduced-motion:reduce){
  #sky *{transition:none!important}
  #sky .scan{display:none}
