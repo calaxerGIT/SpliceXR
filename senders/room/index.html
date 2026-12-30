@@ -57,6 +57,82 @@ button,input{font:inherit;color:inherit}
 @media(prefers-reduced-motion:reduce){#cards button{animation:none}}
 #eyeDot{position:fixed;pointer-events:none;z-index:100;width:22px;height:22px;border:4px solid white;box-shadow:0 0 0 4px #07111f;border-radius:50%;background:#ffb457;transform:translate(-50%,-50%)}
 .panel.eyeOutline canvas{outline:6px solid #ffb457;outline-offset:10px}
+#dock #apps svg,#appTree.halo,#floatHalo{
+ background:linear-gradient(155deg,#223b46f5,#091319f7 55%,#12252bf5);
+ border:1px solid #87edff75;color:#bbf7ff;backdrop-filter:none;-webkit-backdrop-filter:none;
+ box-shadow:inset 0 1px #c0ffff28,0 12px 30px #0007,0 0 14px #38daff18}
+#appTree.halo{display:block;overflow:auto;max-height:100%;padding:10px 16px;border-radius:26px 26px 46px 46px}
+#appTree.halo>:not(#halo):not(.instrument),#appTree:not(.halo) #halo{display:none}
+#halo,#floatHalo{text-align:center;font:13px system-ui;color:#e4f6ff}
+#halo nav,#halo article,#floatHalo{display:flex;justify-content:center;align-items:center;gap:5px;flex-wrap:wrap}
+#halo nav{border-top:1px solid #93efff36;padding-top:5px}
+#halo article{padding:10px 0 16px;perspective:750px}
+#halo header{display:block;background:none;padding:0;color:#8cdeeb;letter-spacing:2px;text-transform:uppercase;font-size:10px}
+#appTree #halo button,#floatHalo button{display:grid;place-items:center;gap:4px;color:#daedf5;background:#73e8ff09;border:1px solid #91edff29;padding:6px 10px;min-height:40px;min-width:42px;font:13px system-ui;border-radius:13px;transition:transform .28s cubic-bezier(.2,1.6,.4,1),background .18s}
+#halo article button{transform:translateY(var(--rise)) rotateY(var(--bend))}
+#appTree #halo button:is(:hover,:focus-visible,.aim,[aria-pressed=true]),#floatHalo button:hover{color:#ffce94;border-color:#ffc078;background:#ffad511c!important;box-shadow:inset 0 0 14px #ffb76a15;transform:translateY(-3px)}
+#halo canvas{width:98px;height:54px;border-radius:6px;pointer-events:none}
+#halo .orbit,#floatHalo .orbit{display:grid;place-items:center;width:90px;height:90px;border-radius:50%;border:1px solid #94ffffaa;outline:1px dashed #87efff77;outline-offset:4px;background:repeating-radial-gradient(circle,#163642 0 4px,#246077 5px,#10222b 6px 9px);color:#fff;font-size:18px;text-shadow:0 2px 4px black}
+#halo .album,#floatHalo .album{background:repeating-radial-gradient(ellipse at 30% 85%,#0b202b 0 4px,#69dce4 5px,#182f40 6px 9px,#ffaf69 10px);border-radius:14px}
+#floatHalo{position:absolute;top:18%;left:15%;border-radius:22px;padding:12px;z-index:10;max-width:72%;pointer-events:auto}
+#floatHalo[hidden],#stage.bare #floatHalo,.watch #floatHalo{display:none}
+#floatHalo strong{touch-action:none;cursor:move;padding:10px}
+.panel{transition:box-shadow .24s}
+.panel.haloFocus{box-shadow:0 0 0 2px #8deafa99,0 0 18px #36e7ff36}
+#stage.arranging .panel{transition:transform .45s cubic-bezier(.2,1.16,.35,1)}
+@media(prefers-reduced-motion:reduce){#stage.arranging .panel,#appTree #halo button,#appTree.halo{transition:none;animation:none}}
+
+#stage #windowActions{position:absolute;bottom:78px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #96edff55;border-radius:24px;background:#0e2029ed;z-index:9;font-size:12px}
+#stage #windowActions[hidden],#stage.bare #windowActions{display:none}
+#windowActions button{border:1px solid #85eeff44;background:#7aefff10;border-radius:50%;width:40px;height:40px;display:grid;place-items:center;color:#81eafb}
+#windowActions button:hover,#windowActions button:focus-visible{color:#ffbe76}
+#halo header{border:none;margin:0 auto 6px}
+#halo article:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 155% at 50% -56%,transparent 96%,#6cdcea66 96.4%,transparent 97%,#83eeff40 97.4%,transparent 98%)}
+#halo article{position:relative}
+#halo[data-page=Wrist] article{height:158px;background:repeating-radial-gradient(circle,transparent 0 55px,#7ad8ec44 56px,transparent 57px 62px,#84dae952 63px,transparent 64px 70px)}
+#halo[data-page=Wrist] .orbit{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:radial-gradient(circle,#0c1822 57%,#2f8290 62%,#111e27 64%);outline-color:#ffb778}
+#halo[data-page=Wrist] article button:first-child{margin-right:122px}
+#halo[data-page=Wrist] article button{width:72px;padding:5px}
+#dock #apps svg{padding:4px 15px;border-radius:20px;opacity:1;filter:none;transition:transform .22s,opacity .22s}
+.bare #dock:not(.open) #apps:not(:hover,:focus-visible) svg{opacity:.48}
+#stage.glowing #dock:not(.open) #apps:not(:hover,:focus-visible) svg{opacity:1}
+#halo button:active{outline:2px solid #ffbe76}
+@media(max-width:420px){#appTree.halo{padding:8px}#appTree #halo button{padding:4px 6px;font-size:12px}#halo canvas{width:76px;height:43px}}
+#appTree.halo{position:relative;isolation:isolate;padding-block:18px;background:
+ radial-gradient(ellipse at 50% 48%,#13374399,transparent 73%),
+ linear-gradient(170deg,#0d1e25f5,#060e15f5 58%,#0d1a20f5);
+ border-color:#8cdbe76e;box-shadow:inset 0 0 0 3px #051015,inset 0 0 0 4px #77dbea33,inset 0 0 24px #69def51c,0 12px 30px #0008}
+#appTree.halo .instrument{position:absolute;display:block;inset:0 auto auto 0;pointer-events:none;width:100%;z-index:-1}
+#appTree:not(.halo) .instrument{display:none}
+#halo header{letter-spacing:2.6px;color:#b0eaf4}
+#halo nav{border:0}
+#halo nav:last-child{border-top:1px solid #82eafa30}
+#appTree #halo nav button{background:#06121c99;border-color:transparent;border-radius:9px;color:#b5d1db}
+#appTree #halo nav button[aria-pressed=true]{border-color:#edb47588;color:#ffd6ac;background:linear-gradient(#422c2099,#a2643038)!important}
+#appTree #halo article button{background:linear-gradient(145deg,#1d3844ed,#081722ed);border-color:#6bc4d65c;box-shadow:inset 0 1px #d3faff26,0 5px 12px #0005}
+#appTree #halo article button:is(:hover,:focus-visible,.aim){background:#38261eee!important;border-color:#ffbf79;box-shadow:inset 0 0 18px #ffb56930,0 0 12px #ffa85427}
+#halo[data-page=Wrist] article{background:none}
+#halo[data-page=Wrist] .orbit{width:82px;height:82px;border-color:#7bf2ff69;outline:none;background:radial-gradient(#17313b,#09161f 68%);font-variant-numeric:tabular-nums;box-shadow:inset 0 0 12px #45e5fb36}
+#halo[data-page=Wrist] article button:first-child{margin-right:154px}
+#halo[data-page=Assistant] article:before{display:none}
+#halo[data-page=Assistant] article{height:176px;align-items:end;justify-content:space-evenly;padding-bottom:4px}
+#halo[data-page=Assistant] article div{padding:7px 10px;background:#06151ee6;border-radius:10px}
+#appTree #halo[data-page=Assistant] article button{display:flex;align-items:center;transform:none;min-height:40px;padding-block:4px}
+#halo[data-page=Assistant] article button svg{width:17px;height:17px}
+#appTree #halo[data-page=Wrist] article button{transform:none}
+#halo[data-page=Assistant] article:after{content:"";position:absolute;inset:0 10% 52px;pointer-events:none;background:linear-gradient(0deg,transparent 47%,#75f2ff59 50%,transparent 51%);opacity:0}
+@media(prefers-reduced-motion:no-preference){
+ #halo.motion[data-page=Assistant] article:after{animation:terrainScan 1.65s ease-out}
+}
+@keyframes terrainScan{0%{transform:translateY(40%)}35%{opacity:1}100%{transform:translateY(-40%)}}
+@media(prefers-reduced-motion:reduce){#halo article,#halo article button{translate:none!important}.panel,#dock #apps svg{transition:none}}
+#halo .time:after{content:"";position:absolute;inset:-27px;border-radius:50%;background:conic-gradient(transparent 72%,#ffa85433 96%,#ffc685 99%,transparent 100%);mask:radial-gradient(closest-side,transparent 91%,black 93%);pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+ #halo.motion .time:after{animation:haloSweep 7s linear 2}
+ #halo.motion article button{animation:haloSettle .42s cubic-bezier(.15,.75,.26,1.14) backwards;animation-delay:var(--delay)}
+}
+@keyframes haloSweep{to{transform:rotate(1turn)}}
+@keyframes haloSettle{from{opacity:0;translate:0 10px;scale:.92}}
 </style></head><body>
 <style>
 header{padding:14px 16px 10px;max-width:1240px;margin:auto}
@@ -137,7 +213,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <button id="moreApps"></button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
-<button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="30" height="10" viewBox="0 0 30 10" aria-hidden="true"><path d="M1 9L15 1L29 9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<button id="apps" aria-label="Halo shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
 <div id="type"><label for="text" id="tl">Type on PC 2</label><input id="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type here" enterkeyhint="send"></div></div>
 <style>
 main{max-width:1240px;margin:auto;padding:14px 16px 40px;display:grid;gap:18px}
@@ -986,12 +1062,423 @@ function setStats(on){
   else $('stats').textContent=s.n+'  measuring…'
   last=now}
  read();gauge=setInterval(read,1000)}
+// MediaPipe coordinates before display mirroring. Center of view approximates attention.
+function wristPose(points) {
+  if (!Array.isArray(points) || points.length !== 21 ||
+      !points.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))) return false
+  const distance = (a,b) => Math.hypot(points[a].x-points[b].x,points[a].y-points[b].y)
+  const palm = distance(0,9)
+  if (palm < .035 || Math.abs(points[9].x-points[0].x) < palm*.64) return false
+  // Four fingers folded back towards the palm. Thumb may rest over or beside them.
+  return [5,9,13,17].every(base =>
+    distance(0,base+3) < distance(0,base+1) + palm*.05 &&
+    distance(base,base+3) < palm*.78)
+}
+
+const wristTarget = (() => {
+  const dwell = 420, gap = 240
+  let anchor = null, since = 0, last = 0, active = false
+  return (hands, nowMs, enabled) => {
+    if (!enabled || nowMs < last || nowMs-last > gap) {
+      anchor = null
+      active = false
+    }
+    if (!enabled) return null
+    let best = -1, score = Infinity
+    for (let i=0; i<hands.length; i++) {
+      if (!wristPose(hands[i])) continue
+      const p = hands[i][0]
+      const center = Math.hypot((p.x-.5)/.24,(p.y-.5)/.29)
+      const motion = anchor ? Math.hypot(p.x-anchor.x,p.y-anchor.y) : 0
+      if (center > (active ? 1.6 : 1) || motion > (active ? .20 : .11)) continue
+      const rank = anchor ? motion : center
+      if (rank < score) { best = i; score = rank }
+    }
+    if (best < 0) {
+      if (!active) anchor = null
+      return null
+    }
+    if (!anchor) since = nowMs
+    anchor = {x:hands[best][0].x,y:hands[best][0].y}
+    last = nowMs
+    active = nowMs-since >= dwell
+    return active ? best : null
+  }
+})()
+
+// Halo uses the room's existing modal session and shortcut ownership.
+const halo=document.createElement('div'),widget=document.createElement('div')
+halo.id='halo';tree.prepend(halo)
+widget.id='floatHalo';widget.hidden=true;stage.append(widget)
+let previewTimer,arrangeTimer,poseHeld=false,playing=false,track=0,group='PC'
+let lite=matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.hardwareConcurrency<=4
+function element(parent,tag,label=''){
+ const node=document.createElement(tag)
+ node.textContent=label;parent.append(node);return node
+}
+function action(parent,name,fn,icon){
+ const b=element(parent,'button',name)
+ if(icon)b.insertAdjacentHTML('afterbegin',svg(icon,18))
+ b.onclick=fn;return b
+}
+function media(parent){
+ const title=element(parent,'div',['Aurora','Tidal','Solstice'][track])
+ title.className='orbit album'
+ title.style.filter='hue-rotate('+track*93+'deg)'
+ const change=d=>{track=(track+d+3)%3;if(!d)playing=!playing
+  if(!widget.hidden&&widget.dataset.kind==='Music')detach('Music')
+  if(session&&halo.dataset.page==='Music')renderHalo('Music')}
+ action(parent,'Previous',()=>change(-1))
+ action(parent,playing?'Pause':'Play',()=>change(0))
+ action(parent,'Next',()=>change(1))
+}
+function detach(kind){
+ widget.dataset.kind=kind;widget.replaceChildren();widget.hidden=false
+ const handle=element(widget,'strong',kind==='Music'?'⠿ Demo':'⠿ Clock')
+ if(kind==='Music')media(widget)
+ else element(widget,'div').className='orbit time'
+ action(widget,'Close',()=>widget.hidden=true)
+ handle.onpointerdown=e=>{
+  if(!e.isPrimary)return
+  handle.setPointerCapture(e.pointerId)
+  const x=widget.offsetLeft,y=widget.offsetTop
+  handle.onpointermove=p=>{
+   if(p.pointerId!==e.pointerId)return
+   const [dx,dy]=local(p.clientX-e.clientX,p.clientY-e.clientY)
+   widget.style.left=Math.max(0,Math.min(stage.clientWidth-widget.offsetWidth,x+dx))+'px'
+   widget.style.top=Math.max(0,Math.min(stage.clientHeight-widget.offsetHeight,y+dy))+'px'
+  }
+  handle.onlostpointercapture=()=>handle.onpointermove=null
+ }
+ clockHalo()
+}
+function clockHalo(){
+ for(const n of document.querySelectorAll('.orbit.time'))n.textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+}
+// Decorative layers are separate from the screen canvases. Rasterize the
+// contours once per layout. Only the transparent particle layer gets cleared.
+const contours=element(tree,'canvas'),dust=element(tree,'canvas')
+for(const layer of [contours,dust]){
+ layer.className='instrument'
+ layer.setAttribute('aria-hidden','true')
+}
+const reducedHalo=matchMedia('(prefers-reduced-motion: reduce)')
+const tau=2*Math.PI
+let sparks=[],dustFrame=0,fieldWidth=0,fieldHeight=0
+function stopDust(){
+ cancelAnimationFrame(dustFrame);dustFrame=0;sparks=[]
+ dust.getContext('2d').clearRect(0,0,fieldWidth,fieldHeight)
+}
+function fieldPoint(node){
+ const a=node.getBoundingClientRect(),b=contours.getBoundingClientRect()
+ const [x,y]=local(a.left+a.width/2-b.left-b.width/2,a.top+a.height/2-b.top-b.height/2)
+ return [x+fieldWidth/2,y+fieldHeight/2]
+}
+function drawField(){
+ if(!tree.classList.contains('halo')||tree.hidden)return
+ stopDust()
+ for(const layer of [contours,dust])layer.style.height="0px"
+ const w=fieldWidth=tree.clientWidth,h=fieldHeight=tree.scrollHeight
+ const ratio=Math.min(lite?1:2,devicePixelRatio||1,Math.sqrt(1100000/(w*h)))
+ if(!w||!h)return
+ for(const layer of [contours,dust]){
+  layer.width=Math.ceil(w*ratio);layer.height=Math.ceil(h*ratio)
+  layer.style.height=h+'px'
+  layer.getContext('2d').setTransform(ratio,0,0,ratio,0,0)
+ }
+ const g=contours.getContext('2d'),page=halo.dataset.page
+ const [cx,cy]=fieldPoint(halo.querySelector('article'))
+ const cyan='#72e8fa',gold='#ffb373'
+ function arc(r,start,end,color,alpha,width=1,aspect=1){
+  g.strokeStyle=color;g.lineWidth=width;g.globalAlpha=alpha
+  g.beginPath();g.ellipse(cx,cy,r,r*aspect,0,start,end);g.stroke()
+ }
+ // The shallow instrument rail follows the same arc as the shortcut tiles.
+ for(const side of [-1,1]){
+  const y=side<0?0:h
+  g.save();g.translate(w/2,y);g.scale(1,-side)
+  for(let i=-60;i<=60;i++){
+   const x=i*w/122,t=7-6*(x*2/w)**2
+   g.fillStyle=i%15?cyan:gold;g.globalAlpha=i%5?.28:.84
+   g.fillRect(x,t,.8,i%5?2:5)
+  }
+  g.restore()
+ }
+ // Project a family of height contours. The assistant exposes the full
+ // terrain, while the launcher keeps it behind the margins of the controls.
+ const hero=page==='Assistant',wrist=page==='Wrist'
+ const lines=lite?14:hero?48:32
+ const ridge=(u,v)=>{
+  if(hero){
+   const seam=u+.09*Math.sin(v*4)
+   const summit=(x,d)=>Math.max(0,1-Math.hypot(seam-x,v*.42)/d)
+   const mass=Math.max(summit(.08,.42),.57*summit(-.27,.36),.63*summit(.37,.28))
+   const grain=Math.sin(54*u+9*v)+.4*Math.sin(95*u-12*v)+.3*Math.sin(142*u+19*v)
+   return mass*(1+.075*grain)+.06*Math.cos(19*u+v)*Math.exp(-4*u*u)
+  }
+  const peak=Math.exp(-((u-.15+v*.16)**2)*13-3*v*v)
+  const fold=.13*Math.sin(12*u+4*v)+.07*Math.sin(28*u-5*v)+.035*Math.sin(53*u+3*v)
+  return (peak*(1+fold)+.32*Math.exp(-18*(u+.39)**2-4*(v+.24)**2))*(1-u*u)
+ }
+ let topX=cx,topY=cy
+ for(let j=0;j<=lines;j++){
+  const v=2*j/lines-1
+  g.beginPath()
+  for(let k=0;k<=144;k++){
+   const u=k/72-1,z=ridge(u,v)
+   const x=cx+u*w*.53,y=cy+v*24+(hero?15:10)-z*(hero?75:34)+(hero?3:9)*Math.sin(5*u+v*3)
+   if(hero&&y<topY){topX=x;topY=y}
+   g.lineTo(x,y)
+  }
+  g.lineWidth=j%7?.65:1.15
+  g.strokeStyle=j>lines*.55&&j<lines*.72?gold:cyan
+  g.globalAlpha=(hero?.66:wrist?.18:.26)*(1-.75*v*v)
+  g.stroke()
+ }
+ if(wrist){
+  for(const r of [48,53,64,71,74])arc(r,0,tau,cyan,.32,.7)
+  for(let i=0;i<120;i++){
+   const a=i*tau/120
+   arc(59,a,a+.013,i%10?cyan:gold,i%5?.45:.95,i%5?3:8)
+  }
+  for(let i=0;i<4;i++)arc(69,i*tau/4+.08,i*tau/4+.94,i===3?gold:cyan,.86,1.7)
+ }
+ if(hero){
+  g.save();g.translate(topX-cx,topY-cy)
+  const glow=g.createRadialGradient(cx,cy,0,cx,cy,26)
+  glow.addColorStop(0,'#fff7cd');glow.addColorStop(.14,'#ffb76099');glow.addColorStop(1,'#ff902000')
+  g.globalAlpha=1;g.fillStyle=glow;g.fillRect(cx-26,cy-26,52,52)
+  arc(7,0,tau,gold,.95);arc(11,-2,.5,gold,.8)
+  g.restore()
+  for(let i=0;i<5;i++){
+   g.save();g.translate(0,34)
+   arc(50+i*24,0,tau,cyan,.52-i*.07,.8,.11);g.restore()
+  }
+ }
+ // Fixed specks remain visible at rest with no running render loop.
+ for(let i=1;i<145;i++){
+  const x=(i*.618034%1)*w,y=(i*i*.41421%1)*h
+  g.globalAlpha=i%7?.3:.8;g.fillStyle=i%4?cyan:gold
+  g.fillRect(x,y,i%7?.8:1.6,1)
+ }
+ if(!lite&&!reducedHalo.matches)emitDust(hero?topX:cx,hero?topY:cy,true)
+}
+function emitDust(x,y,opening=false){
+ if(lite||reducedHalo.matches||document.hidden||!tree.classList.contains('halo'))return
+ const born=performance.now()
+ for(let i=0;i<(opening?56:15);i++){
+  const a=Math.random()*tau
+  sparks.push({x,y,a,born,life:opening?900+Math.random()*1400:380+Math.random()*460,
+   r:opening?30+Math.random()*fieldWidth*.48:10+Math.random()*35,
+   color:opening&&i%4?'#80f7ff':'#ffc17e',opening})
+ }
+ sparks=sparks.slice(-90)
+ if(!dustFrame)dustFrame=requestAnimationFrame(moveDust)
+}
+function moveDust(now){
+ if(document.hidden||lite||reducedHalo.matches||!tree.classList.contains('halo'))return stopDust()
+ const g=dust.getContext('2d')
+ g.clearRect(0,0,fieldWidth,fieldHeight)
+ sparks=sparks.filter(p=>now-p.born<p.life)
+ for(const p of sparks){
+  const t=Math.max(0,(now-p.born)/p.life),a=p.a+t*(p.opening?.8:.24)
+  const r=p.r*(1-(1-t)**3),x=p.x+r*Math.cos(a),y=p.y+r*Math.sin(a)*(p.opening?.4:.74)-t*12
+  g.fillStyle=p.color;g.globalAlpha=Math.sin(Math.PI*t)*.17;g.fillRect(x-2,y-2,5,5)
+  g.globalAlpha*=5;g.fillRect(x,y,1.6,1.6)
+ }
+ dustFrame=sparks.length?requestAnimationFrame(moveDust):0
+}
+function sparkle(button){
+ if(!button||!halo.contains(button)||lite||reducedHalo.matches)return
+ const [x,y]=fieldPoint(button)
+ emitDust(x,y-button.offsetHeight*.43)
+}
+halo.addEventListener('pointerover',e=>{
+ const b=e.target.closest('button')
+ if(b&&!b.contains(e.relatedTarget))sparkle(b)
+})
+halo.addEventListener('pointerdown',e=>sparkle(e.target.closest('button')))
+halo.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))sparkle(e.target)})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDust()})
+reducedHalo.addEventListener('change',()=>{
+ if(reducedHalo.matches){
+  stopDust()
+  for(const motion of halo.getAnimations({subtree:true}))motion.cancel()
+ }
+})
+new ResizeObserver(drawField).observe(halo)
+
+function renderHalo(page){
+ clearInterval(previewTimer)
+ tree.classList.add('halo');halo.dataset.page=page;halo.replaceChildren()
+ const status=element(halo,'header','Splice   /   '+page+'   ·   '+(active?'Tracking '+seen.length:'Manual'))
+ const row=element(halo,'article'),nav=element(halo,'nav')
+ const add=(name,fn,icon)=>action(row,name,fn,icon)
+ const exit=fn=>()=>{dismissApps();fn()}
+ const pin=kind=>exit(()=>detach(kind))
+ if(page==='Devices'){
+  const groups=element(halo,'nav');row.before(groups)
+  for(const name of ['PC','Linux','iPhone','Apps']){
+   const b=action(groups,name,()=>{group=name;renderHalo(page)})
+   b.setAttribute('aria-pressed',group===name)
+  }
+  const previews=[]
+  S.forEach((s,i)=>{
+   if(s.none||s.away||group!==(i<3?'PC':i===3?'Linux':i===4?'iPhone':'Apps'))return
+   const label=()=>s.n+(s.paused?' · Resume':s.live?' · Live':s.pop||s.side||REAL&&i<3?' · Waiting':' · Demo')
+   const b=add(label(),exit(()=>{
+    if(locked)lock(false)
+    if(s.paused)s.enable(true)
+    openOne(S.indexOf(s))
+   }))
+   const c=element(b,'canvas');c.width=196;c.height=108;b.prepend(c)
+   if(!s.paused)previews.push([c.getContext('2d'),s,b,label])
+   wares.set(b,{slot:i,screen:s})
+  })
+  if(canBrowse())add('All windows',()=>{stopDust();clearInterval(previewTimer);tree.classList.remove('halo');$('moreApps').focus();haloRefresh()},'layouts')
+  if(!row.children.length)element(row,'div','No open windows')
+  const paintPreviews=()=>{
+   if(document.hidden)return
+   for(const [ctx,s,b,label] of previews){
+    if(!S.includes(s)){renderHalo('Devices');return}
+    if(b.lastChild.textContent!==label())b.lastChild.textContent=label()
+    const c=s.g.canvas,k=Math.min(196/c.width,108/c.height)
+    ctx.clearRect(0,0,196,108)
+    ctx.drawImage(c,(196-c.width*k)/2,(108-c.height*k)/2,c.width*k,c.height*k)
+   }
+  }
+  paintPreviews();if(previews.length)previewTimer=setInterval(paintPreviews,lite?1000:333)
+ }else if(page==='Spaces'){
+  for(const n of PLANS)add(n,exit(()=>{
+   if(!lite){stage.classList.add('arranging');clearTimeout(arrangeTimer);arrangeTimer=setTimeout(()=>stage.classList.remove('arranging'),700)}
+   usePlan(n)
+  }),n)
+ }else if(page==='Wrist'){
+  add('Music',()=>renderHalo('Music'),'Music')
+  element(row,'div').className='orbit time';clockHalo()
+  add('Float clock',pin('Clock'),'open')
+ }else if(page==='Music'){
+  status.textContent='Wrist   /   Silent demo'
+  media(row);add('Float',pin('Music'),'open')
+ }else if(page==='Assistant'){
+
+  element(row,'div','Offline preview · '+S[cur].n)
+  add('Select view',()=>{status.textContent='Selected locally · Nothing shared'},'Focus')
+ }else{
+  add('Calibrate',()=>renderHalo('View'),'Focus')
+  if(page==='View')FOV.forEach(([name],i)=>add(name,exit(()=>$('fov').children[i].click())).setAttribute('aria-pressed',i===fov))
+  else{
+   add(lite?'Quality · Eco':'Quality · Full',()=>{lite=!lite;renderHalo(page)},'speed')
+   add('Fit screens',exit(()=>{closeOne();seeAll()}),'fit')
+   add('Streams',()=>renderHalo('Streams'),'layouts')
+   if(page==='Streams')S.forEach(s=>{if(s.enable&&!s.none)add(s.n,()=>{s.enable(!!s.paused);renderHalo(page)}).setAttribute('aria-pressed',!s.paused)})
+  }
+ }
+ for(const n of ['Devices','Spaces','Wrist','Assistant','Settings']){
+  action(nav,n,()=>renderHalo(n)).setAttribute('aria-pressed',n===page)
+ }
+ halo.classList.toggle('motion',!lite)
+ const buttons=[...row.querySelectorAll('button')]
+ buttons.forEach((b,i)=>{
+  const a=(i-(buttons.length-1)/2)/Math.max(1,buttons.length/2)
+  b.style.setProperty('--delay',Math.min(140,i*35)+'ms')
+  b.style.setProperty('--rise',-10*a*a+'px');b.style.setProperty('--bend',-16*a+'deg')
+ })
+ // Sample a damped spring once. The compositor runs the transition.
+ if(!lite&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  row.animate?.(Array.from({length:25},(_,i)=>{
+   const t=i/24,r=i===24?0:Math.exp(-6*t)*(Math.cos(9*t)+2/3*Math.sin(9*t))
+   return {transform:'translateY('+16*r+'px) scale('+(1-.06*r)+')',opacity:Math.min(1,4*t)}
+  }),{duration:420})
+ }
+ tree.scrollTop=0;drawField();halo.querySelector('button')?.focus({preventScroll:true})
+}
+// Context actions live outside the stream and never receive remote clicks.
+const actions=element(stage,'div')
+actions.id='windowActions';actions.hidden=true
+halo.onpointermove=e=>{
+ if(lite||e.pointerType!=='mouse'||e.buttons||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const row=halo.querySelector('article'),bounds=halo.getBoundingClientRect()
+ row.style.translate=((e.clientX-bounds.left)/bounds.width-.5)*6+'px 0'
+}
+let actionTimer,targetScreen
+function suggestScreen(i){
+ const screen=S[i]
+ if(!screen||session||solo||WATCH||shade||drag||pinch||document.activeElement?.closest('#windowActions'))return
+ if(targetScreen!==screen){
+  targetScreen=screen;actions.replaceChildren()
+  element(actions,'span',screen.n.slice(0,18))
+  for(const [label,icon,run] of [
+   ['Open screen','open',()=>openOne(S.indexOf(screen))],
+   ['Centre screen','Focus',()=>{select(S.indexOf(screen));aim(screen)}],
+   ['Fit all','fit',()=>seeAll()]
+  ]){
+   const b=action(actions,'',()=>{
+    actions.hidden=true
+    if(S.includes(screen)&&!hid(screen))run()
+   },icon)
+   b.setAttribute('aria-label',label)
+  }
+ }
+ actions.hidden=false;clearTimeout(actionTimer)
+ actionTimer=setTimeout(()=>actions.hidden=true,2600)
+}
+actions.onpointerenter=actions.onfocusin=()=>clearTimeout(actionTimer)
+actions.onpointerleave=actions.onfocusout=()=>{actionTimer=setTimeout(()=>actions.hidden=true,1600)}
+room.addEventListener('pointermove',e=>{
+ if(e.pointerType==='mouse'&&!e.buttons&&!solo&&!session&&!drag&&!e.target.closest('button')){
+  const i=at(e)
+  if(i>=0)suggestScreen(i)
+ }
+})
+let dockOwner,haloRefresh,focused,externalGaze=false,clockMinute=-1
+function haloFocus(i){
+ const next=!solo&&!session&&S[i]?.e
+ if(next===focused)return
+ focused?.classList?.remove('haloFocus');focused=next
+ if(next)next.classList.add('haloFocus')
+}
+addEventListener('splice:gaze',e=>{
+ externalGaze=!!e.detail
+ if(!e.detail){aimDock(null);return haloFocus(byLook?under():-1)}
+ const {x,y}=e.detail
+ if(session)aimDock({x,y})
+ else {const i=at({clientX:x,clientY:y});haloFocus(i);suggestScreen(i)}
+})
+addEventListener('keydown',e=>{
+ if(WATCH||e.repeat||e.target.matches('input,textarea')||!e.altKey)return
+ if(e.code==='KeyH'){e.preventDefault();$('apps').click()}
+})
+
+// The wrist gesture for Halo. Gives back the hands left for pointing, or null when it used this picture itself.
+window.haloWrist=(list,now)=>{
+ const player=$('wristEnable').getAttribute('aria-pressed')==='true' // switched on, the wrist player owns the fist and its state
+ const wrist=player?null:wristTarget(list,now,active&&!session&&!solo&&!locked&&!firm&&!busy&&list.length===1)
+ if(!list.length||list.length===1&&!wristPose(list[0]))poseHeld=false
+ if(!player&&active&&!firm&&!solo&&!session&&!locked&&!busy&&list.length===1&&wristPose(list[0])&&!seen.some(h=>h.pin)){
+  if(wrist!==null&&!poseHeld){
+   browseApps('Wrist');poseHeld=!!session
+  }else if(!poseHeld){
+   const p=list[0][0]
+   const centered=Math.hypot((p.x-.5)/.24,(p.y-.5)/.29)<=1
+   const msg=centered?'Hold for wrist controls':'Centre your wrist'
+   if($('tip').hidden||$('tip').textContent!==msg)hint(msg)
+  }
+  return null
+ }
+ if(poseHeld&&session&&list.length===1&&wristPose(list[0]))list=[]
+ if(session&&poseHeld&&list.length>1)list=list.filter(m=>!wristPose(m))
+ return list
+}
+
 function canBrowse(){return !!window.spliceApps}
 function dismissApps(){
+ stopDust();clearInterval(previewTimer);tree.classList.remove("halo")
  endLift();putDown(false)
  $('dock').classList.remove('open');$('appNote').textContent='';$('apps').setAttribute('aria-expanded','false')
+ dockOwner=null
  if(!session)return
- session.abort();session=null;tree.hidden=true;S[cur].wake?.();room.inert=false;cards.replaceChildren()
+ halo.replaceChildren();session.abort();session=null;tree.hidden=true;S[cur].wake?.();room.inert=false;cards.replaceChildren()
  $('apps').focus({preventScroll:true})
 }
 async function appRequest(path,id,owner){
@@ -1005,10 +1492,11 @@ async function appRequest(path,id,owner){
   return await response.json()
  }finally{clearTimeout(timer);owner.signal.removeEventListener('abort',cancel)}
 }
-function browseApps(){
- if(session||!canBrowse()||drag||pinch)return
+function browseApps(page="Devices"){
+ if(session||WATCH||shade||drag||pinch)return
  if(touch||fingers.size){hint('Lift your fingers first');return}
  seen.forEach(dropMouse);seen=[];two=null;busy=false
+ actions.hidden=true
  const owner=session=new AbortController()
  room.inert=true;$('tip').hidden=true;tree.hidden=false;tree.scrollLeft=0;$('dock').classList.add('open');cards.className='';centring=true;arrange()
  $('apps').setAttribute('aria-expanded','true');$('moreApps').focus({preventScroll:true})
@@ -1028,7 +1516,8 @@ function browseApps(){
  }
  dropper=async(w,at)=>{
   const put=s=>{s.enable?.(true);[s.y,s.p]=at;s.k||=1;place(s);remember(s);ghostGone();dismissApps();hint(s.n+' moved here. Tap it to open it.')}
-  if(w.slot!=null)return put(S[w.slot])
+  if(w.screen&&!S.includes(w.screen)){ghostGone();dismissApps();return}
+  if(w.slot!=null)return put(w.screen||S[w.slot])
   const is=w.item&&S.find(s=>w.item.out?s.slot===w.item.out:w.item.group==='discord'&&s.n===window.spliceSide)
   if(is)return put(is)
   if(!w.item)return launch(w.key,w.title,at)
@@ -1187,7 +1676,7 @@ function browseApps(){
   }
   if(session===owner)setTimeout(refresh,1800)
  }
- refresh()
+ haloRefresh=refresh;note("");renderHalo(page)
 }
 for(const button of tree.querySelectorAll('.device'))wares.set(button,{slot:Number(button.dataset.slot)}),button.onclick=()=>{
  if(!session)return
@@ -1198,10 +1687,9 @@ for(const button of tree.querySelectorAll('.device'))wares.set(button,{slot:Numb
 }
 $('apps').onclick=()=>session?dismissApps():browseApps()
 $('dock').onclick=e=>{if(e.target===$('dock'))dismissApps()}
-$('dock').hidden=!window.spliceApps
+$('dock').hidden=WATCH
 function layout(){
- $('dock').hidden=!canBrowse()
- if(!canBrowse())dismissApps()
+ $('dock').hidden=WATCH
  if(!solo){bare=false;sz=1;sx=sy=0}
  sharp()
  stage.classList.toggle('bare',bare)
@@ -1539,6 +2027,8 @@ function draw(s){
 let last=0
 function tick(t){
  if(t-last>120&&!document.hidden){last=t
+  if(!externalGaze)haloFocus(byLook?under():-1)
+  if((session||!widget.hidden)&&Math.floor(Date.now()/60000)!==clockMinute){clockMinute=Math.floor(Date.now()/60000);clockHalo()}
   draw(S[cur]);paint();draw(S[(t/480|0)%S.length]) // the selected screen refreshes faster, as in the app
   if(byLook&&!solo&&!busy&&!fit&&zoom>=.7&&document.activeElement!==$('text')){const u=under()
    if(u!==want){want=u;since=t}else if(u>=0&&u!==cur&&t-since>400)select(u)}}
@@ -1876,6 +2366,7 @@ function readHands(list,now){
  if(fitting){fitGuard(now);if(fitting)return fitHand(list,now)}
  if(window.watchFrame?.(list,now))return
  handRuns++;if(shade)return
+ if(window.haloWrist&&!(list=haloWrist(list,now)))return
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
  const asp=$('cam').videoWidth/$('cam').videoHeight,left=[...seen]
  if(list.length===2&&twice(list[0],list[1],asp)){ // the tracker sometimes finds the same hand two times
@@ -2005,11 +2496,12 @@ function dockHit(p){
  for(const n of $('dock').querySelectorAll('button,summary')){const b=n.getBoundingClientRect();if(!b.width)continue
   const d=Math.hypot(Math.max(b.left-p.x,0,p.x-b.right),Math.max(b.top-p.y,0,p.y-b.bottom));if(d<best){best=d;hit=n}}
  return hit}
-function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');on?.classList?.add('aim')}
+function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');if(on?.classList&&!on.classList.contains('aim'))sparkle(on);on?.classList?.add('aim')}
 function press(h,now){
  wake();h.fill=0
  h.from=h.physical&&{...h.physical}
- if(session){const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{at,hit:dockHit(at),from:tree.scrollLeft}});return}
+ if(session&&(seen.some(o=>o!==h&&o.pin&&o.dock)||(dockOwner?.pin&&now-dockOwner.at<HAND.lost))){h.pin=true;h.spent=true;return}
+ if(session){dockOwner=h;const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{owner:session,at,hit:dockHit(at),from:tree.scrollLeft}});return}
  h.dock=null
  const pc=handMouse(),from=openAim(h,now)
  const e=aimed(h,pc?from:h)
@@ -2065,8 +2557,8 @@ function release(h,now){
  const m=h.mouse;dropMouse(h)
  if(h.dock){const d=h.dock;h.dock=null;if(d.lift){endLift(h.spent?null:h);return}
   if(d.held){if(carried?.owner===h)putDown(!h.spent);return}
-  if(h.spent||d.moved||!session)return
-  h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?dockHit(d.at):d.hit;if(hit==='outside')dismissApps();else hit?.click();if(hit)chirp('click');return}
+  if(h.spent||d.moved||!session||d.owner!==session||dockOwner!==h)return
+  h.flash=now+HAND.flash;const hit=d.hit?.isConnected===false?(tree.classList.contains('halo')?null:dockHit(d.at)):d.hit;if(hit==='outside')dismissApps();else hit?.click();if(hit)chirp('click');return}
  {const x=h.x1;h.x1=null;if(x){holdX();filling(h,0);if(!h.spent)hint('Hold the ✕ for a second to close '+x.s.n);return}}
  if(h.spent){if(h.corner?.hold)sized(h.corner);return}
  if(now-h.t0<HAND.glimpse)return // closed in one picture only: the tracker slipped
@@ -2126,8 +2618,8 @@ function trace(){
  const W=room.clientWidth,H=room.clientHeight,q=WATCH?3:Math.min(2,devicePixelRatio||1)
  ink.canvas.width=W*q;ink.canvas.height=H*q;ink.canvas.style.width=W+'px';ink.canvas.style.height=H+'px';ink.scale(q,q);ink.lineCap=ink.lineJoin='round'
  for(const h of drawn){
-  for(const[c,w]of[['#0c1420aa',8],[h.pin?'#66e3cb':h.on?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...h.pt[i]):ink.moveTo(...h.pt[i]));ink.stroke()}}
-  const[x,y]=h.at;ink.beginPath();ink.arc(x,y,(h.radius??(h.pin?9:15))+WIGGLE.big*(h.big||0),0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();(h.flash??h.pin)?(ink.fillStyle='#66e3cb',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#fff',ink.stroke())
+  for(const[c,w]of[['#0c1420aa',8],[h.pin?'#ffb96d':h.on?'#ffffffcc':'#ffffff55',4]]){ink.strokeStyle=c;ink.lineWidth=w;for(const l of BONES){ink.beginPath();l.forEach((i,k)=>k?ink.lineTo(...h.pt[i]):ink.moveTo(...h.pt[i]));ink.stroke()}}
+  const[x,y]=h.at;ink.beginPath();ink.arc(x,y,(h.radius??(h.pin?9:15))+WIGGLE.big*(h.big||0),0,7);ink.lineWidth=4;ink.strokeStyle='#0c1420';ink.stroke();(h.flash??h.pin)?(ink.fillStyle='#ffb96d',ink.fill()):(ink.lineWidth=2,ink.strokeStyle='#91efff',ink.stroke())
   if(h.ring>0)for(const[c,w]of[['#0c1420',9],['#ffcf5c',5]]){ink.beginPath();ink.arc(x,y,24,-Math.PI/2,Math.PI*(2*Math.min(1,h.ring)-.5));ink.lineWidth=w;ink.strokeStyle=c;ink.stroke()}
  }
 }

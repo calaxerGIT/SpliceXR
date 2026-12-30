@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict')
-const {wristPose,wristTarget} = require('../senders/room/wrist.js')
+const html = require('node:fs').readFileSync(__dirname+'/../senders/room/index.html','utf8')
+const code = html.slice(html.indexOf('function wristPose'),html.indexOf('// Halo uses the room'))
+const {wristPose,wristTarget} = Function(code+';return {wristPose,wristTarget}')()
 function fist(x=.5, side=1) {
   const points = Array.from({length:21},()=>({x,y:.5}))
   for (const base of [5,9,13,17]) {

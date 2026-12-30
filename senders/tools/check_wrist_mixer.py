@@ -37,7 +37,7 @@ PROGRAMS = [dict(id="c", name="Chrome", volume=.4, muted=False, playing=True, wi
             dict(id="t", name="Steam", volume=.9, muted=False, playing=False, windows=0),
             dict(id="y", name="System sounds", volume=1, muted=False, playing=False, windows=0)]
 room = Path("room")
-player = "\n".join((room / name).read_text(encoding="utf-8") for name in ("wrist.js", "player.js"))  # as phone.py puts it in
+player = (room / "player.js").read_text(encoding="utf-8")  # as phone.py puts it in
 html = (room / "index.html").read_text(encoding="utf-8")
 html = html.replace("/* wrist-player */", player).replace("function watch(now){", DRIVER + "\nfunction watch(now){", 1)
 html = html.replace("<style>", "<script>window.spliceControl='s';window.spliceSound=true</script><style>", 1)

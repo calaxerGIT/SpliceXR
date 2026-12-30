@@ -260,8 +260,7 @@ class Phone(Handler):
         if self.path == "/":  # the five screens in space, with this PC's real pictures
             page = (ROOM / "index.html").read_text(encoding="utf-8")
             if self.server.mouse and self.server.music:
-                page = page.replace("/* wrist-player */", "\n".join(
-                    (ROOM / name).read_text(encoding="utf-8") for name in ("wrist.js", "player.js")))
+                page = page.replace("/* wrist-player */", (ROOM / "player.js").read_text(encoding="utf-8"))
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"

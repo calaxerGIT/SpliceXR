@@ -36,8 +36,9 @@ with sync_playwright() as pw:
       return m
     }
     """)
-    for name in ["wrist.js", "player.js"]:
-        page.add_script_tag(path=str(room / name))
+    html = (room / "index.html").read_text(encoding="utf-8")
+    page.add_script_tag(content=html[html.index("function wristPose"):html.index("// Halo uses the room")])
+    page.add_script_tag(path=str(room / "player.js"))
     assert not page.evaluate("watchFrame([fist()],0)")
     page.click("#wristEnable")
     for t in [10, 160, 310, 460]:

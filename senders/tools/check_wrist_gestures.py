@@ -31,7 +31,7 @@ window.drained=()=>!sending&&!line.length
 WANT = {"right click": ["right"], "double-click": ["click", "click"], "two taps": ["click", "click"], "wiggle": [],
         "fist during a hold": ["right"], "fist during a drag": ["down", "up", "right"]}
 room = Path("room")
-player = "\n".join((room / name).read_text(encoding="utf-8") for name in ("wrist.js", "player.js"))  # as phone.py puts it in
+player = (room / "player.js").read_text(encoding="utf-8")  # as phone.py puts it in
 html = (room / "index.html").read_text(encoding="utf-8")
 assert html.count("/* wrist-player */") == 1
 html = html.replace("/* wrist-player */", player).replace("function watch(now){", DRIVER + "\nfunction watch(now){", 1)
