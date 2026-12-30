@@ -49,7 +49,7 @@ export function keyboard(target,act) {
     act.fine(e.shiftKey)
     const {code}=e
     if (['Enter','Space','Escape'].includes(code) && !act.sure(code,e.target)) return
-    if (HOLD[code]) act.hold(...HOLD[code],true)
+    if (HOLD[code]) { if (!e.repeat) act.hold(...HOLD[code],true) }
     else if (WALK[code]) { walking.add(code); walk() }
     else if (act.once[code]) { if (!e.repeat) act.once[code]() }
     else return
@@ -61,7 +61,7 @@ export function keyboard(target,act) {
     if (HOLD[e.code]) act.hold(...HOLD[e.code],false)
     if (walking.delete(e.code)) walk()
   }
-  function away() { walking.clear(); act.walk(null); act.rest() }       // the window lost the keys: nothing stays pressed
+  function away() { act.fine(false); walking.clear(); act.walk(null); act.rest() }       // the window lost the keys: nothing stays pressed
   target.addEventListener('keydown',down,true)
   target.addEventListener('keyup',up,true)
   window.addEventListener('blur',away)

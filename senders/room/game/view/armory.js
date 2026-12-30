@@ -79,6 +79,7 @@ export function armory(root, skin, {start,back,rival}) {
       pick.setAttribute('aria-pressed',on)
       buy.textContent=!cost ? words.armory.top : (have ? words.armory.upgrade : words.armory.unlock)+' '+cost
       buy.disabled=!cost || cost>my.points
+      for (const button of [buy,pick]) button.setAttribute("aria-label",button.textContent+" · "+words.weapons[n])
     }
   }
   draw()

@@ -30,6 +30,7 @@ export function recon() {
     can:key=>used!==key,
     launch(key) { if (used===key) return false; used=key; left=FLIGHT; return true },
     land() { left=0 },
+    reset() { used=null; left=0; report=[] },
     under(camera,x,y,width,height,solid) {     // the place in the world at a pixel
       ray.setFromCamera(spot.set(x/width*2-1,1-y/height*2),camera)
       return meet(solid,ray.ray.origin,ray.ray.direction)
@@ -45,14 +46,15 @@ export function recon() {
       return report
     },
     /** Moves the drone on. Returns what its camera looks at and from where, or null. */
-    tick(dt,targets,solid,eye) {
+    tick(dt,targets,solid,eye,calm=false) {
       if (left<=0) return null
       left-=dt
       const t=FLIGHT-left, u=targets[Math.floor(t/EVERY)%Math.max(1,targets.length)]
       if (!u || left<=0) { left=0; return null }
+      const angle=calm ? 0 : t*.5
       let up=8
-      while (up>2.5 && solid(u.x+Math.cos(t*.5)*up*.6,u.y+up,u.z+Math.sin(t*.5)*up*.6)) up-=.5      // under a roof it comes down low
-      eye.position.set(u.x+Math.cos(t*.5)*up*.6,u.y+up,u.z+Math.sin(t*.5)*up*.6)
+      while (up>2.5 && solid(u.x+Math.cos(angle)*up*.6,u.y+up,u.z+Math.sin(angle)*up*.6)) up-=.5      // under a roof it comes down low
+      eye.position.set(u.x+Math.cos(angle)*up*.6,u.y+up,u.z+Math.sin(angle)*up*.6)
       eye.lookAt(u.x,u.y+.8,u.z)
       return u
     }
