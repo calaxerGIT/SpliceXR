@@ -1,0 +1,64 @@
+// How shots move. The game, the preview and the computer opponent all use this, so an aim line never lies.
+import {inside, outward} from "./terrain.js"
+import {sin, cos} from "./math.js"
+import {BODY, DT, GRAVITY, WEAPONS} from "./settings.js"
+
+export function launch(unit, {yaw, pitch, power}) {
+  const c = cos(pitch), dir = {x: sin(yaw)*c, y: sin(pitch), z: cos(yaw)*c}, v = WEAPONS[unit.weapon].speed*power
+  return {owner: unit.id, weapon: unit.weapon, x: unit.x, y: unit.y+BODY.chest, z: unit.z, vx: dir.x*v, vy: dir.y*v, vz: dir.z*v,
+    age: 0, clear: false, resting: false, bore: null}
+}
+
+/** Distance from a point to a unit's skin, 0 inside. */
+export function reach(unit, x, y, z) {
+  const low = unit.y+BODY.radius, high = unit.y+BODY.height-BODY.radius, dy = y < low ? y-low : y > high ? y-high : 0
+  const dx = x-unit.x, dz = z-unit.z
+  return Math.max(0, Math.sqrt(dx*dx + dy*dy + dz*dz)-BODY.radius)
+}
+
+/** One step of flight. Returns "" while flying, "hit" on contact, "fuse" when a fuse runs out, "out" when lost. */
+export function fly(terrain, units, wind, s) {
+  const w = WEAPONS[s.weapon]
+  s.age++
+  if (w.fuse && s.age >= w.fuse/DT) return "fuse"
+  if (s.resting) return ""
+  s.vx += wind.x*w.wind*DT
+  s.vz += wind.z*w.wind*DT
+  s.vy -= GRAVITY*DT
+  const speed = Math.sqrt(s.vx*s.vx + s.vy*s.vy + s.vz*s.vz), parts = Math.max(1, Math.ceil(speed*DT/.15)), h = DT/parts
+  for (let n = 0; n < parts; n++) {
+    const x = s.x, y = s.y, z = s.z
+    s.x += s.vx*h; s.y += s.vy*h; s.z += s.vz*h
+    if (inside(terrain, s.x, s.y, s.z) > 0) {
+      if (!w.bounce) return "hit"
+      const o = outward(terrain, s.x, s.y, s.z), into = s.vx*o.x + s.vy*o.y + s.vz*o.z
+      s.x = x; s.y = y; s.z = z
+      if (into < 0) {
+        const back = into*(w.grip+w.bounce)
+        s.vx = s.vx*w.grip - back*o.x
+        s.vy = s.vy*w.grip - back*o.y
+        s.vz = s.vz*w.grip - back*o.z
+      }
+      if (s.vx*s.vx + s.vy*s.vy + s.vz*s.vz < .25) { s.vx = s.vy = s.vz = 0; s.resting = true }
+      return ""
+    }
+    for (const u of units) {
+      if (!u.alive || w.bounce) continue
+      const d = reach(u, s.x, s.y, s.z)
+      if (u.id === s.owner && !s.clear) { if (d > .3) s.clear = true; continue }   // it starts inside whoever fired it
+      if (d < .1) return "hit"
+    }
+  }
+  return s.y < -5 || Math.abs(s.x) > 150 || Math.abs(s.z) > 150 || s.age > 1800 ? "out" : ""
+}
+
+/** Flies a copy to its first explosion, or to where a digger enters the ground. */
+export function trace(game, unit, fire, points) {
+  const s = launch(unit, fire)
+  if (points) points.push({x: s.x, y: s.y, z: s.z})
+  for (;;) {
+    const end = fly(game.terrain, game.units, game.wind, s)
+    if (points && (end || s.age%3 === 0)) points.push({x: s.x, y: s.y, z: s.z})
+    if (end) return {end, x: s.x, y: s.y, z: s.z}
+  }
+}

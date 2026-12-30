@@ -1,0 +1,57 @@
+// A simple computer opponent. It tries a few shots each step so no single step is slow, keeps the best, adds a
+// small error and fires. Its thinking lives on the game, so a snapshot can be taken in the middle of it.
+import {reach, trace} from "./shots.js"
+import {atan2, clamp, random} from "./math.js"
+import {LEVELS, WEAPONS} from "./settings.js"
+
+const EACH = 4, ARMS = ["rocket", "grenade"], PITCHES = [.15, .4, .65, .85, 1.05, 1.25], POWERS = [.35, .45, .53, .6, .67, .74, .81, .88, .95, 1], TURNS = [0, -.12, .12]
+const GRID = ARMS.length*PITCHES.length*POWERS.length*TURNS.length, REFINE = 60
+
+/** The next command for a computer team, or null while it thinks or walks. */
+export function think(game, me) {
+  const b = game.bot ??= {tried: 0, best: null, walked: false}
+  if (game.target || game.climb || me.falling) return null
+  const foes = game.units.filter(u => u.alive && u.team !== me.team)
+  const far = u => (u.x-me.x)**2 + (u.z-me.z)**2
+  const foe = foes.reduce((a, u) => far(u) < far(a) ? u : a)
+  if (b.tried < GRID+REFINE) {
+    for (let n = 0; n < EACH && b.tried < GRID+REFINE; n++, b.tried++) {
+      const fire = candidate(game, b, atan2(foe.x-me.x, foe.z-me.z))
+      const score = judge(game, me, foe, fire)
+      if (!b.best || score > b.best.score) b.best = {score, fire}
+    }
+    return null
+  }
+  const {score, fire} = b.best
+  if (score < 5 && !b.walked && game.walkLeft > 2) {   // nothing hits from here, so look from somewhere else
+    Object.assign(b, {tried: 0, best: null, walked: true})
+    return {type: "walk", id: me.id, x: me.x + (random(game)-.5)*10, z: me.z + (random(game)-.5)*10}
+  }
+  if (score < -40) return {type: "endTurn", id: me.id}
+  if (me.weapon !== fire.weapon) return {type: "weapon", id: me.id, name: fire.weapon}
+  const off = size => (random(game)+random(game)-1)*size*LEVELS[game.teams[me.team].level]
+  return {type: "fire", id: me.id, yaw: fire.yaw+off(.1), pitch: fire.pitch+off(.05), power: clamp(fire.power+off(.07), 0, 1)}
+}
+
+function candidate(game, b, yaw) {
+  let n = b.tried
+  if (n >= GRID) {
+    const f = b.best.fire, off = size => (random(game)*2-1)*size
+    return {weapon: f.weapon, yaw: f.yaw+off(.08), pitch: clamp(f.pitch+off(.1), -1.5, 1.5), power: clamp(f.power+off(.05), .1, 1)}
+  }
+  const pick = list => { const v = list[n%list.length]; n = Math.floor(n/list.length); return v }
+  const turn = pick(TURNS), power = pick(POWERS), pitch = pick(PITCHES)
+  return {weapon: pick(ARMS), yaw: yaw+turn, pitch, power}
+}
+
+function judge(game, me, foe, fire) {
+  const hit = trace(game, {...me, weapon: fire.weapon}, fire), w = WEAPONS[fire.weapon]
+  if (hit.end === "out") return -30
+  let score = -Math.min(25, reach(foe, hit.x, hit.y, hit.z))*.5
+  for (const u of game.units) {
+    if (!u.alive) continue
+    const amount = Math.min(u.health, w.damage*Math.max(0, 1-reach(u, hit.x, hit.y, hit.z)/w.blast))
+    score += u.team === me.team ? -2*amount : amount*(amount >= u.health ? 1.5 : 1)
+  }
+  return score
+}
