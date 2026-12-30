@@ -64,6 +64,10 @@ class PhoneLink(unittest.TestCase):
                 pass
         self.assertEqual(self.srv.sent, {})
         self.assertEqual(self.ask("/frame/5", **{**mine, "X_Splice_Viewer": "other123"})[0], 200)
+        # The client can finish reading before flow() records the successful write.
+        deadline = time.monotonic() + 1
+        while 5 not in self.srv.sent and time.monotonic() < deadline:
+            time.sleep(.005)
         self.assertEqual(self.srv.sent, {5: 1})
 
     def test_show_friends_opens_only_our_own_window(self):
@@ -352,12 +356,90 @@ class PhoneLink(unittest.TestCase):
         side.publish(5, side.latest()[1])
         self.assertEqual(side.latest()[0], before)                                # still the same picture
 
+    def test_control_alone_allows_no_clipboard_sound_or_player(self):
+        from unittest.mock import Mock
+        self.srv.origin, self.srv.mouse = "https://my.pc", Mock()
+        auth = dict(Tailscale_User_Login="me@example.com", Origin=self.srv.origin, X_Splice_Control=self.srv.token)
+        for path in ("/clip", "/sound", "/mixer", "/music"):
+            self.assertEqual(self.ask(path, "POST", '{"get":true}', **auth)[0], 403, path)
+        page = self.ask("/", **auth)[1]
+        self.assertIn(b"window.spliceClip=false", page)
+        self.assertIn(b"window.spliceSound=false", page)
+        self.assertIn(b"/* wrist-player */", page)      # still the empty place, so the player is not on the page
+        self.srv.music = Mock()
+        self.srv.music.request.return_value = {}
+        self.assertNotIn(b"/* wrist-player */", self.ask("/", **auth)[1])
+        self.assertEqual(self.ask("/music", "POST", '{"action":"state"}', **auth), (200, b"{}"))
+
+    def test_link_makes_only_what_was_allowed(self):
+        from contextlib import redirect_stdout
+        from unittest.mock import Mock, patch
+        import io
+        for allow in ([], ["clipboard"], ["sound"], ["clipboard", "sound"]):
+            srv = Mock()
+            with patch.multiple(phone, find_tailscale=lambda: "ts", account=lambda s: ("me@example.com", "pc"),
+                                phone_server=lambda *a, **k: srv, subprocess=Mock(run=Mock(return_value=Mock(stdout="{}"))),
+                                ClickLog=Mock(), WindowsClipboard=Mock(), Listener=Mock(), Mixer=Mock(), Music=Mock()), \
+                    redirect_stdout(io.StringIO()):
+                srv.clip = srv.sound = srv.mixer = srv.music = None
+                phone.phone_link(None, mouse=Mock(admin=False), allow=allow)
+                self.assertEqual(phone.WindowsClipboard.called, "clipboard" in allow)
+                for part in (phone.Listener, phone.Mixer, phone.Music):
+                    self.assertEqual(part.called, "sound" in allow)
+            self.assertEqual([srv.clip is not None, srv.sound is not None, srv.music is not None],
+                             ["clipboard" in allow, "sound" in allow, "sound" in allow])
+
     def test_account(self):
         s = {"BackendState": "Running", "Self": {"UserID": 7, "DNSName": "pc.tail1.ts.net."},
              "User": {"7": {"LoginName": "me@example.com"}}}
         self.assertEqual(phone.account(s), ("me@example.com", "pc.tail1.ts.net"))
         with self.assertRaises(ValueError):
             phone.account({**s, "BackendState": "NeedsLogin"})
+
+
+class Permission(unittest.TestCase):
+    """The questions at the start, as on Windows, with nothing real behind them."""
+
+    def start(self, saved, answers=(), argv=()):
+        """(arguments the sharing part gets, what is remembered afterwards)."""
+        import ctypes
+        import io
+        import tempfile
+        from contextlib import redirect_stdout
+        from unittest.mock import Mock, patch
+        with tempfile.TemporaryDirectory() as d:
+            note = Path(d) / "remembered.txt"
+            if saved is not None:
+                note.write_text(saved, encoding="utf-8")
+            ran = Mock(return_value=0)
+            with patch.multiple(phone, REMEMBER=note, unsupported_reason=lambda: None, ScreenBackend=Mock(
+                    return_value=Mock(monitors=lambda: [])), keep_running=ran), patch.object(phone.sys, "platform", "win32"), \
+                    patch.object(ctypes, "WinDLL", Mock(), create=True), patch.object(phone.sys, "stdin", Mock(isatty=lambda: True)), \
+                    patch("builtins.input", Mock(side_effect=list(answers))), redirect_stdout(io.StringIO()):
+                phone.share(list(argv))
+            return ran.call_args[0], note.read_text(encoding="utf-8").split() if note.exists() else None
+
+    def test_an_answer_saved_by_an_older_version_gives_the_mouse_only(self):
+        self.assertEqual(self.start("control\n"), (("control", []), ["control"]))
+
+    def test_extras_are_asked_and_remembered(self):
+        both = ["--allow", "clipboard", "--allow", "sound"]
+        self.assertEqual(self.start(None, ["control", ""]), (("control", []), None))
+        self.assertEqual(self.start(None, ["control", "both"]), (("control", both), None))
+        self.assertEqual(self.start(None, ["always", "sound"]), (("control", both[2:]), ["control", "sound"]))
+        self.assertEqual(self.start("control clipboard sound\n"), (("control", both), ["control", "clipboard", "sound"]))
+        self.assertEqual(self.start(None, ["share"]), (("share", []), None))
+
+    def test_a_new_answer_takes_back_the_old_one(self):
+        self.assertEqual(self.start("control clipboard sound", ["control", ""], ["--ask"]), (("control", []), None))
+        self.assertEqual(self.start("control clipboard sound", ["share"], ["--ask"]), (("share", []), None))
+
+    def test_unclear_answers_allow_nothing(self):
+        for text in ("", "yes", "no sound", "clipboard please", "both no"):
+            self.assertEqual(phone.extras(text), [], text)
+        self.assertEqual(phone.extras("Sound, clipboard"), ["clipboard", "sound"])
+        self.assertEqual(phone.remembered("share sound"), (False, ["sound"]))
+        self.assertEqual(phone.remembered("control everything"), (True, []))
 
 
 if __name__ == "__main__":

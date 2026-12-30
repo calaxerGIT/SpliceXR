@@ -117,7 +117,12 @@ with sync_playwright() as p:
     g.goto(f"http://127.0.0.1:{proxy.server_port}/")
     g.wait_for_timeout(800)
     assert g.evaluate("[mixer.hidden,document.querySelector('#soundb').getAttribute('aria-pressed')]") == [False, "false"] and not tone.opened
-    g.locator("#listen").tap()
+    sound_tab = g.locator('[aria-controls="prefs-audio"]')
+    assert sound_tab.is_visible()
+    sound_tab.tap()
+    g.wait_for_selector('[aria-controls="prefs-audio"][aria-current]', timeout=3000)
+    assert g.locator("#listen").evaluate("b => b.getBoundingClientRect().bottom <= innerHeight")
+    g.wait_for_selector('#listen[aria-pressed="true"]', timeout=3000)     # opening the tab was the first tap, which starts it
     g.wait_for_timeout(2500)
     a = g.evaluate(LISTEN, 4)
     print("playing:", a, g.inner_text("#soundNote"))

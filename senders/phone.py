@@ -2,6 +2,7 @@
 
 View only unless you type 'control' at the start, which also lets your phone use this PC's mouse
 until this window closes. The only keys it can press are those for switching programs (Alt+Tab).
+The clipboard and the PC's sound are separate questions, and stay off unless you say yes to them.
 
     python phone.py            share up to three monitors, left to right
     python phone.py --local    this PC only, no phone link
@@ -59,6 +60,22 @@ TYPES = {"face_landmarker.task": "application/octet-stream", "vision.js": "text/
 WAIT = .35              # seconds a request may wait for the next picture
 UPDATED = 75            # exit code: new files are here, start again
 REMEMBER = HERE / "remembered.txt"
+EXTRAS = ("clipboard", "sound")     # what control does not include, so each is allowed by name
+
+
+def remembered(text):
+    """(control?, extras) from the remembered answer. One saved before the extras had a question of their
+    own says only 'control', and that never meant them."""
+    words = text.split()
+    return words[:1] == ["control"], [x for x in EXTRAS if x in words[1:]]
+
+
+def extras(answer):
+    """The extras named in an answer. Anything unclear allows nothing."""
+    words = answer.replace(",", " ").lower().split()
+    if words == ["both"]:
+        return list(EXTRAS)
+    return [x for x in EXTRAS if x in words] if set(words) <= set(EXTRAS) else []
 
 
 def program_files():
@@ -238,7 +255,7 @@ class Phone(Handler):
             return self.reply(status=403)
         if self.path == "/":  # the five screens in space, with this PC's real pictures
             page = (ROOM / "index.html").read_text(encoding="utf-8")
-            if self.server.mouse:
+            if self.server.mouse and self.server.music:
                 page = page.replace("/* wrist-player */", "\n".join(
                     (ROOM / name).read_text(encoding="utf-8") for name in ("wrist.js", "player.js")))
             token = json.dumps(self.server.token) if self.server.mouse else "null"
@@ -402,11 +419,11 @@ class Phone(Handler):
         why = None
         if not self.allowed():
             why = "not your Tailscale account"
-        elif not self.server.mouse or not self.server.origin or not (self.path in ("/mouse", "/music") or
+        elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or (self.server.music and self.path == "/music") or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
                 (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip") or
                 (self.server.friends and self.path == "/friends") or (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer")):
-            why = "mouse control was not chosen on this PC"
+            why = "this was not allowed on the PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
             log and log.note("refused", f"origin {self.headers.get('Origin')!a} instead of {self.server.origin}", 5)
@@ -582,9 +599,8 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
-    srv.music = Music()
     srv.launcher = Launcher()
-    srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
+    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -611,7 +627,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=()):
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=(), allow=()):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -628,7 +644,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     srv.apps, srv.popouts, srv.icons, srv.screens = apps, popouts, apps and apps.icons, screens
     if mouse:
         try:
-            srv.clip = WindowsClipboard()
+            srv.clip = WindowsClipboard() if "clipboard" in allow else None
         except OSError as e:
             print(f"No clipboard: {e}")
         try:
@@ -636,12 +652,14 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
             srv.log.note("start", "administrator" if mouse.admin else "normal", 0.001)
         except OSError as e:
             print(f"No click log: {e}")
-        try:
-            srv.sound = Listener(lambda text: srv.log and srv.log.note("sound", text, 0.001))
-            srv.mixer = Mixer(apps and apps.desktop.owners)
-            srv.friends = Friends()
-        except OSError as e:
-            print(f"No sound: {e}")
+        srv.friends = Friends()
+        if "sound" in allow:
+            srv.music = Music()
+            try:
+                srv.sound = Listener(lambda text: srv.log and srv.log.note("sound", text, 0.001))
+                srv.mixer = Mixer(apps and apps.desktop.owners)
+            except OSError as e:
+                print(f"No sound: {e}")
     srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)
     srv.speed.start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -657,6 +675,7 @@ def share(argv=None):
     p.add_argument("--no-discord", action="store_true", help="do not give Discord a screen")
     p.add_argument("--ask", action="store_true", help="ask again, even if the answer is remembered")
     p.add_argument("--run", choices=("share", "control"), help=argparse.SUPPRESS)
+    p.add_argument("--allow", choices=EXTRAS, action="append", default=[], help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     reason = unsupported_reason()
     if reason:
@@ -684,24 +703,37 @@ def share(argv=None):
     if not args.run:
         print("\n  share    view only" + ("\n  control  view, and let your phone use this PC's mouse" if windows else ""))
         if windows:
-            print("  always   the same as control, and do not ask again on this PC")
+            print("  always   the same as control, and remember all answers on this PC")
     if args.run:
         answer = args.run
     else:
-        answer = ""
-        if REMEMBER.exists() and not args.ask and windows and REMEMBER.read_text(encoding="utf-8").strip() == "control":
-            answer = "control"
-            print(f"\nStarting with control, as you chose before. To be asked again, delete {REMEMBER.name} in the senders folder.")
+        answer, allow = "", []
+        if REMEMBER.exists() and not args.ask and windows:
+            chosen, allow = remembered(REMEMBER.read_text(encoding="utf-8"))
+            if chosen:
+                answer = "control"
+                print(f"\nStarting with control, as you chose before. To be asked again, delete {REMEMBER.name} in the senders folder.")
         if not answer:
             if not sys.stdin.isatty():
                 raise SystemExit("Nothing was shared: nobody is here to confirm.")
             answer = input("Type one of these to start: ").strip().lower()
-            if windows and answer == "always":
-                REMEMBER.write_text("control\n", encoding="utf-8")
+            if windows:
+                REMEMBER.unlink(missing_ok=True)      # this answer replaces the old one, also when it allows less
+            if windows and answer in ("control", "always"):
+                print("\nTwo more things your phone could do. Both are off unless you name them:")
+                print("  clipboard  read the text you copied on this PC, and replace it, each time you tap for it")
+                print("  sound      play this PC's sound, change its volumes, and see and control the music that is playing")
+                allow = extras(input("Type clipboard, sound or both, or press Enter for neither: "))
+                if answer == "always":
+                    REMEMBER.write_text(" ".join(["control", *allow]) + "\n", encoding="utf-8")
                 answer = "control"
         if answer != "share" and not (windows and answer == "control"):
             raise SystemExit("Nothing was shared.")
-        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on])
+        return keep_running(answer, [a for a, on in (("--local", args.local), ("--no-discord", args.no_discord)) if on]
+                            + [w for x in allow for w in ("--allow", x)])
+    if windows and answer == "control":     # also said after an update, when an older version may have allowed them
+        for x in EXTRAS:
+            print(f"  {x.capitalize()}: " + ("allowed." if x in args.allow else "off. To allow it, run start-phone.bat --ask"))
     mouse, side, feed, window = None, None, None, None
     watched = Priority(8765).start()
     watched.asked = Demand()
@@ -738,7 +770,7 @@ def share(argv=None):
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror, monitors = Mirror(), []
     link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
-                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list])
+                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list], args.allow)
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
