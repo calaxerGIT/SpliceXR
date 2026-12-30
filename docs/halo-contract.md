@@ -84,6 +84,7 @@ async function halo(route, body = {}) {
 | `bad_request` | 400 | false | wrong key, type or range, or not JSON |
 | `forbidden` | 403 | false | wrong account, origin or token, or Halo is off. Also for approving or starting an app while the sender runs as administrator |
 | `not_approved` | 403 | false | nobody at the PC approved this app |
+| `not_paired` | 403 | false | only paired devices may come in, and this one is not: see [Pairing](#13b-pairing) |
 | `not_granted` | 403 | false | the AI grant is wrong, over or taken back |
 | `level` | 403 | false | the AI grant does not go that far |
 | `ai_disabled` | 403 | false | AI helpers are switched off |
@@ -112,7 +113,7 @@ async function halo(route, body = {}) {
 |---|---|---|
 | `hello` | `{}` | see below |
 | `state` | `{topics: [..]}` | `{<topic>: {topic, seq, at, data}}`, once. An unknown topic is `bad_request` here |
-| `events` | `{topics: [..]}` | a stream, see [Events](#6-events) |
+| `events` | `{topics: [..], viewer?}` | a stream, see [Events](#6-events) |
 | `streams/report` | `{viewer, slot, measures}` | `{quality, fps, background_fps, level, link}`, see [Frames](#9-frames) |
 | `input/select` | `{viewer, slot, hand?}` | `{viewer, slot, hand}`, see [Input](#8-input) |
 | `shortcuts` | `{set?: [..]}` | `{shortcuts: [{id, app, label, ext}]}`. `set` replaces the whole list, 64 at most |
@@ -192,7 +193,7 @@ The `ai` routes are in [AI gate](#13-ai-gate).
 
 ## 6. Events
 
-`events` answers with one JSON object per line (NDJSON) and stays open. `EventSource` cannot send the token, so read it with `fetch`.
+`events` answers with one JSON object per line (NDJSON) and stays open. `EventSource` cannot send the token, so read it with `fetch`. With `viewer`, a page's new stream takes the place of its old one. Without it, a fifth listener ends the oldest one that is over 30 seconds old, else it is `busy`.
 
 ```json
 {"topic": "hello", "version": 1, "boot": "2e65724ab34f"}
@@ -564,6 +565,23 @@ Subscribe to `consent` before asking.
 - Suggestion states: `open`, `accepted`, `dismissed`. **Accepting does nothing by itself.**
 - Do not show or store `key`. The log holds times and results, never contents. It is gone after a restart.
 - Always show which grants are active, with a way to end them.
+
+## 13b. Pairing
+
+On top of the Tailscale login, the owner can approve single devices at the PC. **Nothing changes until the owner asks for "paired only"**, which is off by default. There is no page for it yet.
+
+| Route | Body | Data |
+|---|---|---|
+| `pairing` | `{}` | `{required, devices: [{id, name, added, seen}], this}`. `this` is this device's id or `null` |
+| `pairing/ask` | `{name}` | `{consent, id, code}`: asks at the PC. Show the four-digit `code`, so that the owner can compare it |
+| `pairing/revoke` | `{id}` | `{}`. Its video, input and events end at once |
+| `pairing/require` | `{on}` | `{consent, required}`. Switching on works only from a paired device. Switching off is asked at the PC |
+
+- The key is a cookie that scripts cannot read, so a page has nothing to store. The PC keeps only its hash.
+- While `required` is on, a device that is not paired gets 403 `not_paired`, except for `pairing` and `pairing/ask`. Offer pairing then. Pictures answer a plain 403.
+- After a no, the next question is `slow_down` for 30 seconds.
+- The topic `pairing` has the same as the route, without `this`.
+- It does not protect against another program on this PC that knows the login.
 
 ## 14. Tracking
 

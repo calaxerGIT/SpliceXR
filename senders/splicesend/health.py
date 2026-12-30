@@ -26,29 +26,32 @@ SENDER = ("capture_age_ms", "queue_ms", "rtt_ms", "jitter_ms", "loss", "network_
 
 class Adapt:
     """Which level a link can carry. Down after two bad reports, up after a run of good ones, and each step up that
-    fails soon makes the next try wait twice as long, so that the picture does not keep changing."""
+    fails soon makes the next try wait twice as long, so that the picture does not keep changing. Each that lasts
+    halves the wait again, and a link with room to spare gets there twice as fast."""
 
     def __init__(self):
         self.level = self.bad = self.good = 0
-        self.need, self.raised = 6, -1e9
+        self.need, self.raised, self.lasted = 6, -1e9, False
 
     def heard(self, now, load, rtt):
         """load: ms for one picture to arrive once it began, rtt: ms there and back."""
         budget = 1000 / LEVELS[self.level]["fps"]
         # Several requests are on their way at once, so a picture may take longer than one frame, but not much.
-        return self.step(now, load > 2.5 * budget or rtt > 600, load < 1.2 * budget and rtt < 300)
+        return self.step(now, load > 2.5 * budget or rtt > 600, load < 1.2 * budget and rtt < 300, load < .3 * budget)
 
-    def step(self, now, bad, good):
+    def step(self, now, bad, good, plenty=False):
         if bad:
             self.bad, self.good = self.bad + 1, 0
             if self.bad >= 2 and self.level < len(LEVELS) - 1:
                 if now - self.raised < 15:
                     self.need = min(48, self.need * 2)
-                self.level, self.bad = self.level + 1, 0
+                self.level, self.bad, self.lasted = self.level + 1, 0, False
         elif good:
-            self.good, self.bad = self.good + 1, 0
+            self.good, self.bad = self.good + (2 if plenty else 1), 0
             if self.good >= self.need and self.level:
-                self.level, self.good, self.raised = self.level - 1, 0, now
+                if self.lasted:          # the step before this one held
+                    self.need = max(6, self.need // 2)
+                self.level, self.good, self.raised, self.lasted = self.level - 1, 0, now, True
         else:
             self.good = self.bad = 0
         if self.raised > 0 and now - self.raised > 120:
@@ -96,8 +99,10 @@ class Health:
         self._lock, self._past, self._viewers = threading.Lock(), deque(maxlen=8), {}
         self._began = time.monotonic()
 
-    def report(self, viewer, slot, measures):
-        """What a viewer measured itself. Returns what it should ask for from now on."""
+    def report(self, viewer, slot, measures, chosen=lambda slot: False):
+        """What a viewer measured itself. Returns what it should ask for from now on.
+        Each screen is judged by itself, or small pictures that arrive well would hide that the large one does not.
+        One that is not chosen(slot) never gets more than the one that is, as they share the way to the viewer."""
         if type(viewer) is not str or not VIEWER.fullmatch(viewer):
             raise ValueError("viewer")
         film = type(measures) is dict and "jitter_buffer_ms" in measures
@@ -111,10 +116,16 @@ class Health:
             self._viewers = {k: v for k, v in self._viewers.items() if now - v["at"] < 30}
             if viewer not in self._viewers and len(self._viewers) >= 16:
                 raise ValueError("too many viewers")
-            v = self._viewers.setdefault(viewer, dict(adapt=Adapt()))
+            v = self._viewers.setdefault(viewer, dict(screens={}))
             v.update(at=now, slot=slot, film=film, measures={k: round(n, 1) for k, n in measures.items()})
-            level = v["adapt"].step(now, bool(does and does["rough"]), bool(does and not does["rough"])) if film else \
-                v["adapt"].heard(now, measures["load_ms"], measures["rtt_ms"])
+            screens = v["screens"] = {k: s for k, s in v["screens"].items() if now - s[1] < 30}
+            adapt = screens.get(slot, (Adapt(),))[0]
+            level = adapt.step(now, bool(does and does["rough"]), bool(does and not does["rough"])) if film else \
+                adapt.heard(now, measures["load_ms"], measures["rtt_ms"])
+            screens[slot] = adapt, now
+            if not chosen(slot):
+                level = max([level, *(a.level for k, (a, at) in screens.items() if now - at < 10 and chosen(k))])
+            v["level"] = level
         told = dict(LEVELS[level], level=level, link=NAMES[level])
         return dict(told, fps=min(told["fps"], does["fps"])) if does else told
 
@@ -156,7 +167,7 @@ class Health:
         films = video.measured() if video else []
         streams, now = self.rates(films), time.monotonic()
         with self._lock:
-            viewers = {k: dict(v["measures"], slot=v["slot"], level=v["adapt"].level, link=NAMES[v["adapt"].level],
+            viewers = {k: dict(v["measures"], slot=v["slot"], level=v["level"], link=NAMES[v["level"]],
                                transport="webrtc" if v["film"] else "jpeg")
                        for k, v in self._viewers.items() if now - v["at"] < 10}
         for key, v in viewers.items():

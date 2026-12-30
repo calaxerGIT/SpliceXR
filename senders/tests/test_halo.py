@@ -419,6 +419,14 @@ class Saved(Base):
             self.assertEqual((s.get("prefs"), s.workspaces()["items"], s.get("approved")), ({}, [], []), bad[:50])
         self.assertEqual(len(list(self.path.parent.glob("*.broken"))), 7)      # none written over another
 
+    def test_damage_does_not_let_unpaired_devices_in(self):
+        self.store.paired_only(True)
+        self.assertTrue(Store(self.path).get("paired_only"))
+        self.path.write_text(self.path.read_text()[:-20] + "#")
+        self.assertTrue(Store(self.path).get("paired_only"))
+        self.path.write_text('{"version": 1, "devices": [5]}')
+        self.assertFalse(Store(self.path).get("paired_only"))
+
     def test_deep_settings_are_refused_and_do_no_harm(self):
         nest = {}
         for _ in range(600):

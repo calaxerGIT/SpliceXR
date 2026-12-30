@@ -28,7 +28,6 @@ import sys
 import threading
 import time
 import webbrowser
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,6 +45,8 @@ from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason 
 from splicesend.popout import Feed as SideFeed  # noqa: E402
 from splicesend.priority import Budget, Priority  # noqa: E402
 from splicesend.music import Music
+from splicesend.net import Careful, Link, Server  # noqa: E402
+from splicesend.pairing import OPEN, Pairing  # noqa: E402
 from splicesend.sound import Listener, Mixer, SoundError  # noqa: E402
 from splicesend.stream import Stream  # noqa: E402
 
@@ -245,17 +246,23 @@ class Speed:
                     drawn = n
 
 
-class Phone(Handler):
+class Phone(Careful, Handler):
     """What the phone sees. Tailscale adds the login header itself and strips any copy a client
     sends. Funnel (public) requests carry no login, so they are refused too."""
 
     def allowed(self):
         logins = self.headers.get_all("Tailscale-User-Login", [])
-        return len(logins) == 1 and "Tailscale-Funnel-Request" not in self.headers and \
+        return self.named(self.server.origin) and len(logins) == 1 and "Tailscale-Funnel-Request" not in self.headers and \
             secrets.compare_digest(logins[0].lower().encode(), self.server.login.lower().encode())
+
+    def known(self):
+        """Whether this device may do more than ask to be paired. Always, unless the owner wants paired devices only."""
+        return self.server.pairing is None or self.server.pairing.lets(self.headers)
 
     def do_GET(self):
         if not self.allowed():
+            return self.reply(status=403)
+        if (self.path.startswith("/frame/") or self.path == "/speed") and not self.known():
             return self.reply(status=403)
         if self.path == "/":  # the five screens in space, with this PC's real pictures
             page = (ROOM / "index.html").read_text(encoding="utf-8")
@@ -357,6 +364,10 @@ class Phone(Handler):
         if self.reply(now[1], 200, "image/jpeg", Mode="VIEW", Frame=now[0], Held=round((time.monotonic() - began) * 1000),
                       Taken=round(now[2] * 1000, 1)):
             self.server.sent[slot] = self.server.sent.get(slot, 0) + 1     # handed to Tailscale, not yet seen on the phone
+        else:
+            with self.server.given_lock:    # it never left, so another request may have it. A still screen has no next one
+                if given.get(key) == now[0]:
+                    given[key] = now[0] - 1
 
     def film(self, e):
         """Start or stop this viewer's video. The offer and answer say how to connect, and are never logged."""
@@ -409,7 +420,7 @@ class Phone(Handler):
                     item = q.get(timeout=.5)
                 except queue.Empty:
                     item = 0, b""
-                if item is None:
+                if item is None or not self.known():
                     break
                 rate, block = item
                 self.wfile.write(struct.pack("<II", len(block), rate) + block)
@@ -422,14 +433,14 @@ class Phone(Handler):
             log and log.note("sound", "it stopped", 0.001)
 
     def do_POST(self):
-        if self.path == "/mirror" and self.allowed() and self.server.mirror and \
+        if self.path == "/mirror" and self.allowed() and self.known() and self.server.mirror and \
                 (self.headers.get("Origin") or "").lower() == self.server.origin.lower() and secrets.compare_digest(
                     self.headers.get("X-Splice-Mirror", "").encode(), self.server.mirror_token.encode()):
             try:
                 size = int(self.headers["Content-Length"])
                 if not 0 < size <= 16384:
                     raise ValueError
-                body = self.rfile.read(size)
+                body = self.body(size)
                 state = json.loads(body)
                 if type(state) is not dict:
                     raise ValueError
@@ -440,7 +451,7 @@ class Phone(Handler):
         """Mouse only, and only after 'control' was typed on this PC. The token comes from our own
         page and the origin must be ours, so another site open on the phone cannot send clicks."""
         log = self.server.log
-        why = None
+        why, code = None, "forbidden"
         if not self.allowed():
             why = "not your Tailscale account"
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or (self.server.music and self.path == "/music") or
@@ -455,10 +466,12 @@ class Phone(Handler):
         elif len(self.headers.get_all("X-Splice-Control", [])) != 1 or not secrets.compare_digest(
                 self.headers["X-Splice-Control"].encode(), self.server.token.encode()):
             why = "the page is from before the last restart, so reload it"
+        elif not self.known() and self.path not in [halo.PREFIX + r for r in OPEN]:
+            why, code = "this device is not paired with the PC", "not_paired"
         if why:
             log and log.note("refused", why, 5)
             if self.path.startswith(halo.PREFIX):
-                return self.reply(json.dumps(halo.problem("forbidden", why)[1]).encode(), 403)
+                return self.reply(json.dumps(halo.problem(code, why)[1]).encode(), 403)
             return self.reply(json.dumps({"why": why}).encode(), 403)
         if self.path.startswith(halo.PREFIX):
             return halo.handle(self, self.path)
@@ -466,7 +479,7 @@ class Phone(Handler):
             size = int(self.headers["Content-Length"])
             if not 0 < size <= {"/clip": 6 * LONGEST + 64, "/video": 20000}.get(self.path, 512):
                 raise ValueError
-            e = json.loads(self.rfile.read(size))
+            e = json.loads(self.body(size))
             if self.path == "/music":
                 return self.reply(json.dumps(self.server.music.request(e)).encode())
             if self.path == "/video":
@@ -574,6 +587,8 @@ class Phone(Handler):
             def do():
                 if self.server.halo:
                     self.server.halo.assist.owner_moved()
+                if self.left():      # given up by the phone, so by now it would land on something else
+                    raise ConnectionAbortedError
                 if e["kind"] in SWITCH:
                     return self.server.mouse.switch(e["kind"], e.get("dx", 0))
                 return self.server.mouse.act(slot, e["kind"], e["x"], e["y"], e.get("dx", 0), e.get("dy", 0))
@@ -589,6 +604,9 @@ class Phone(Handler):
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             log and log.note("bad request", repr(e), 5)
             return self.reply(status=400)
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True         # the request did not arrive whole
+            return
         except Exception as e:
             log and log.note("failed", repr(e), 5)
             return self.reply(json.dumps({"why": "error on the PC: " + repr(e)}).encode(), 500)
@@ -632,21 +650,21 @@ class Watch(Phone):
 
 
 def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Watch)
+    srv = Server(("127.0.0.1", port), Watch)
     srv.desk, srv.side, srv.mirror, srv.share, srv.popouts = desk, side, mirror, False, popouts
     srv.given, srv.given_lock, srv.sent, srv.apps = {}, threading.Lock(), {}, None
     return srv
 
 
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
+    srv = Server(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = srv.video = srv.halo = None
+    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = srv.video = srv.halo = srv.pairing = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
     srv.side, srv.mirror = side, mirror
-    kept = os.environ.get("SPLICE_TOKENS", "").split()   # the same after an update, so open pages keep working
+    kept = os.environ.pop("SPLICE_TOKENS", "").split()   # the same after an update, so open pages keep working. Not for programs started from here
     tokens = kept if len(kept) == 2 and min(map(len, kept)) >= 32 else [secrets.token_urlsafe(24) for _ in range(2)]
     srv.mirror_token = tokens[0]
     srv.mouse, srv.origin, srv.token, srv.log = mouse, origin, tokens[1], None
@@ -697,7 +715,11 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     except (OSError, ValueError, subprocess.SubprocessError):
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
-    srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
+    try:
+        srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
+    except OSError:
+        print(f"\nPhone link: port {PHONE_PORT} is used by another program. Close the other Splice XR window, then start this again.")
+        return None
     srv.apps, srv.popouts, srv.icons, srv.screens = apps, popouts, apps and apps.icons, screens
     if mouse:
         try:
@@ -723,13 +745,16 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
             srv.halo = halo.Halo(srv)
         except Exception as e:       # everything from before Halo works without it
             print(f"No Halo: {type(e).__name__}")
+            srv.pairing = Pairing(halo.Store())      # who may come in does not depend on Halo
+    else:
+        srv.pairing = Pairing(halo.Store())      # view only cannot pair, but it does keep others out
     srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)
     srv.speed.start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"\nPhone link: https://{name}/  (only for {login})\n"
           "If Tailscale prints a link below, open it once to switch on HTTPS.", flush=True)
     # In the foreground, so the link ends with this program.
-    return subprocess.Popen([exe, "serve", str(PHONE_PORT)])
+    return Link(lambda: subprocess.Popen([exe, "serve", str(PHONE_PORT)]))
 
 
 def share(argv=None):

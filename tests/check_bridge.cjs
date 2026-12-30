@@ -38,7 +38,7 @@ const tests=[],test=(name,f)=>tests.push([name,f])
 test('says it is live and sends the page token, to its own address only',async()=>{const p=await up()
  assert.deepEqual(p.of('connection').map(c=>c.state),['connecting','live'])
  for(const s of p.sent){assert.ok(s.url.startsWith('/halo/v1/'));assert.equal(s.o.method,'POST');assert.equal(s.o.headers['X-Splice-Control'],'token');assert.equal(s.o.redirect,'error')}
- assert.deepEqual(p.sent[1].body,{topics:['media','devices','workspaces','health']})})
+ assert.deepEqual(p.sent[1].body,{topics:['media','devices','workspaces','health'],viewer:p.halo.viewer})})
 test('without Halo nothing is sent, commands say so, and gaze still works',async()=>{for(const off of[{spliceHalo:null},{spliceHalo:undefined},{spliceControl:null}]){
  const p=await up(off);await p.pass(60000);p.hide(true);p.hide(false);p.dispatchEvent(new Event('online'));await turn()
  assert.equal(p.halo.connection.state,'off');await assert.rejects(p.halo.launch('x'),{code:'unavailable'})
@@ -113,7 +113,7 @@ test('a hidden page lets go after a moment and comes back at once',async()=>{con
  p.hide(false);await turn();assert.equal(p.halo.connection.state,'live');assert.equal(p.streams.length,2)
  p.dispatchEvent(new Event('pagehide'));assert.ok(p.last.signal.aborted);p.dispatchEvent(new Event('pageshow'));await turn();assert.equal(p.streams.length,3)})
 test('hidden while it waits: no attempts',async()=>{const p=await up({answers:{hello:Error('down')}});p.hide(true);await p.pass(100000);assert.ok(p.sent.length<=4);assert.equal(p.halo.connection.state,'paused')})
-test('only chosen topics, and stop()',async()=>{const p=new Page();p.halo.start({topics:['media','nothing']});await turn();assert.deepEqual(p.sent[1].body,{topics:['media']})
+test('only chosen topics, and stop()',async()=>{const p=new Page();p.halo.start({topics:['media','nothing']});await turn();assert.deepEqual(p.sent[1].body,{topics:['media'],viewer:p.halo.viewer})
  p.halo.stop();assert.equal(p.halo.connection.state,'stopped');assert.ok(p.last.signal.aborted);await p.pass(60000);assert.equal(p.sent.length,2)})
 test('gaze from the tracking module, null on loss, nothing of it in any request',async()=>{const p=await up(),g=new Gaze()
  for(const x of[.1,.5,.9])for(const y of[.1,.5,.9])g.add({x,y},Array(9).fill({x:x*.2,y:y*.1}))

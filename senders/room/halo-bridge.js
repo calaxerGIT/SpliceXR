@@ -69,7 +69,7 @@ function create(w,options={}){
    const topics=hello.topics.filter(t=>!wanted||wanted.includes(t))
    if(!topics.length)return end('off','The PC offers none of these topics.')
    values.set('hello',hello)
-   res=await post('events',{topics},me.stop.signal);if(!alive())return
+   res=await post('events',{topics,viewer},me.stop.signal);if(!alive())return
    if(!res.ok)throw await refusal(res)
    const reader=res.body.getReader(),text=new w.TextDecoder();let rest=''
    for(;;){

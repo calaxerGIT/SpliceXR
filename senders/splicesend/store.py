@@ -14,7 +14,7 @@ from pathlib import Path
 VERSION = 1
 MOST_WORKSPACES, MOST_PANELS, MOST_GROUPS, MOST_SHORTCUTS = 24, 32, 16, 64
 FREE, DEEP = 16_384, 20   # bytes and levels for settings the PC does not look into
-EMPTY = dict(version=VERSION, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[], known={})
+EMPTY = dict(version=VERSION, paired_only=False, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[], known={}, devices=[])
 IDENT = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 KINDS = ("monitor", "app", "window", "shortcut", "media", "widget", "stream")
 
@@ -135,17 +135,25 @@ def workspace(w, key):
                 groups=several(w["groups"], MOST_GROUPS, group), prefs=free(w["prefs"]))
 
 
+def device(d):
+    only(d, ("id", "name", "hash", "added"))
+    if type(d["hash"]) is not str or not re.fullmatch(r"[0-9a-f]{64}", d["hash"]) or type(d["added"]) is not int:
+        raise ValueError("device")
+    return dict(id=ident(d["id"]), name=text(d["name"]), hash=d["hash"], added=d["added"])
+
+
 def saved(data):
     """What a file holds, checked as strictly as what a page sends. ValueError, TypeError or KeyError if it is not ours."""
     data = {**EMPTY, **data}
-    if type(data["known"]) is not dict or not all(type(n) is str for n in data["known"].values()):
+    if type(data["devices"]) is not list or type(data["known"]) is not dict or not all(type(n) is str for n in data["known"].values()):
         raise ValueError("file")
     if type(data["workspaces"]) is not dict or type(data["approved"]) is not list or not all(type(a) is str for a in data["approved"]):
         raise ValueError("file")
     spaces = {k: workspace(w, k) for k, w in data["workspaces"].items()}
     active = data["active"] if type(data["active"]) is str and data["active"] in spaces else None
-    return dict(version=VERSION, shortcuts=several(data["shortcuts"], MOST_SHORTCUTS, shortcut), prefs=free(data["prefs"]),
-                workspaces=spaces, active=active, approved=list(data["approved"]), known=dict(data["known"]))
+    return dict(version=VERSION, paired_only=flag(data["paired_only"]), shortcuts=several(data["shortcuts"], MOST_SHORTCUTS, shortcut), prefs=free(data["prefs"]),
+                workspaces=spaces, active=active, approved=list(data["approved"]), known=dict(data["known"]),
+                devices=[device(d) for d in data["devices"]])
 
 
 def put(new, path):
@@ -166,8 +174,10 @@ class Store:
         self._data = self._read()
 
     def _read(self):
+        raw, none = "", copy.deepcopy(EMPTY)
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = self.path.read_bytes().decode("utf-8", "replace")
+            data = json.loads(raw)
             if type(data) is not dict or type(data.get("version")) is not int:
                 raise ValueError
             if data["version"] > VERSION:       # written by a newer Splice XR: look, but do not touch
@@ -183,7 +193,9 @@ class Store:
                     os.replace(self.path, self.path.with_suffix(f".{time.time_ns()}.broken"))
                 except OSError:
                     self.trouble = "are damaged."
-        return copy.deepcopy(EMPTY)
+            # Damage must not open a door that the owner closed. A device can still ask to be paired again.
+            none["paired_only"] = bool(re.search(r'"paired_only"\s*:\s*true', raw))
+        return none
 
     def _change(self, edit):
         """edit(data) changes a copy. Only once that is on the disk does it count."""
@@ -239,6 +251,19 @@ class Store:
                     self._change(lambda d: d.update(known=made))
                 except OSError:          # only a label is lost
                     pass
+    def pair(self, device):
+        self._change(lambda d: d["devices"].append(device))
+
+    def unpair(self, key):
+        def edit(d):
+            kept = [x for x in d["devices"] if type(x) is dict and x.get("id") != key]
+            if len(kept) == len(d["devices"]):
+                raise KeyError(key)
+            d["devices"] = kept
+        self._change(edit)
+
+    def paired_only(self, on):
+        self._change(lambda d: d.update(paired_only=on))
 
     # Workspaces
     def workspaces(self):

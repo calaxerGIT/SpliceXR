@@ -17,6 +17,7 @@ from .health import LEVELS, VIEWER, Health
 from .launched import NOTHING, Launches
 from .media import Media, MediaError
 from .monitors import CaptureError
+from .pairing import ROUTES, Pairing
 from .sound import SoundError
 from .store import Conflict, Full, Store, Unusable, number, only, text
 from .sunshine import Sunshine
@@ -25,8 +26,8 @@ from .thumbs import Thumbs
 VERSION = 1
 PREFIX = "/halo/v1/"
 LONGEST = 262_144
-STATUS = dict(bad_request=400, forbidden=403, not_approved=403, not_granted=403, level=403, ai_disabled=403, not_found=404, conflict=409,
-              busy=409, blocked=409, limit=409, unavailable=409, not_supported=409, owner_active=409, slow_down=429, failed=500, timed_out=504)
+STATUS = dict(bad_request=400, forbidden=403, not_approved=403, not_granted=403, not_paired=403, level=403, ai_disabled=403, not_found=404,
+              conflict=409, busy=409, blocked=409, limit=409, unavailable=409, not_supported=409, owner_active=409, slow_down=429, failed=500, timed_out=504)
 RETRY = ("busy", "slow_down", "owner_active", "failed")
 SLOTS = {0: "monitor", 1: "monitor", 2: "monitor", 3: "linux", 4: "phone", 5: "program", **dict.fromkeys(range(6, 11), "window")}
 
@@ -115,6 +116,7 @@ class Halo:
         self.assist = Assist(self.consent, lambda state: self.hub.publish("ai", state), self._look, self._act, self._alive)
         self.lease = Lease(lambda: srv.mouse and srv.mouse.release())
         self._telling = threading.RLock()
+        self.pairing = srv.pairing = Pairing(self.store, self.consent, lambda state: self.hub.publish("pairing", state), self._dropped)
         if srv.popouts:
             srv.popouts.closed = self.lease.drop
         if srv.video:
@@ -135,6 +137,7 @@ class Halo:
         self.hub.publish("input", self.lease.state())
         for topic in ("workspaces", "shortcuts", "prefs"):
             self._say(topic)
+        self.hub.publish("pairing", self.pairing.state())
         self.routes = {name[3:].replace("__", "/"): getattr(self, name) for name in dir(self) if name.startswith("do_")}
 
     def _say(self, topic):
@@ -142,9 +145,9 @@ class Halo:
             self.hub.publish(topic, self.store.workspaces() if topic == "workspaces" else self.store.get(topic))
 
     # Called by phone.py
-    def answer(self, route, body):
+    def answer(self, route, body, do=None):
         """(HTTP status, JSON object)"""
-        do = self.routes.get(route)
+        do = do or self.routes.get(route)
         if do is None:
             return problem("not_found", "There is no such route.")
         try:
@@ -175,19 +178,30 @@ class Halo:
     def listen(self, body):
         """The events for one page: a generator, or an answer like answer()'s."""
         try:
-            only(body, ("topics",))
-            topics = body["topics"]
+            only(body, ("topics",), ("viewer",))
+            topics, viewer = body["topics"], body.get("viewer")
+            if viewer is not None and (type(viewer) is not str or not VIEWER.fullmatch(viewer)):
+                raise ValueError("viewer")
             if type(topics) is not list or not topics or not all(type(t) is str for t in topics):
                 raise ValueError("topics")
             if unknown := sorted(set(topics) - set(self.hub.topics())):
                 return problem("unavailable", "Not offered on this PC: " + ", ".join(t[:20] for t in unknown[:5]))
-            return self.hub.listen(topics)
+            return self.hub.listen(topics, viewer=viewer)
         except Busy:
             return problem("busy", "Too many pages are listening.")
         except (ValueError, TypeError) as e:
             return problem("bad_request", f"Not understood: {e}")
 
     # Parts
+    def _dropped(self):
+        """A device lost its right: end what it may hold. Events and sound look for themselves."""
+        self.lease.choose(None, None)
+        if self.srv.mouse:
+            self.srv.mouse.release()
+        if self.srv.video:
+            for s in self.srv.video.sessions():
+                self.srv.video.stop(s.viewer)
+
     def _need(self, part, why):
         if not part:
             raise Problem("unavailable", why)
@@ -279,7 +293,7 @@ class Halo:
         def can(part, why):     # noqa: E306
             return dict(available=bool(part), why=None if part else why)
         return dict(
-            version=VERSION, boot=self.hub.boot, topics=self.hub.topics(), routes=sorted([*self.routes, "events"]),
+            version=VERSION, boot=self.hub.boot, topics=self.hub.topics(), routes=sorted([*self.routes, *ROUTES, "events"]),
             can=dict(input=can(srv.mouse, no), apps=can(srv.apps, no), window_streams=can(srv.popouts, no),
                      media=can(self.media, "Sound was not allowed on this PC."), mixer=can(srv.mixer, "Sound was not allowed on this PC."),
                      sound=can(srv.sound, "Sound was not allowed on this PC."), clipboard=can(srv.clip, "The clipboard was not allowed on this PC."),
@@ -389,7 +403,9 @@ class Halo:
         only(e, ("viewer", "slot", "measures"))
         if type(e["slot"]) is not int or e["slot"] not in SLOTS:
             raise ValueError("slot")
-        return self.health.report(e["viewer"], e["slot"], e["measures"])
+        now = self.lease.state()
+        chosen = self.srv.desk.asked.selected if now["viewer"] != e["viewer"] else lambda slot: slot == now["slot"]
+        return self.health.report(e["viewer"], e["slot"], e["measures"], chosen)
 
     def do_input__select(self, e):
         only(e, ("viewer", "slot"), ("hand",))
@@ -529,11 +545,20 @@ def handle(request, path):
         size = int(request.headers["Content-Length"])
         if not 0 < size <= LONGEST:
             raise ValueError
-        body = json.loads(request.rfile.read(size), parse_constant=lambda _: 1 / 0)
+        body = json.loads(request.body(size), parse_constant=lambda _: 1 / 0)
     except (ValueError, TypeError, ZeroDivisionError, RecursionError):
         status, body = problem("bad_request", "Not JSON, or too long.")
         return request.reply(json.dumps(body).encode(), status)
     route = path[len(PREFIX):]
+    if route in ROUTES:
+        cookies = []
+
+        def pair(e):
+            made, cookie = halo.pairing.answer(route, e, request.headers)
+            cookies.extend([cookie] if cookie else [])
+            return made
+        status, body = halo.answer(route, body, pair)
+        return request.reply(json.dumps(body).encode(), status, **({"Set-Cookie": cookies[0]} if cookies else {}))
     if route != "events":
         status, body = halo.answer(route, body)
         return request.reply(json.dumps(body).encode(), status)
@@ -549,6 +574,8 @@ def handle(request, path):
         request.wfile.write(json.dumps(dict(topic="hello", version=VERSION, boot=halo.hub.boot)).encode() + b"\n")
         request.wfile.flush()
         for item in made:
+            if not request.known():      # it was unpaired meanwhile
+                break
             request.wfile.write(json.dumps(item or dict(topic="beat")).encode() + b"\n")
             request.wfile.flush()
     except OSError:

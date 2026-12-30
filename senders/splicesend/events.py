@@ -10,6 +10,7 @@ import time
 
 MOST = 4         # subscribers at once
 GATHER = .1      # seconds to wait after a poke, because changes come in groups
+SETTLED = 30     # seconds. An older one may make room, as its phone may be long gone without a word
 
 
 class Busy(Exception):
@@ -63,7 +64,7 @@ class Hub:
         return now and dict(topic=topic, seq=now[0], at=round(now[3] * 1000), data=now[2])
 
     def _wanted(self, topic):
-        return any(topic in s for s in self._subs)
+        return any(topic in s._topics for s in self._subs)
 
     def _poll(self, topic):
         read, every = self._sources[topic]
@@ -84,25 +85,32 @@ class Hub:
             if poked:
                 time.sleep(GATHER)
 
-    def listen(self, topics, beat=5.0):
-        """An iterator that gives items for ever, and None after `beat` seconds without one. close() it."""
+    def listen(self, topics, beat=5.0, viewer=None):
+        """An iterator that gives items for ever, and None after `beat` seconds without one. close() it.
+        viewer: a page that names itself has one, so its next one takes the place of the one before."""
         mine = frozenset(topics)
         with self._cond:
+            for old in [s for s in self._subs if viewer and s.viewer == viewer]:
+                old.close()
             if len(self._subs) >= MOST:
-                raise Busy
-            self._subs.append(mine)
+                if time.monotonic() - self._subs[0].began < SETTLED:
+                    raise Busy
+                self._subs[0].close()
+            made = Listener(self, mine, beat, viewer)
+            self._subs.append(made)
             for topic in mine & set(self._sources):
                 if topic not in self._running:
                     self._running.add(topic)
                     self._now.pop(topic, None)      # it was not kept up to date while nobody listened
                     threading.Thread(target=self._poll, args=(topic,), name="halo " + topic, daemon=True).start()
-        return Listener(self, mine, beat)
+        return made
 
 
 class Listener:
     """One subscriber. A class and not a generator, because closing a generator that never began runs nothing."""
 
-    def __init__(self, hub, topics, beat):
+    def __init__(self, hub, topics, beat, viewer=None):
+        self.viewer, self.began = viewer, time.monotonic()
         self._hub, self._topics, self._beat, self._seen, self._ready, self._open = hub, topics, beat, {}, [], True
 
     def __iter__(self):
@@ -115,8 +123,10 @@ class Listener:
     def __next__(self):
         if not self._ready:
             with self._hub._cond:
-                self._hub._cond.wait_for(self._news, self._beat)
+                self._hub._cond.wait_for(lambda: not self._open or self._news(), self._beat)
                 self._ready = sorted((self._hub._now[t][0], t) for t in self._news())
+        if not self._open:          # another one took its place
+            raise StopIteration
         if not self._ready:
             return None
         _, topic = self._ready.pop(0)
@@ -128,5 +138,5 @@ class Listener:
         with self._hub._cond:
             if self._open:
                 self._open = False
-                self._hub._subs.remove(self._topics)
+                self._hub._subs.remove(self)
                 self._hub._cond.notify_all()
