@@ -26,6 +26,10 @@ class Client:
         self.gate, self.seen = gate, []
 
     async def query(self, text):
+        if not isinstance(text, str):
+            (m,) = [m async for m in text]
+            Client.sent = m["message"]["content"]
+            text = Client.sent[-1]["text"]
         self.calls = json.loads(text)
 
     async def receive_response(self):
@@ -139,6 +143,21 @@ class AgentRunTest(unittest.TestCase):
         self.until(run, "needs you")
         self.crew.ask({"do": "stop", "id": run.id})
         self.until(run, "stopped")
+
+    def test_a_picture_goes_with_the_words(self):
+        import base64
+        pic = base64.b64encode(b"\xff\xd8\xff1").decode()
+        start = {"do": "start", "folder": 0, "name": "work", "text": "[]"}
+        run = self.crew.runs[self.crew.ask({**start, "pic": pic, "screen": 'PC 1"\n'})["id"]]
+        self.until(run, "finished")
+        self.assertEqual([b["type"] for b in Client.sent], ["text", "image", "text"])
+        self.assertIn('"PC 1"', Client.sent[0]["text"])
+        self.assertEqual(Client.sent[1]["source"]["data"], pic)
+        big = base64.b64encode(b"\xff\xd8\xff"+bytes(agentrun.PICTURE)).decode()
+        for bad in ({"pic": "!"}, {"pic": 5}, {"pic": base64.b64encode(b"<svg>").decode()}, {"pic": big}, {"pic": pic, "screen": None}):
+            with self.assertRaises(ValueError, msg=str(bad)[:40]):
+                self.crew.ask({**start, "screen": "x", **bad})
+        self.assertEqual(len(self.crew.runs), 1)
 
     def test_three_at_most(self):
         for _ in range(3):

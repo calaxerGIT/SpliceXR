@@ -362,7 +362,7 @@ class Phone(Handler):
             return self.reply(json.dumps({"why": why}).encode(), 403)
         try:
             size = int(self.headers["Content-Length"])
-            if not 0 < size <= (24000 if self.path == "/agents" else 512):
+            if not 0 < size <= (900_000 if self.path == "/agents" else 512):
                 raise ValueError
             e = json.loads(self.rfile.read(size))
             if self.path == "/agents":
