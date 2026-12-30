@@ -71,7 +71,9 @@ export function terrain(scene, grid, material) {
     let most=0
     for (const [a,b,c,r] of burnt) {
       const d=Math.hypot(x-a,y-b,z-c)-r
-      if (d<1.4) most=Math.max(most,d<.35 ? .55+.45*Math.max(0,1+d/r) : 1-(d-.35)/1.05)
+      if (d>r*.8+1.4) continue
+      const way=Math.atan2(z-c,x-a), ray=Math.max(0,Math.sin(way*5+a*3)*.6+Math.sin(way*11+c*5)*.5)*r*.8      // soot thrown outwards in streaks
+      if (d<1.4+ray) most=Math.max(most,d<.35 ? .55+.45*Math.max(0,1+d/r) : 1-(d-.35)/(1.05+ray))
     }
     return Math.min(1,most)
   }

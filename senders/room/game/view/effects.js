@@ -1,11 +1,15 @@
 import * as T from './three.module.min.js'
+import {glare} from './shapes.js'
 
-// Pooled, instanced and unlit: at most three draw calls for all particles, plus one for each ring. Nothing is
+// Pooled, instanced and unlit: at most three draw calls for all particles, one for all tracers, plus one for each ring. Nothing is
 // created during play. A skin says what each moment looks like.
-// burst: {kind: 'chip' | 'smoke' | 'spark', count, colours, speed, up, size, life, fall, drag, grow, flash}
+// burst: {kind: 'chip' | 'smoke' | 'spark', count, colours, speed, up, size, life, fall, drag, grow, flash, drift}. Wind carries smoke along, and
+// sparks by their `drift`. Chips bounce, slide and come to rest on the ground.
+// light: {colour, reach, life, power}, one moving light for the ground and the models, without the cost of a real one
 // ring: {colour, from, to, life}     glow: {colour, size}, a halo that follows a shot
-const POOL={chip:110,smoke:110,spark:130}
-export function effects(scene, table, calm) {
+const POOL={chip:120,smoke:150,spark:180}, TRAILS=8, LINKS=40
+/** world: {solid(x, y, z), wind(), camera} */
+export function effects(scene, table, calm, world) {
   const live={}, draw={}
   let share=1
   function cloud(kind, additive) {             // flat dots that always face the camera
@@ -45,7 +49,7 @@ export function effects(scene, table, calm) {
     scene.add(mesh)
     return {
       put(n,p,s,alpha) {
-        mesh.setMatrixAt(n,m.compose(at.set(p.x,p.y,p.z),q.setFromEuler(e.set(p.turn+p.t*p.spin,p.turn*2+p.t*p.spin*.7,0)),size.setScalar(s*Math.min(1,alpha*3))))
+        mesh.setMatrixAt(n,m.compose(at.set(p.x,p.y,p.z),q.setFromEuler(e.set(p.turn+p.angle,p.turn*2+p.angle*.7,0)),size.setScalar(s*Math.min(1,alpha*3))))
         mesh.setColorAt(n,c.setRGB(p.r,p.g,p.b))
       },
       done(n) {
@@ -61,7 +65,7 @@ export function effects(scene, table, calm) {
   draw.spark=cloud('spark',true)
   const next={}
   for (const kind in POOL) {
-    live[kind]=Array.from({length:POOL[kind]},()=>({x:0,y:0,z:0,r:0,g:0,b:0,vx:0,vy:0,vz:0,t:0,life:0,size:0,fall:0,drag:0,grow:0,turn:0,spin:0}))
+    live[kind]=Array.from({length:POOL[kind]},()=>({x:0,y:0,z:0,r:0,g:0,b:0,vx:0,vy:0,vz:0,t:0,life:0,size:0,fall:0,drag:0,grow:0,turn:0,spin:0,angle:0,drift:0}))
     next[kind]=0
   }
   const flat=new T.RingGeometry(.86,1,48).rotateX(-Math.PI/2)
@@ -72,6 +76,61 @@ export function effects(scene, table, calm) {
     return r
   })
   const paint=new T.Color(), halo={x:0,y:0,z:0,r:0,g:0,b:0}
+  // Tracers: a ribbon behind every shot that always turns its broad side to the camera. All of them are one mesh.
+  const tape=new T.BufferGeometry(), at=new Float32Array(TRAILS*LINKS*6), ink=new Float32Array(TRAILS*LINKS*8), order=[]
+  for (let t=0;t<TRAILS;t++) for (let k=0;k<LINKS-1;k++) { const a=(t*LINKS+k)*2; order.push(a,a+1,a+2,a+2,a+1,a+3) }
+  tape.setAttribute('position',new T.BufferAttribute(at,3).setUsage(T.DynamicDrawUsage))
+  tape.setAttribute('color',new T.BufferAttribute(ink,4).setUsage(T.DynamicDrawUsage))
+  tape.setIndex(order)
+  const ribbon=new T.Mesh(tape,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,toneMapped:false,fog:false}))
+  ribbon.frustumCulled=ribbon.visible=false
+  ribbon.renderOrder=3
+  scene.add(ribbon)
+  const trails=Array.from({length:TRAILS},()=>({id:null,n:0,fade:0,p:new Float32Array(LINKS*3),r:1,g:1,b:1,wide:.1}))
+  const along=new T.Vector3(), look=new T.Vector3()
+  function trace(dt,shots) {
+    for (const s of shots) {
+      if (trails.some(t=>t.id===s.id)) continue
+      const t=trails.find(t=>!t.fade && t.id===null), glow=table[s.weapon]?.glow
+      if (!t || !glow) continue
+      paint.set(glow.colour)
+      Object.assign(t,{id:s.id,n:0,fade:1,r:paint.r,g:paint.g,b:paint.b,wide:glow.size*.07})
+    }
+    let any=false
+    trails.forEach((t,index)=>{
+      const s=t.id!==null && shots.find(s=>s.id===t.id), base=index*LINKS
+      if (s) {
+        t.p.copyWithin(3,0,(LINKS-1)*3)
+        t.p.set([s.x,s.y,s.z])
+        t.n=Math.min(LINKS,t.n+1)
+      } else { t.id=null; t.fade=Math.max(0,t.fade-dt*2.2) }
+      if (t.fade) any=true
+      for (let k=0;k<LINKS;k++) {
+        const j=Math.min(k,Math.max(0,t.n-1))*3, i=(base+k)*6, c=(base+k)*8, next=Math.min(j+3,Math.max(0,t.n-1)*3), last=Math.max(0,j-3)
+        const x=t.p[j], y=t.p[j+1], z=t.p[j+2], wide=t.fade ? t.wide*(1-k/LINKS*.7) : 0
+        along.set(t.p[last]-t.p[next],t.p[last+1]-t.p[next+1],t.p[last+2]-t.p[next+2])
+        look.set(world.camera.position.x-x,world.camera.position.y-y,world.camera.position.z-z)
+        along.cross(look).normalize().multiplyScalar(wide*Math.max(1,look.length()*.045))      // never thinner than a pixel or two from afar
+        at[i]=x+along.x; at[i+1]=y+along.y; at[i+2]=z+along.z
+        at[i+3]=x-along.x; at[i+4]=y-along.y; at[i+5]=z-along.z
+        const a=t.fade*(1-k/LINKS)**1.5*.9
+        for (const o of [0,4]) { ink[c+o]=t.r; ink[c+o+1]=t.g; ink[c+o+2]=t.b; ink[c+o+3]=a }
+      }
+    })
+    ribbon.visible=any
+    if (any) tape.attributes.position.needsUpdate=tape.attributes.color.needsUpdate=true
+  }
+  // The one light: the newest flash while it lasts, or else the first shot in the air.
+  const flare={t:1,life:0,reach:1,power:0,colour:new T.Color()}
+  function shine(dt,shots) {
+    flare.t+=dt
+    const left=flare.life ? 1-flare.t/flare.life : 0, s=shots[0], glow=s && table[s.weapon]?.glow
+    if (left>0) glare.tint.value.copy(flare.colour).multiplyScalar(flare.power*left*left)
+    else if (glow) {
+      glare.at.value.set(s.x,s.y,s.z,6)
+      glare.tint.value.set(glow.colour).multiplyScalar(.9)
+    } else glare.tint.value.setRGB(0,0,0)
+  }
   let turn=0
   function burst(b,at) {
     if (b.flash && calm()) return              // Reduce Motion: no flashes
@@ -81,13 +140,18 @@ export function effects(scene, table, calm) {
       const a=Math.random()*Math.PI*2, y=Math.random()*2-1, s=Math.sqrt(1-y*y), v=b.speed*(.35+.65*Math.random())
       paint.set(b.colours[Math.floor(Math.random()*b.colours.length)])
       Object.assign(p,{x:at.x,y:at.y,z:at.z,r:paint.r,g:paint.g,b:paint.b,vx:Math.cos(a)*s*v,vy:y*v+(b.up||0),vz:Math.sin(a)*s*v,t:0,life:b.life*(.6+.4*Math.random()),
-        size:b.size*(.7+.6*Math.random()),fall:b.fall||0,drag:b.drag||0,grow:b.grow||0,turn:Math.random()*6,spin:calm() ? 0 : 4+Math.random()*10})
+        size:b.size*(.7+.6*Math.random()),fall:b.fall||0,drag:b.drag||0,grow:b.grow||0,turn:Math.random()*6,angle:0,spin:calm() ? 0 : 4+Math.random()*10,drift:b.drift ?? (kind==='smoke' ? 1 : 0)})
     }
   }
   function play(name,at) {
     const e=table[name]
     if (!e) return
     for (const b of e.bursts||[]) burst(b,at)
+    if (e.light && !calm()) {
+      Object.assign(flare,{t:0,life:e.light.life,reach:e.light.reach,power:e.light.power})
+      flare.colour.set(e.light.colour)
+      glare.at.value.set(at.x,at.y+.6,at.z,e.light.reach)
+    }
     if (e.ring) {
       const r=rings[turn=(turn+1)%rings.length]
       r.position.copy(at)
@@ -96,7 +160,10 @@ export function effects(scene, table, calm) {
       r.visible=true
     }
   }
-  function tick(dt,shot) {                     // shot: what a halo follows this frame, or nothing
+  function tick(dt,shots) {                    // shots: what halos and tracers follow
+    const wind=world.wind()
+    trace(dt,shots)
+    shine(dt,shots)
     for (const kind in POOL) {
       let n=0
       for (const p of live[kind]) {
@@ -106,11 +173,19 @@ export function effects(scene, table, calm) {
         if (part>=1) continue
         const keep=Math.max(0,1-p.drag*dt)
         p.vx*=keep; p.vz*=keep; p.vy=p.vy*keep-p.fall*dt
-        p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt
-        if (kind!=='spark' || n<POOL.spark-1) draw[kind].put(n++,p,p.size*(1+p.grow*part),1-part*part)
+        const carried=p.drift*dt*Math.min(1,p.t*2)*.45
+        p.x+=p.vx*dt+wind.x*carried; p.y+=p.vy*dt; p.z+=p.vz*dt+wind.z*carried
+        p.angle+=p.spin*dt
+        if (kind==='chip' && p.fall && world.solid(p.x,p.y,p.z)) {          // bounce with some loss, then lie still
+          p.x-=p.vx*dt; p.y-=p.vy*dt; p.z-=p.vz*dt
+          if (Math.abs(p.vy)<1.6) { p.vx*=.5; p.vz*=.5; p.vy=0; if (Math.hypot(p.vx,p.vz)<.4) p.fall=p.spin=p.vx=p.vz=0 }
+          else { p.vy*=-.38; p.vx*=.62; p.vz*=.62; p.spin*=.6 }
+        }
+        if (kind!=='spark' || n<POOL.spark-TRAILS) draw[kind].put(n++,p,p.size*(1+p.grow*part),1-part*part)
       }
-      const glow=kind==='spark' && shot && table[shot.weapon]?.glow
-      if (glow) {
+      if (kind==='spark') for (const shot of shots.slice(0,TRAILS)) {
+        const glow=table[shot.weapon]?.glow
+        if (!glow) continue
         paint.set(glow.colour)
         Object.assign(halo,{x:shot.x,y:shot.y,z:shot.z,r:paint.r,g:paint.g,b:paint.b})
         draw.spark.put(n++,halo,glow.size,.9)
@@ -128,8 +203,12 @@ export function effects(scene, table, calm) {
   function clear() {
     for (const kind in POOL) for (const p of live[kind]) p.t=p.life=0
     rings.forEach(r=>{r.visible=false})
+    for (const t of trails) { t.id=null; t.fade=0 }
+    ribbon.visible=false
+    flare.life=0
+    glare.tint.value.setRGB(0,0,0)
   }
-  return {play,tick,clear,live,set share(value){share=value},dispose(){for (const kind in draw) draw[kind].dispose()}}
+  return {play,tick,clear,live,get busy(){return ribbon.visible || flare.t<flare.life || Object.values(live).some(list=>list.some(p=>p.life>0))},set share(value){share=value},dispose(){for (const kind in draw) draw[kind].dispose()}}
 }
 
 // Quality steps, best first: [level, pixel ratio]. It only ever goes down, so it cannot swing back and forth.

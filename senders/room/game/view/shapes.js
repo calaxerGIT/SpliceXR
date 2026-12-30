@@ -12,6 +12,7 @@ export function meld(parts, material, finishes={}, bones=null) {
     shape.computeBoundingBox()
     const middle=shape.boundingBox.getCenter(new T.Vector3()), half=shape.boundingBox.getSize(new T.Vector3()).multiplyScalar(.5)
     const g=shape.clone(), first=position.length/3, look=finishes[paint]||[.6,0,0]
+    if (coarse && !look[2] && half.length()*Math.max(...size.map(Math.abs))<coarse) { g.dispose(); shape.dispose(); continue }      // too small to see from afar
     g.applyMatrix4(m)
     solids.push({from:first,to:first+g.attributes.position.count,back:m.clone().invert().elements,middle,half,centre:middle.clone().applyMatrix4(m),reach:half.length()*Math.max(...size.map(Math.abs))})
     for (const n of g.attributes.position.array) position.push(n)
@@ -89,11 +90,11 @@ function enclosed(position, normal, finish, solids) {
 }
 
 // Models seen from far away are built from the same parts with far fewer triangles.
-let coarse=false
-export const isCoarse=()=>coarse
-export function simpler(make) {
-  coarse=true
-  try { return make() } finally { coarse=false }
+let coarse=0
+export const isCoarse=()=>!!coarse
+export function simpler(make,least=.05) {     // least: parts smaller than this are left out
+  coarse=least
+  try { return make() } finally { coarse=0 }
 }
 
 /** A box with rounded edges that light runs smoothly over. `top` makes it narrower upwards. */
@@ -145,14 +146,21 @@ export function loft(rings, folds=0, around=12, between=2) {
   return g
 }
 
+/** One light for flashes and tracers that every material reads: where it is, how far it reaches, and its colour. Black is off. */
+export const glare={at:{value:new T.Vector4(0,-99,0,1)},tint:{value:new T.Color(0,0,0)}}
+export const GLARE='uniform vec4 glareAt;uniform vec3 glareTint;\nvec3 lit(vec3 p){float k=max(0.,1.-distance(p,glareAt.xyz)/glareAt.w);return glareTint*k*k;}'
+export function lamp(uniforms) { uniforms.glareAt=glare.at; uniforms.glareTint=glare.tint }
+
 /** The one material for models: vertex colours, roughness, metal, glow and cloth, with a Fresnel edge in the given colour. */
 export function paint(rim=0, strength=0) {
   const material=new T.MeshStandardMaterial({vertexColors:true}), colour={value:new T.Color(rim).multiplyScalar(strength)}
   material.onBeforeCompile=s=>{
     s.uniforms.rim=colour
+    lamp(s.uniforms)
     s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 finish;varying vec4 look;varying vec3 spot;varying float sky;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\nlook=finish;spot=position;{vec3 o=normal;\n#ifdef USE_INSTANCING\no=mat3(instanceMatrix)*o;\n#endif\nsky=normalize(mat3(modelMatrix)*o).y;}')
     s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
+      ${GLARE}
       uniform vec3 rim;varying vec4 look;varying vec3 spot;varying float sky;float grime,relief,rubbed;
       float speck(vec3 p){return fract(sin(dot(p,vec3(12.99,78.23,37.72)))*43758.55);}
       float dirt(vec3 p){vec3 i=floor(p),f=fract(p);f*=f*(3.-2.*f);vec2 e=vec2(0.,1.);
@@ -183,7 +191,7 @@ export function paint(rim=0, strength=0) {
       .replace('#include <normal_fragment_maps>',`{vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition),r1=cross(py,normal),r2=cross(normal,px);float k=dot(px,r1);
         vec3 lean=sign(k)*(dFdx(relief)*r1+dFdy(relief)*r2)*.014;normal=normalize(abs(k)*normal-lean);}`)
       .replace('#include <aomap_fragment>','reflectedLight.indirectDiffuse*=look.w;reflectedLight.indirectSpecular*=look.w*look.w;')
-      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=rim*look.w*max(0.,sky*.5+.5)*pow(1.-saturate(dot(normal,normalize(vViewPosition))),4.)+vColor*max(0.,look.z);')
+      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=rim*look.w*max(0.,sky*.5+.5)*pow(1.-saturate(dot(normal,normalize(vViewPosition))),4.)+vColor*max(0.,look.z)+diffuseColor.rgb*lit((vec4(-vViewPosition,0.)*viewMatrix).xyz+cameraPosition);')
   }
   return material
 }

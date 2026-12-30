@@ -1,19 +1,33 @@
 // All coordinates are filtered CSS pixels. Never sample the opening fingers.
 export function controls(view) {
-  let drag, lastSeen, armed = false
+  let drag, pair, lastSeen, armed = false
   const cancel = () => {
-    drag = null
+    drag = pair = null
     armed = false
     view.preview(null)
     view.steer?.(null)
   }
+  // Two fingers on the view: apart is nearer, together is farther, and both sliding moves the view.
+  const spread = () => { const [a, b] = Object.values(pair); return {x: (a.x+b.x)/2, y: (a.y+b.y)/2, far: Math.max(20, Math.hypot(a.x-b.x, a.y-b.y))} }
   function begin(id, x, y, t) {
+    if (drag && !pair && id !== 'hand' && drag.id !== 'hand' && view.pinch && !['actor', 'stick'].includes(drag.hit) && typeof drag.hit !== 'function') {
+      pair = {[drag.id]: {x: drag.now?.x ?? drag.x, y: drag.now?.y ?? drag.y}, [id]: {x, y}}
+      drag.moved = true
+    }
     if (drag) return
     const hit = view.hit(x, y)
     drag = {id, x, y, t, hit, samples: [], moved:false}
   }
   function move(id, x, y, t) {
+    if (pair) {
+      if (!pair[id]) return
+      const was = spread()
+      Object.assign(pair[id], {x, y})
+      const now = spread()
+      return view.pinch(was.far/now.far, now.x, now.y, now.x-was.x, now.y-was.y)
+    }
     if (drag?.id !== id) return
+    drag.now = {x, y}
     const dx = x - drag.x, dy = y - drag.y
     const distance = Math.hypot(dx, dy)
     if (drag.hit === 'stick') view.steer(x, y)
@@ -45,6 +59,7 @@ export function controls(view) {
     }
   }
   function end(id, t) {
+    if (pair) { if (pair[id]) cancel(); return }
     if (drag?.id !== id) return
     const {samples, hit, moved, t:start} = drag
     cancel()

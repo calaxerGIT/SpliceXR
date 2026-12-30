@@ -1,10 +1,11 @@
 // 2030 warfare: a training range on bright floating islands, seen through a tactical display. Looks, words and sounds only, all original.
 import * as T from '../../three.module.min.js'
-import {detail,isCoarse,loft,meld,paint,rig,soft} from '../../shapes.js'
+import {horizon} from './horizon.js'
+import {GLARE,detail,isCoarse,lamp,loft,meld,paint,rig,soft} from '../../shapes.js'
 
 const TEAM=[{main:0x2c5590,light:0x5cc4e0,css:'#7fc0ea'},{main:0xa8401f,light:0xf0a040,css:'#f08a60'}]
 const ARMOUR=0x4a5560, DARK=0x1d252d, STEEL=0x8b98a3, AMBER=0xffb52e
-const box=(...a)=>new T.BoxGeometry(...a), tube=(a,b,h,n=8)=>new T.CylinderGeometry(a,b,h,isCoarse() ? Math.max(5,n>>1) : n), ball=(r,...a)=>new T.SphereGeometry(r,...a)
+const box=(...a)=>new T.BoxGeometry(...a), tube=(a,b,h,n=8)=>new T.CylinderGeometry(a,b,h,isCoarse() ? Math.max(5,n>>1) : n), ball=(r,a=32,b=16,...c)=>new T.SphereGeometry(r,isCoarse() ? Math.max(6,a*.5) : a,isCoarse() ? Math.max(4,b*.5) : b,...c)
 // Roughness, metalness and glow by colour. Everything else is matt cloth and plastic.
 const PLATE=0x62656a, BLACK=0x24272b, VEST=0x5d5746, STRAP=0x3b392f, CAMO=0x4a4d3a, WOOL=0x202226, GLOVE=0x1a1c1f, LEAF=0x474d36, LEAF2=0x5d5a42, BARK=0x3a332d
 const KIT=0x4b4e41, TUBE=0x50554a, LENS=0x0d1218
@@ -21,7 +22,14 @@ const words={
     tiers:{rocket:['faster, half the wind','bigger, stronger blast'],grenade:['stops rolling away','bigger blast and crater'],mortar:['heavy shell, hardly any wind','two shells'],flak:['wider burst','three shells'],pulse:['throws farther','wider and it hurts'],
       digger:['tunnels 13 m','stronger blast'],breaker:['a third more base damage','double crater'],thermite:['burns 3 turns','wider fire'],seeker:['sees 11 m','turns faster, hits harder'],siege:['faster, no wind','even bigger blast'],salvo:['seven rockets','stronger rockets'],rail:['through 10 m of rock','a third more damage']}},
   take:'Take',lift:'Pick up',place:'Put down',taken:(team,gun)=>team+' has the '+gun,readyBig:'Pull the big gun to aim',
-  wind:'Wind',
+  callsigns:['COBALT','RUST'],
+  hud:{speed:'m/s²',wind:'to',health:'HP',dug:'DUG IN',lock:'LOCK',own:'FRIENDLY',
+    fcs:{el:'ELEVATION',az:'BEARING',rng:'RANGE',tof:'FLIGHT'},
+    flags:{blocked:'SHOT BLOCKED BY TERRAIN',off:'OFF THE MAP',wind:m=>'HIGH WIND DRIFT '+m+' m',masked:'NO LOS'},
+    lay:{open:'Fire control',close:'Stand down',fire:'FIRE',up:'Raise the barrel',down:'Lower the barrel',left:'Turn left',right:'Turn right',more:'More charge',less:'Less charge'}},
+  recon:{open:'Recon drone',spent:'The drone flies once a turn',masked:'MASKED',clear:'CLEAR',sees:(id,far,way,hidden)=>id+' '+far+' m '+way+'° '+(hidden ? 'MASKED' : 'CLEAR')},
+  system:{open:'System',volume:n=>'Volume '+n+'%',quieter:'Quieter',louder:'Louder',follow:'Follow shot',lock:'Camera lock',map:'Map',crt:'Screen filter',on:'on',off:'off',
+    keys:'Arrows aim, − and + charge, Shift fine, Space fires, Esc stands down. WASD walks, 1–9 weapons, Q and E operator, G fire control, R drone, M map, F follow, V lock, C centre, N sound. Wheel or pinch zooms, right drag or two fingers pan.'},
   ready:'Pull the operator to aim',
   waiting:'Opponent is planning',
   flight:'Tracking shot',
@@ -60,96 +68,169 @@ const icons={
   digger:icon('<path d="M3 12l8-5v10zM11 8h9v8h-9M6 10.500v3M8.500 9v6M13 19h7"/>')
 }
 
+const MONO="ui-monospace,'SF Mono',Menlo,Consolas,monospace"
 const css=`
-#sky{background:#101316;--cyan:#ff9a3c;--panel:#101316cc;--edge:#ffffff2e}
-#sky :is(header,footer,output,strong){background:none;border-radius:0;font-family:-apple-system,'Helvetica Neue',Arial,sans-serif}
-#sky button{border-radius:1px;background:var(--panel);border:1px solid var(--edge);color:#eef1f3;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em}
-#sky button[aria-pressed=true]{background:#ff8a1f;border-color:#ffc58a;color:#101316}
-#sky footer button{height:38px;min-width:62px;display:grid;justify-items:center;align-content:center;gap:0;padding:0 2px;font-size:8px}
-#sky nav{gap:3px;top:max(62px,calc(env(safe-area-inset-top) + 60px));transform:none}
-#sky nav button{height:30px;padding:0 8px;font-size:10px}
-#sky footer button[hidden],#sky .grab[hidden]{display:none}
-#sky footer button[data-big]{border-color:#ff8a1f}
-#sky .squad{position:absolute;right:max(8px,env(safe-area-inset-right));top:160px;width:150px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+#sky{background:#0d1114;--cyan:#62d6e8;--amber:#ffb547;--red:#ff6b57;--ink:#e6eef0;--dim:#90a2a9;--panel:#0f1519d9;--edge:#5f757e66;--safeT:max(6px,env(safe-area-inset-top));--safeB:max(6px,env(safe-area-inset-bottom));--safeL:max(8px,env(safe-area-inset-left));--safeR:max(8px,env(safe-area-inset-right));font-family:${MONO};font-variant-numeric:tabular-nums;color:var(--ink)}
+#sky [hidden]{display:none!important}
+#sky :is(header,footer,output,strong){background:none;border-radius:0;font-family:${MONO}}
+#sky button{border-radius:2px;background:var(--panel);border:1px solid var(--edge);color:var(--ink);font:600 11px ${MONO};letter-spacing:0;transition:background .12s,border-color .12s}
+#sky button:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+#sky button[aria-pressed=true]{background:#3c2d10;border-color:var(--amber);color:#ffd894}
+#sky button:active{background:#1d3a42}
+#sky :is(strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:2px;color:var(--ink);font:600 12px ${MONO}}
+#sky aside:not(:empty){border-left:3px solid var(--cyan)}
+#sky header{z-index:1}
+#sky :is(i,aside){z-index:3}
+
+#sky output{left:246px;right:var(--safeR);top:var(--safeT);transform:none;height:42px;box-sizing:border-box;padding:0;gap:0;display:flex;align-items:stretch;background:var(--panel);border:1px solid var(--edge);border-radius:2px;font-size:12px}
+#sky header[hidden]~output{left:var(--safeL)}
+#sky output>div{display:flex;align-items:center;gap:6px;padding:0 10px;border-right:1px solid var(--edge)}
+#sky output>div:last-child{border:0}
+#sky output small{display:block;font-size:10px;font-weight:500;color:var(--dim)}
+#sky output b{font-weight:700}
+#sky output .who{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-width:74px;border-left:3px solid var(--team)}
+#sky output .who b{color:var(--team);font-size:13px}
+#sky output .strip{position:relative;flex:1;min-width:90px;padding:0;overflow:hidden}
+#sky .strip canvas{position:absolute;inset:0;width:100%;height:100%}
+#sky .strip::before{content:"";position:absolute;z-index:1;left:50%;top:0;height:100%;border-left:1px solid var(--cyan);opacity:.55}
+#sky .strip b{position:absolute;z-index:1;left:50%;top:0;transform:translateX(-50%);padding:0 5px;background:#0f1519;color:var(--cyan);font-size:12px;line-height:15px}
+#sky output .clock{position:relative;min-width:30px;justify-content:center;font-size:19px;font-weight:700;color:var(--ink)}
+#sky .clock::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:var(--left,100%);background:var(--now,var(--cyan))}
+#sky .clock.late{--now:var(--red);color:var(--red)}
+#sky .wind .dial{width:20px;height:20px;color:var(--cyan)}
+#sky .wind.high :is(.dial,b){color:var(--amber)}
+
+#sky nav{left:var(--safeL);top:calc(var(--safeT) + 50px);gap:4px;transform:none}
+#sky nav button{height:32px;padding:0 10px;text-align:left}
+#sky nav button.spent{opacity:.5}
+#sky .system{position:absolute;z-index:2;left:calc(var(--safeL) + 118px);top:calc(var(--safeT) + 50px);width:300px;max-height:calc(100% - 70px);overflow:auto;touch-action:pan-y;display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:6px;box-sizing:border-box;background:#0f1519f2;border:1px solid var(--edge);border-radius:2px}
+#sky .system button{height:34px;padding:0 6px}
+#sky .system .row{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;text-align:center;font-size:11px}
+#sky .system .row button{padding:0;font-size:16px}
+#sky .system :is(.help,.rate){grid-column:1/3;margin:2px 2px 0;font:500 10.5px/1.5 ${MONO};color:var(--dim)}
+
+#sky footer{gap:4px;padding:0;bottom:var(--safeB)}
+#sky footer button{position:relative;height:46px;min-width:64px;display:grid;justify-items:center;align-content:center;gap:2px;padding:0 4px 1px;font-size:9px}
+#sky footer svg{width:19px;height:19px;display:block}
+#sky footer .rounds{position:absolute;right:4px;top:2px;font-size:10px;color:var(--cyan)}
+#sky footer button[data-big]{border-color:#9b7a3c}
+#sky footer button[aria-pressed=true] .rounds{color:var(--amber)}
+#sky.testing footer{gap:3px}
+#sky.testing footer button{min-width:0;width:57px;padding:0 1px 1px;font-size:8px;white-space:normal;line-height:1}
+#sky strong{bottom:calc(var(--safeB) + 54px);padding:5px 12px}
+#sky.aiming:not(:has(.peek.drone)) strong,#sky.manual strong{display:none}
+
+#sky .fcs{position:absolute;left:50%;bottom:calc(var(--safeB) + 54px);transform:translateX(-50%);display:grid;grid-template-columns:96px repeat(4,auto);column-gap:14px;align-items:center;padding:5px 12px;background:var(--panel);border:1px solid var(--edge);border-radius:2px;white-space:nowrap;pointer-events:none;font-size:13px}
+#sky .fcs small{display:block;font-size:9.5px;color:var(--dim)}
+#sky .fcs .charge{position:relative;height:22px;border:1px solid var(--edge);background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),#5f757e55 calc(10% - 1px) 10%)}
+#sky .charge u{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#b0782a99,#ffb547cc)}
+#sky .charge b{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;text-shadow:0 0 3px #000,0 0 3px #000}
+#sky .fcs .alert{grid-column:1/-1;margin-top:3px;text-align:center;font-size:11px;font-weight:700;color:var(--cyan)}
+#sky .fcs.bad .alert{color:var(--red)}
+#sky .pad{position:absolute;z-index:1;left:var(--safeL);bottom:var(--safeB);display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,38px);gap:2px}
+#sky .pad button{padding:0;height:38px;font-size:14px;touch-action:none}
+#sky .pad button:nth-child(1){grid-area:1/2}#sky .pad button:nth-child(2){grid-area:2/1}#sky .pad button:nth-child(3){grid-area:2/3}#sky .pad button:nth-child(4){grid-area:3/2}
+#sky .load{position:absolute;z-index:1;right:var(--safeR);bottom:var(--safeB);display:grid;grid-template-columns:52px 52px;gap:4px}
+#sky .load button{height:40px;padding:0;font-size:18px;touch-action:none}
+#sky .load .shoot{grid-column:1/3;height:46px;font-size:15px;font-weight:700;background:#8d2f20;border-color:var(--red);color:#fff}
+#sky .load .leave{grid-column:1/3;height:30px;font-size:11px}
+#sky.manual :is(.stick,.grab,.labopen){display:none}
+
+#sky .lock{position:absolute;left:0;top:0;pointer-events:none;box-sizing:border-box;color:var(--amber);font:700 10px ${MONO};text-align:center;padding-top:100%;line-height:16px;white-space:nowrap;text-shadow:0 0 3px #000,0 0 3px #000;
+ --c:linear-gradient(currentColor,currentColor);background:var(--c) 0 0/28% 2px,var(--c) 0 0/2px 28%,var(--c) 100% 0/28% 2px,var(--c) 100% 0/2px 28%,var(--c) 0 100%/28% 2px,var(--c) 0 100%/2px 28%,var(--c) 100% 100%/28% 2px,var(--c) 100% 100%/2px 28%;background-repeat:no-repeat}
+#sky .tick{position:absolute;left:0;top:0;margin:-17px 0 0 5px;pointer-events:none;font:600 10px ${MONO};color:#d5f4fa;text-shadow:0 0 3px #000,0 0 3px #000}
+#sky .finder{position:absolute;left:0;top:0;margin:16px 0 0 14px;padding:3px 7px;pointer-events:none;white-space:pre;background:var(--panel);border-left:2px solid var(--cyan);font:600 11px ${MONO}}
+#sky .finder.masked{border-color:var(--amber)}
+
+#sky .squad{position:absolute;right:var(--safeR);top:calc(var(--safeT) + 148px);width:150px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
 #sky .squad button{position:relative;height:34px;padding:0 0 5px;font-size:12px;border-color:var(--team);overflow:hidden}
-#sky .squad button[hidden]{display:none}
-#sky .squad button[aria-pressed=true]{background:var(--team);color:#101316;border-color:#fff}
+#sky .squad button[aria-pressed=true]{background:var(--team);color:#0d1114;border-color:#fff}
 #sky .squad button:disabled:not([aria-pressed=true]){opacity:.4}
 #sky .squad u{position:absolute;left:0;bottom:0;height:4px;background:var(--team);text-decoration:none}
-#sky .squad button[aria-pressed=true] u{background:#101316}
-#sky .peek{position:absolute;left:max(6px,env(safe-area-inset-left));top:max(62px,calc(env(safe-area-inset-top) + 60px));width:min(236px,38vw);height:150px;border:2px solid var(--cyan);pointer-events:none;box-shadow:0 2px 12px #000a}
-#sky .peek[hidden]{display:none}
-#sky .peek.off{background:#101316d9}
-#sky .peek b{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;background:#101316cc;font:600 11px Inter,system-ui,sans-serif;text-align:left}
+#sky .squad button[aria-pressed=true] u{background:#0d1114}
+#sky .wrist{position:absolute;right:var(--safeR);top:calc(var(--safeT) + 50px);width:150px;aspect-ratio:5/3;box-sizing:border-box;border:1px solid var(--edge);border-radius:2px;background:#0b1013d9;overflow:hidden;cursor:pointer}
+#sky .wrist canvas{width:100%;height:100%}
+#sky .peek{position:absolute;left:var(--safeL);top:calc(var(--safeT) + 50px);width:min(236px,38vw);height:150px;border:1px solid var(--amber);pointer-events:none}
+#sky .peek.drone{border-color:var(--cyan)}
+#sky .peek.off{background:#0f1519d9}
+#sky .peek b{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;background:#0f1519d0;font:600 11px ${MONO};text-align:left}
 #sky.aiming :is(nav,.tag){visibility:hidden}
-#sky .drop{position:absolute;z-index:2;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));width:96px;height:96px;box-sizing:border-box;display:grid;place-items:center;text-align:center;padding:14px;border:1px solid #ff6a4a;border-radius:50%;background:#160d0bc0;color:#ffb8a6;font:600 13px/1.2 -apple-system,'Helvetica Neue',Arial,sans-serif;pointer-events:none}
-#sky .drop[hidden]{display:none}
-#sky .drop.over{background:#d8402a;color:#fff}
-#sky .stick{position:absolute;z-index:1;left:max(8px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom));width:96px;height:96px;box-sizing:border-box;border:1px solid #ffffff40;border-radius:50%;background:radial-gradient(circle,#10131655 45%,#101316b0);touch-action:none;transition:opacity .2s}
-#sky .stick b{position:absolute;inset:27px;border-radius:50%;background:#ff8a1f;box-shadow:0 0 0 5px #10131680;pointer-events:none}
+#sky .drop{position:absolute;z-index:2;right:var(--safeR);bottom:var(--safeB);width:92px;height:92px;box-sizing:border-box;display:grid;place-items:center;text-align:center;padding:12px;border:1px solid var(--red);border-radius:50%;background:#1a0f0dcc;color:#ffb8a6;font:600 12px/1.2 ${MONO};pointer-events:none}
+#sky .drop.over{background:#c2402c;color:#fff}
+#sky .stick{position:absolute;z-index:1;left:var(--safeL);bottom:var(--safeB);width:96px;height:96px;box-sizing:border-box;border:1px solid #62d6e866;border-radius:50%;background:radial-gradient(circle,#0f151955 45%,#0f1519b0);touch-action:none;transition:opacity .2s}
+#sky .stick b{position:absolute;inset:29px;border-radius:50%;background:#7fa9b3;border:1px solid #d5f4fa;pointer-events:none}
 #sky .stick.off{opacity:.25}
-#sky .grab{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ff8a1f}
-#sky .armory{position:absolute;inset:0;padding:calc(max(6px,env(safe-area-inset-top)) + 52px) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:auto;touch-action:pan-y;background:#101316e8;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;color:#eef1f3}
-#sky .armory[hidden],#sky .armory button[hidden]{display:none}
+#sky .grab{position:absolute;right:var(--safeR);bottom:calc(var(--safeB) + 54px);height:40px;border-color:var(--amber)}
+#sky .labopen{position:absolute;right:var(--safeR);bottom:calc(var(--safeB) + 100px);height:40px;border-color:var(--cyan);color:var(--cyan)}
+
+#sky .mark{position:absolute;left:0;top:0;width:58px;margin:-32px 0 0 -29px;pointer-events:none;color:var(--team);font:700 11px ${MONO};text-align:center;text-shadow:0 0 2px #000,0 0 3px #000,0 0 3px #000}
+#sky .mark u{display:block;height:6px;margin-top:2px;padding:1px;border:1px solid #0d1114;outline:1px solid var(--team);background:#0d1114cc;text-decoration:none}
+#sky .mark u::before{content:"";display:block;height:100%;width:var(--health);background:var(--team)}
+#sky .mark.dug u{outline:2px solid #dfe7ea}
+#sky .mark s{display:block;height:3px;margin-top:2px;width:0;background:var(--amber);box-shadow:0 0 0 1px #0d1114cc}
+#sky .mark:not(.now) s{visibility:hidden}
+#sky .mark::after{content:attr(data-far);display:block;white-space:nowrap;margin:1px -30px 0;font-size:10px;font-weight:600;color:#d5f4fa}
+#sky .mark.now{color:#fff}
+#sky .mark em{position:absolute;left:-20px;right:-20px;bottom:100%;color:#ffd27a;font-size:15px;font-style:normal}
+#sky .mark.base{width:78px;margin-left:-39px}
+#sky .tag{position:absolute;left:0;top:0;width:100px;margin:-14px 0 0 -50px;pointer-events:none;color:var(--team,#fff);font:600 10px ${MONO};text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
+
+#sky .armory{position:absolute;inset:0;padding:calc(var(--safeT) + 52px) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:auto;touch-action:pan-y;background:#0d1114ec;font:600 12px ${MONO}}
 #sky .top{display:flex;align-items:center;gap:8px}
 #sky .top>b{flex:1;font-size:16px}
-#sky .top small{display:block;font-size:11px;font-weight:400;opacity:.8}
-#sky .purse{color:#ff8a1f;font-size:14px}
-#sky .armory .start{background:#ff8a1f;color:#101820}
-#sky .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1;max-height:320px}
-#sky .card{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:8px;border:1px solid var(--edge);border-radius:1px;background:var(--panel)}
-#sky .cards{grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(122px,1fr);max-height:none;min-height:0;overflow-y:auto;touch-action:pan-y}
-#sky .card .perk{color:#ff9a3c}
-#sky.testing footer{gap:3px}
-#sky.testing footer button{min-width:0;width:56px;padding:0 1px;font-size:8px;white-space:normal;line-height:1}
+#sky .top small{display:block;font-size:11px;font-weight:400;color:var(--dim)}
+#sky .purse{color:var(--amber);font-size:14px}
+#sky .armory .start{background:var(--amber);color:#14100a}
+#sky .card{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:8px;border:1px solid var(--edge);border-radius:2px;background:var(--panel)}
+#sky .cards{display:grid;gap:8px;flex:1;grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(122px,1fr);min-height:0;overflow-y:auto;touch-action:pan-y}
+#sky .card .perk{color:var(--amber)}
 #sky .card.locked :is(.name,p){opacity:.6}
 #sky .name{display:flex;align-items:center;gap:6px}
 #sky .name svg{width:22px;height:22px;flex:none}
 #sky .name b{flex:1}
-#sky .level{color:#ff8a1f;letter-spacing:1px}
+#sky .level{color:var(--amber);letter-spacing:1px}
 #sky .card p{margin:0;font-size:11px;font-weight:400}
 #sky .row{display:grid;grid-template-columns:1fr 1.25fr;gap:6px}
 #sky .row button{height:38px;padding:0 4px;font-size:11px}
-#sky header{z-index:1}
-#sky :is(i,aside){z-index:2}
-#sky.packing :is(nav,output,strong,footer,.wrist,.squad,.stick,.grab,.labopen,.lab,.clock,.mark,.tag,.scan){display:none}
-#sky .labopen{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 116px);height:44px;padding:0 12px;background:#ff8a1f;color:#101820}
-#sky .labopen[hidden],#sky .lab[hidden],#sky .lab button[hidden],#sky .lab .drops[hidden]{display:none}
-#sky .lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,calc(100vw - 16px));grid-template-columns:1fr 1fr;box-sizing:border-box;padding:8px;display:grid;gap:5px;max-height:calc(100vh - 12px);overflow:auto;background:#101316f2;border:1px solid var(--edge);border-radius:1px;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;z-index:1}
+#sky.packing :is(nav,output,strong,footer,.wrist,.squad,.stick,.grab,.labopen,.lab,.mark,.tag,.scan,.system,.fcs,.finder){display:none!important}
+#sky .lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,calc(100vw - 16px));grid-template-columns:1fr 1fr;box-sizing:border-box;padding:8px;display:grid;gap:5px;max-height:calc(100vh - 12px);overflow:auto;background:#0f1519f2;border:1px solid var(--edge);border-radius:2px;font:600 12px ${MONO};z-index:2}
 #sky .lab .top{grid-column:1/3}
 #sky .lab .drops{grid-column:1/3;display:flex;gap:4px;align-items:center;margin-top:5px}
 #sky .lab .card .drops button{min-width:0;flex:1;height:36px;padding:0}
 #sky .lab .card{padding:5px 8px;display:grid;grid-template-columns:1fr auto;align-items:center}
 #sky .lab .card button{grid-row:1/3;grid-column:2;min-width:96px}
-#sky .wrist{position:absolute;right:max(8px,env(safe-area-inset-right));top:62px;width:150px;aspect-ratio:5/3;box-sizing:border-box;border:solid #1b1f23;border-width:4px 7px;border-radius:9px;outline:1px solid #ff8a1f99;background:#0a0d10d9;box-shadow:0 -9px 0 -3px #2a2d2c,0 9px 0 -3px #2a2d2c;overflow:hidden;cursor:pointer}
-#sky .wrist canvas{width:100%;height:100%}
-#sky .mark.base{width:74px;margin-left:-37px}
-#sky .tag{position:absolute;left:0;top:0;width:90px;margin:-14px 0 0 -45px;pointer-events:none;color:var(--team,#fff);font:600 10px -apple-system,'Helvetica Neue',Arial,sans-serif;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
-#sky footer svg{width:16px;height:16px;display:block}
-#sky :is(output,strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:1px;color:#eef1f3}
-#sky aside:not(:empty){font-family:-apple-system,'Helvetica Neue',Arial,sans-serif}
-#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px)}
-#sky output{gap:8px}
-#sky output span:nth-child(2){color:inherit;font-size:inherit;line-height:inherit}
-#sky .dial{display:inline-grid;place-items:center;width:24px;height:24px;border:1px solid var(--cyan);border-radius:50%;color:#ff8a1f;font-size:16px;line-height:1}
-#sky .clock{position:absolute;pointer-events:none;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 19px -apple-system,'Helvetica Neue',Arial,sans-serif;
- background:radial-gradient(#101316 60%,transparent 62%),conic-gradient(var(--now,#ff9a3c) var(--left,100%),#ff9a3c30 0)}
-#sky .clock.late{--now:#ff7a50;color:#ffb39a}
-#sky .mark{position:absolute;left:0;top:0;width:54px;margin:-30px 0 0 -27px;pointer-events:none;color:var(--team);font:700 11px -apple-system,'Helvetica Neue',Arial,sans-serif;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
-#sky .mark u{display:block;height:7px;margin-top:2px;padding:1px;border:1px solid var(--team);border-width:1px 2px;background:#101316b0;text-decoration:none}
-#sky .mark u::before{content:"";display:block;height:100%;width:var(--health);background:var(--team)}
-#sky .mark.now{color:#fff}
-#sky .mark em{position:absolute;left:-20px;right:-20px;bottom:100%;color:#ffd27a;font-size:15px;font-style:normal}
-#sky::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 50%,#080c1080)}
+
+#sky::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,transparent 58%,#070a0c70)}
+#sky .crt{position:absolute;inset:0;z-index:2;pointer-events:none;background:repeating-linear-gradient(#0000 0 2px,#00000026 2px 3px),radial-gradient(ellipse at center,transparent 45%,#00000059)}
 #sky .scan{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-#sky .scan b{position:absolute;top:27%;left:50%;transform:translateX(-50%);padding:8px 22px;white-space:nowrap;border:solid var(--team);border-width:1px 0;background:#101316e6;color:var(--team);font:700 19px -apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;animation:show 1.5s both}
-#sky .scan::before{content:"";position:absolute;inset:0 auto 0 0;width:26%;background:linear-gradient(90deg,transparent,var(--team));opacity:.3;animation:sweep .8s ease-in both}
-@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(500%)}}
+#sky .scan b{position:absolute;top:27%;left:50%;transform:translateX(-50%);padding:8px 22px;white-space:nowrap;border:solid var(--team);border-width:1px 0;background:#0f1519e6;color:var(--team);font:700 18px ${MONO};animation:show 1.5s both}
 @keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
-@media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
-@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}#sky .wrist{top:calc(max(6px,env(safe-area-inset-top)) + 108px);width:130px}#sky .squad{top:calc(max(6px,env(safe-area-inset-top)) + 196px);width:130px}#sky .peek{top:calc(max(6px,env(safe-area-inset-top)) + 102px);width:calc(50vw - 40px)}}
-@media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(20% - 5px);min-width:0;padding:0 1px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 98px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 200px)}#sky :is(.stick,.drop){bottom:calc(max(6px,env(safe-area-inset-bottom)) + 142px)}#sky .labopen{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 250px)}#sky nav{top:calc(max(6px,env(safe-area-inset-top)) + 160px)}}
-@media(max-width:410px){#sky output{gap:5px}}
+@media(max-width:719px){
+ #sky output,#sky header[hidden]~output{left:var(--safeL);top:calc(var(--safeT) + 50px)}
+ #sky header[hidden]~output{top:var(--safeT)}
+ #sky output>div{padding:0 7px}
+ #sky output .who{min-width:0}
+ #sky .score{font-size:11px}
+ #sky :is(nav,.wrist,.peek,.system){top:calc(var(--safeT) + 100px)}
+ #sky .wrist,#sky .squad{width:136px}
+ #sky .squad{top:calc(var(--safeT) + 190px)}
+ #sky .peek{width:calc(50vw - 40px)}
+ #sky .system{left:var(--safeL);top:calc(var(--safeT) + 290px);max-height:calc(100% - 420px)}
+}
+@media(max-width:600px){
+ #sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .armory .row button{height:34px}#sky .armory .row{grid-template-columns:1fr}#sky .name b{font-size:11px}
+ #sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}
+ #sky footer button,#sky.testing footer button{width:calc(20% - 4px);min-width:0;padding:0 1px}
+ #sky .fcs{grid-template-columns:70px repeat(4,auto);column-gap:9px;padding:5px 8px;font-size:11px}
+ #sky .fcs .charge b{font-size:11px}
+ #sky :is(strong,.fcs){bottom:calc(var(--safeB) + 102px)}
+ #sky.testing :is(strong,.fcs){bottom:calc(var(--safeB) + 152px)}
+ #sky :is(.stick,.drop,.pad,.load){bottom:calc(var(--safeB) + 166px)}
+ #sky.testing :is(.stick,.drop,.pad,.load){bottom:calc(var(--safeB) + 216px)}
+ #sky .grab{bottom:calc(var(--safeB) + 270px)}#sky.testing .grab{bottom:calc(var(--safeB) + 320px)}
+ #sky .labopen{bottom:calc(var(--safeB) + 316px)}#sky.testing .labopen{bottom:calc(var(--safeB) + 366px)}
+}
+@media(max-width:430px){#sky output .strip{min-width:60px}#sky .windfrom,#sky .wind small{display:none}}
 `
 
 const SKY={high:0x6b7780,middle:0xa8a493,low:0xd6c5a3,under:0xa1937b}     // a hazy, dusty afternoon
@@ -213,7 +294,7 @@ function backdrop(scene, renderer) {
     [new T.IcosahedronGeometry(r,1),0xffffff,[x,y*.7,z],[0,0,0],[1,.72,.85]]),null).geometry
   const shade=puff.attributes.color, top=new T.Color(0xd3c8b2), base=new T.Color(0x978b78), mixed=new T.Color()
   for (let i=0;i<shade.count;i++) mixed.lerpColors(base,top,T.MathUtils.smoothstep(puff.attributes.position.getY(i),-.6,.45)).toArray(shade.array,i*3)
-  const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93,toneMapped:false}),20)
+  const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93,toneMapped:false}),13)
   const ring=new T.Group(), m=new T.Matrix4(), q=new T.Quaternion(), up=new T.Vector3(0,1,0)
   for (let i=0;i<clouds.count;i++) {
     const a=i*2.39996, below=i%3===0, r=below ? 30+i*2 : 78+(i*37%30), size=below ? 5+i%4 : 4+(i*13%6)
@@ -223,14 +304,17 @@ function backdrop(scene, renderer) {
   clouds.frustumCulled=false
   ring.add(clouds)
   scene.add(ring)
+  const far=horizon(scene)
   return {
-    move(camera,dt) {
+    move(camera,dt,wind) {
       dome.position.copy(camera.position)
+      far.move(dt,wind)
       ring.rotation.y+=dt*.004
     },
     level(name) {
       sun.castShadow=name!=='low'
       hemisphere.intensity=LIGHT[name].sky
+      far.level(name,renderer.getPixelRatio())
       scene.environment=name==='low' ? null : map.texture
       scene.traverse(o=>{if (o.material?.isMeshStandardMaterial) o.material.envMapIntensity=LIGHT[name].map})
       renderer.shadowMap.needsUpdate=true
@@ -254,11 +338,13 @@ function ground() {
     material.customProgramCacheKey=()=>'ground '+level
     material.onBeforeCompile=s=>{
       if (fine) s.uniforms.detail={value:textures.detail}
+      lamp(s.uniforms)
       s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth,ao,burn;attribute vec3 way;varying vec3 baked;varying vec3 trod;varying vec3 at;varying vec3 up;')
         .replace('#include <begin_vertex>','#include <begin_vertex>\nbaked=vec3(depth,ao,burn);trod=way;at=position;up=normal;')
       s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
         ${fine ? '#define FINE\nuniform sampler2DArray detail;' : ''}
         ${pbr ? '#define SHINE' : ''}
+        ${GLARE}
         varying vec3 baked;varying vec3 trod;varying vec3 at;varying vec3 up;float open,worn,layer,paved;vec3 side;
         float dots(vec3 p){return fract(sin(dot(floor(p),vec3(12.99,78.23,37.72)))*43758.55);}
         float wave(vec3 p){return sin(p.x*1.3+sin(p.z*.9)*1.4)*.5+sin(p.z*1.7+p.x*.6)*.5;}
@@ -314,6 +400,7 @@ function ground() {
         c=mix(c,sandy,drift);worn=mix(worn,.98,drift);
         c=mix(c,vec3(.045,.036,.032),burnt*.9);worn=mix(worn,1.,burnt);
         diffuseColor.rgb=c*mix(.82,1.,baked.y);`)
+        .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=diffuseColor.rgb*lit(at);')
         .replace('#include <roughnessmap_fragment>','float roughnessFactor=worn;')
         .replace('#include <normal_fragment_maps>',!fine ? '' : 'normal=normalize((viewMatrix*vec4(normalize(up)+lean*(1.2-.5*drift),0.)).xyz);')
         .replace('#include <aomap_fragment>',`reflectedLight.indirectDiffuse*=open*open${level==='medium' ? '*vec3(4.6,4.7,4.8)' : ''};     // medium: stands in for the light of the sky picture
@@ -351,7 +438,7 @@ function pieces() {
     g.computeVertexNormals()
     return g
   }
-  const crown=(size,x,y,r,fine=2)=>[leaves(r,fine),size%3 ? LEAF : LEAF2,[x,y,size%2 ? r*.35 : -r*.4],[size,size*2,0],[1,.8,1]]
+  const crown=(size,x,y,r,fine=1)=>[leaves(r,fine),size%3 ? LEAF : LEAF2,[x,y,size%2 ? r*.35 : -r*.4],[size,size*2,0],[1,.8,1]]
   return {
     wall:[...wall,...stripes],
     vent:[...wall,[soft(1.1,.8,.1,.03),DARK,[0,-1.25,.34]],...[0,1,2,3].map(i=>[box(1,.06,.12),STEEL,[0,-.98-i*.18,.37],[.5,0,0]]),[box(.7,.07,.04),LAMP,[.75,-2.5,.34]]],
@@ -366,7 +453,7 @@ function pieces() {
       ...[-1.5,-2.9,-4.3].flatMap(y=>[[box(2.6,.07,1.05),ARMOUR,[0,y,.8]],[box(2.6,.05,.05),STEEL,[0,y+.8,1.25]],[box(2.6,.05,.05),HAZARD,[0,y+.42,1.25]]]),
       ...[-1.2,0,1.2].flatMap(x=>[-1.4,-2.8].map(y=>[box(.06,.06,1.6),STEEL,[x,y,.1]])),
       [box(.05,1.85,.05),STEEL,[-.6,-2.2,1.27],[0,0,.7]],[box(.05,1.85,.05),STEEL,[.6,-3.6,1.27],[0,0,-.7]],[soft(.4,.34,.4,.04),HAZARD,[-.8,-2.68,.75]]],
-    column:[[tube(.62,.8,1.4,12),CONCRETE,[0,.2,0]],[tube(.5,.62,2.2,12),CONCRETE,[0,-1.4,0]],[tube(.68,.68,.22,12),STEEL,[0,-.55,0]],[tube(.36,.5,.5,12),DARK,[0,-2.7,0]],[tube(.24,.3,.14,12),LAMP,[0,-3,0]]],
+    column:[[tube(.62,.8,1.4,9),CONCRETE,[0,.2,0]],[tube(.5,.62,2.2,9),CONCRETE,[0,-1.4,0]],[tube(.68,.68,.22,9),STEEL,[0,-.55,0]],[tube(.36,.5,.5,12),DARK,[0,-2.7,0]],[tube(.24,.3,.14,12),LAMP,[0,-3,0]]],
     barrier:[[soft(1.95,1,1.3,.09,.82),CONCRETE,[0,.44,0]],[box(1.2,.05,.012),WORN,[0,.62,.535],[-.12,0,0]],[box(1.2,.05,.012),WORN,[0,.62,-.535],[.12,0,0]]],
     // three rows of sandbags, a stack of ammunition crates, and a tall concrete screen with a steel plate
     bags:[0,1,2].flatMap(row=>[-1,0,1].slice(row%2).map(i=>[soft(.7,.4,1.06-row*.12,.13,.94),i%2 ? 0x716a55 : 0x625c4a,[(i-(row%2 ? .5 : 0))*.68,.14+row*.37,0],[0,(i+row)*.09,0]])),
@@ -691,7 +778,7 @@ const DUST=[0x4f4132,0x6b5b48,0x352b22], FIRE=[0xfff2b0,0xffc040,0xff7a20], CYAN
 const SMOKE=[0xb5b2aa,0x918f89,0x74736f], SOOT=[0x3a3735,0x56524d,0x272524]
 const effects={
   jet:{bursts:[{kind:'spark',count:3,colours:[0xfff2b0,0x8fe6ff],speed:.5,up:-3,size:.17,life:.35,drag:2},{count:1,colours:[0xb9c4c9],speed:.4,up:-2,size:.25,life:.5,drag:2,grow:1.5}]},
-  fired:{bursts:[{kind:'spark',count:1,colours:[0xffd070],speed:0,size:2.6,life:.16,flash:true},{kind:'spark',count:16,colours:FIRE,speed:5,size:.22,life:.3,drag:3},{count:10,colours:SMOKE,speed:1.2,up:.6,size:.6,life:.9,drag:2,grow:1.6}]},
+  fired:{light:{colour:0xffc070,reach:9,life:.2,power:5},bursts:[{kind:'spark',count:1,colours:[0xffd070],speed:0,size:3.4,life:.14,flash:true},{kind:'spark',count:1,colours:[0xffffff],speed:0,size:1.4,life:.08,flash:true},{kind:'spark',count:16,colours:FIRE,speed:5,size:.22,life:.3,drag:3},{count:10,colours:SMOKE,speed:1.2,up:.6,size:.6,life:1.7,drag:2,grow:1.8}]},
   rocket:{glow:{colour:0xff9a30,size:1.7},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.4,size:.34,life:.3},{count:1,colours:SMOKE,speed:.3,size:.4,life:.9,drag:1,grow:2}]},
   grenade:{glow:{colour:0x49d8ff,size:1.3},bursts:[{kind:'spark',count:1,colours:CYAN,speed:.1,size:.26,life:.4}]},
   digger:{glow:{colour:0xffc040,size:1.1},bursts:[{kind:'chip',count:1,colours:DUST,speed:1,size:.12,life:.4,fall:5}]},
@@ -706,32 +793,38 @@ const effects={
   rail:{glow:{colour:0x6ff0ff,size:1.6},bursts:[{kind:'spark',count:2,colours:CYAN,speed:.2,size:.4,life:.5}]},
   burning:{bursts:[{kind:'spark',count:2,colours:FIRE,speed:.5,up:1.6,size:.65,life:.6,drag:.6},{count:1,colours:SOOT,speed:.3,up:1.5,size:.6,life:1.5,drag:.3,grow:1.6}]},
   fell:{bursts:[{kind:'chip',count:10,colours:[...DUST,0x8d8a98],speed:2.5,size:.5,life:1.3,fall:14,drag:.3},{count:3,colours:[0xb08a5c,0x8a6840],speed:1.4,size:1.3,life:1.3,drag:1,grow:1.2}]},
-  pulseBlast:{bursts:[{kind:'spark',count:1,colours:[0xd8c4ff],speed:0,size:10,life:.22,flash:true},{kind:'spark',count:50,colours:[0xd0b4ff,0x8c64ff,0xffffff],speed:16,size:.35,life:.6,drag:2.5},{count:8,colours:SMOKE,speed:5,size:1,life:.8,drag:3,grow:1}],ring:{colour:0xb48cff,from:.3,life:.5}},
-  nuke:{bursts:[{kind:'spark',count:1,colours:[0xfff4d0],speed:0,size:26,life:.6,flash:true},{kind:'spark',count:50,colours:FIRE,speed:20,up:9,size:1.2,life:1.4,fall:4,drag:1},{count:50,colours:SOOT,speed:7,up:9,size:4.5,life:3.2,drag:.9,grow:1.5}],ring:{colour:0xfff0c0,from:1,to:22,life:1.4}},
+  pulseBlast:{light:{colour:0xb48cff,reach:14,life:.45,power:4},bursts:[{kind:'spark',count:1,colours:[0xd8c4ff],speed:0,size:10,life:.22,flash:true},{kind:'spark',count:50,colours:[0xd0b4ff,0x8c64ff,0xffffff],speed:16,size:.35,life:.6,drag:2.5},{count:8,colours:SMOKE,speed:5,size:1,life:.8,drag:3,grow:1}],ring:{colour:0xb48cff,from:.3,life:.5}},
+  nuke:{light:{colour:0xffe0a0,reach:60,life:1.6,power:8},bursts:[{kind:'spark',count:1,colours:[0xfff4d0],speed:0,size:26,life:.6,flash:true},{kind:'spark',count:50,colours:FIRE,speed:20,up:9,size:1.2,life:1.4,fall:4,drag:1},{count:50,colours:SOOT,speed:7,up:9,size:4.5,life:3.2,drag:.9,grow:1.5}],ring:{colour:0xfff0c0,from:1,to:22,life:1.4}},
   dig:{bursts:[{kind:'chip',count:12,colours:DUST,speed:5,up:3,size:.26,life:.8,fall:11,drag:.8},{count:6,colours:[0xb08a5c,0x8a6840],speed:1.6,up:.8,size:.8,life:.9,drag:1.5,grow:1.2}]},
-  exploded:{bursts:[{kind:'spark',count:1,colours:[0xffe2a0],speed:0,size:11,life:.2,flash:true},{kind:'spark',count:14,colours:FIRE,speed:5,size:2,life:.38,drag:4,grow:.8},{kind:'spark',count:34,colours:FIRE,speed:15,up:3,size:.3,life:.7,fall:12,drag:1.2},
-    {kind:'chip',count:42,colours:[...DUST,0x4c5230,0x6d6a66],speed:9,up:6,size:.34,life:1.5,fall:14,drag:.4},{count:22,colours:SOOT,speed:3,up:1.8,size:1.7,life:1.7,drag:1.4,grow:1.4}],ring:{colour:0xfff0c0,from:.4,life:.45}},
+  exploded:{light:{colour:0xffa04a,reach:15,life:.55,power:6},bursts:[{kind:'spark',count:26,colours:[0xffb040,0xff6a1c],speed:3.5,up:4,size:.16,life:2.4,fall:1.6,drag:.7,drift:1},{kind:'spark',count:1,colours:[0xffe2a0],speed:0,size:11,life:.2,flash:true},{kind:'spark',count:14,colours:FIRE,speed:5,size:2,life:.38,drag:4,grow:.8},{kind:'spark',count:34,colours:FIRE,speed:15,up:3,size:.3,life:.7,fall:12,drag:1.2},
+    {kind:'chip',count:42,colours:[...DUST,0x4c5230,0x6d6a66],speed:9,up:6,size:.34,life:2.6,fall:14,drag:.25},{count:20,colours:SOOT,speed:3,up:1.8,size:1.7,life:2,drag:1.4,grow:1.4},{count:7,colours:SMOKE,speed:1,up:2.6,size:1.5,life:4,drag:.7,grow:1.7}],ring:{colour:0xfff0c0,from:.4,life:.45}},
   broken:{bursts:[{kind:'chip',count:16,colours:[CONCRETE,WORN,STEEL],speed:4,up:2,size:.5,life:1.6,fall:13,drag:.4},{count:6,colours:SMOKE,speed:1.5,size:1.2,life:1.1,drag:1.5,grow:1}]},
   damaged:{bursts:[{kind:'spark',count:12,colours:[0xffe08a,0xffffff],speed:4,up:1,size:.24,life:.4,fall:6}]},
   died:{bursts:[{kind:'spark',count:40,colours:CYAN,speed:2,up:3,size:.3,life:1.1,drag:1}],ring:{colour:0x9df2ff,from:.2,to:1.6,life:.8}},
   turnStarted:{ring:{colour:0xffffff,from:.3,to:2.2,life:.7}}
 }
 const sounds={
+  click:[{noise:1,from:5200,to:2400,time:.025,gain:.22,band:2}],
+  select:[{noise:1,from:3800,to:1200,time:.04,gain:.35,band:2},{noise:1,from:1900,to:700,time:.05,gain:.4,band:3,wait:.06},{tone:'square',from:150,to:90,time:.05,gain:.08,wait:.06}],
+  notch:[{noise:1,from:2600,to:1500,time:.022,gain:.2,band:4},{tone:'square',from:220,to:160,time:.018,gain:.04}],
+  lock:[{tone:'square',from:1480,to:1480,time:.05,gain:.05},{tone:'square',from:1480,to:1480,time:.05,gain:.05,wait:.09},{tone:'square',from:1980,to:1980,time:.09,gain:.05,wait:.18}],
+  drone:[{noise:1,from:2400,to:2000,time:.09,gain:.16,band:5},{tone:'sawtooth',from:90,to:240,time:.7,gain:.07,wait:.08},{from:1200,to:1700,time:.12,gain:.08,wait:.7}],
   jet:[{noise:1,from:500,to:1500,time:1.6,gain:.35}],
-  fired:[{noise:1,from:2600,to:250,time:.35,gain:.7},{tone:'triangle',from:190,to:55,time:.28,gain:.7}],
-  exploded:[{noise:1,from:1800,to:45,time:1.1,gain:1},{from:105,to:28,time:.75,gain:1}],
-  pulseBlast:[{from:70,to:420,time:.4,gain:.7},{noise:1,from:3000,to:200,time:.5,gain:.5}],
-  fell:[{noise:1,from:420,to:60,time:1.2,gain:.8}],
+  fired:[{noise:1,from:7000,to:900,time:.06,gain:.7},{noise:1,from:2400,to:160,time:.4,gain:.7,echo:.35},{tone:'triangle',from:170,to:42,time:.32,gain:.9},{noise:1,from:3000,to:1400,time:.05,gain:.2,band:3,wait:.24}],
+  exploded:[{noise:1,from:9000,to:1200,time:.07,gain:.8},{noise:1,from:1500,to:40,time:1.2,gain:1,echo:.7},{from:88,to:24,time:.95,gain:1.2,echo:.3},{from:48,to:20,time:1.5,gain:.7,wait:.05},
+    ...[.32,.46,.55,.71,.9,1.12].map((wait,n)=>({noise:1,from:2600-n*220,to:900,time:.045,gain:.24-n*.025,band:3,wait}))],
+  pulseBlast:[{from:70,to:420,time:.4,gain:.7},{noise:1,from:3000,to:200,time:.5,gain:.5,echo:.4}],
+  fell:[{noise:1,from:420,to:60,time:1.2,gain:.8},...[.1,.24,.5].map(wait=>({noise:1,from:1500,to:500,time:.06,gain:.25,band:2,wait}))],
   wood:[{noise:1,from:3200,to:900,time:.6,gain:.3}],
   station:[{noise:1,from:1500,to:400,time:.12,gain:.5},{tone:'square',from:180,to:120,time:.12,gain:.15}],
   package:[{from:700,to:300,time:.5,gain:.15},{noise:1,from:300,to:80,time:.3,gain:.35,wait:.9}],
   researched:[{from:520,to:780,time:.16,gain:.25},{from:780,to:1040,time:.2,gain:.25,wait:.15}],
-  nuke:[{noise:1,from:900,to:30,time:3,gain:1},{from:70,to:22,time:2.6,gain:1}],
+  nuke:[{noise:1,from:900,to:30,time:3,gain:1,echo:1},{from:70,to:22,time:2.6,gain:1}],
   dig:[{noise:1,from:700,to:160,time:.22,gain:.5},{tone:'sawtooth',from:95,to:62,time:.2,gain:.22}],
-  damaged:[{tone:'square',from:520,to:330,time:.12,gain:.12}],
-  died:[{tone:'triangle',from:760,to:90,time:.7,gain:.35}],
-  turnStarted:[{from:660,to:660,time:.09,gain:.2},{from:990,to:990,time:.14,gain:.2,wait:.1}],
+  damaged:[{tone:'square',from:520,to:330,time:.12,gain:.1},{noise:1,from:1600,to:300,time:.1,gain:.35}],
+  died:[{noise:1,from:2000,to:1700,time:.5,gain:.16,band:3},{tone:'triangle',from:620,to:80,time:.7,gain:.3}],
+  turnStarted:[{noise:1,from:2100,to:1700,time:.13,gain:.24,band:2.5},{from:1050,to:1050,time:.07,gain:.13,wait:.14},{from:1400,to:1400,time:.09,gain:.13,wait:.23},{noise:1,from:1800,to:2300,time:.07,gain:.2,band:2.5,wait:.36}],
   gameOver:[{from:440,to:440,time:.2,gain:.25},{from:660,to:660,time:.2,gain:.25,wait:.18},{from:880,to:880,time:.5,gain:.25,wait:.36}]
 }
 
-export default {words,icons,css,teams:TEAM,backdrop,ground,base,operator,station,hq,crate,shots,effects,sounds,map:[176,158,126],aim:{line:0xff5a1f,active:0xff8a1f}}
+export default {words,icons,css,teams:TEAM,backdrop,ground,base,operator,station,hq,crate,shots,effects,sounds,map:[118,132,134],aim:{line:0xffb547,active:0xffb547,arc:{good:0x62d6e8,windy:0xffb547,bad:0xff6b57}}}
