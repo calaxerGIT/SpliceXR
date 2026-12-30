@@ -1,0 +1,107 @@
+# Sky Lobbers rules: contract
+
+Working title. An original 3D turn-based artillery game for the Splice XR phone page.
+These files hold the rules only: no DOM, Three.js or network code. Claude owns this folder.
+ChatGPT owns graphics, hand input and page integration.
+
+```js
+import { createGame, command, step, preview, snapshot, restore } from "./game/rules/index.js"
+// Until index.js is pushed, the same names come from "./game/rules/fake.js".
+```
+
+`phone.py` on every current branch serves only `/`, `/hands/*` and fixed paths. Integration must add a
+fixed list of these files, served as `text/javascript`. Tests need not be served.
+
+## Units and axes
+
+- Metres, seconds, radians. Y up, right-handed, as in Three.js.
+- One `step` is 1/60 s, whatever the display rate. Keep an accumulator and limit catch-up (about 5 steps a frame).
+- Yaw 0 looks along +Z and yaw π/2 along +X. A model that faces +Z can use `rotation.y = yaw`.
+- Pitch 0 is level and π/2 is straight up.
+- Aim direction: `(sin yaw · cos pitch, sin pitch, cos yaw · cos pitch)`.
+- A unit's `x, y, z` is the point between its feet. It is 1.6 m tall with a 0.4 m radius.
+
+## Functions
+
+| Call | Result |
+| --- | --- |
+| `createGame({seed, teams})` | A game. `seed` is a whole number. `teams` is two of `{name, computer?}` |
+| `command(game, cmd)` | `{ok: true, reason: ""}` or `{ok: false, reason}`. A refused command changes nothing |
+| `step(game)` | Advances 1/60 s and returns an array of events |
+| `preview(game, fire)` | `[{x, y, z}, …]`, one point per 3 steps, first contact last. Never changes the game. `[]` if `fire` would be refused |
+| `snapshot(game)` | Plain data, safe for `JSON.stringify`, at any moment |
+| `restore(data)` | A new game that continues exactly. Throws on data it does not know |
+
+A team with `computer: true` plays by itself inside `step`. The page sends nothing for it.
+
+## Commands
+
+| Command | Meaning |
+| --- | --- |
+| `{type: "walk", id, x, z}` | Walk straight towards this place. A new walk replaces the old one. To stop, walk to where the unit is |
+| `{type: "weapon", id, name}` | `rocket`, `grenade` or `digger`. Remembered per unit |
+| `{type: "fire", id, yaw, pitch, power}` | Fires the chosen weapon. `power` 0 to 1, `pitch` -π/2 to π/2. Ends walking |
+| `{type: "endTurn", id}` | Gives up the rest of the turn |
+
+`id` is the unit's id and must be the active unit. `preview` takes the same fields as `fire`.
+
+Reasons: `bad-command`, `unknown-unit`, `game-over`, `not-your-turn`, `computer-turn`, `wrong-phase`,
+`falling`, `unknown-weapon`, `no-walk-left`.
+
+A walk stops at the target, at walls, at other units, when the metres run out, and before any drop of
+more than 3 m. Walking therefore never kills.
+
+## Events
+
+Every event has `type` and `tick`. They are plain data, in the order in which they happened.
+Results of a command arrive with the next `step`. The first `step` returns the first `turnStarted`.
+
+| type | Fields |
+| --- | --- |
+| `turnStarted` | `id, team, turn, wind: {x, z}, seconds, walk` |
+| `moved` | `kind: "unit", id, x, y, z, yaw, falling` or `kind: "shot", id, weapon, x, y, z` |
+| `fired` | `id, shot, weapon, x, y, z, vx, vy, vz` |
+| `exploded` | `shot, weapon, x, y, z, radius` (blast radius) |
+| `terrainChanged` | `chunks: [index, …], carve: {x, y, z, radius}` |
+| `damaged` | `id, amount, health, cause: "blast" or "fall"` |
+| `died` | `id, cause: "blast", "fall" or "lost"` (`lost` is below the islands) |
+| `gameOver` | `winner` (team index, or `null` for a draw) |
+
+A shot that leaves the world disappears without `exploded`: drop shot models that are not in `game.shots`.
+`digger` sends several `terrainChanged` as it tunnels, then `exploded`.
+
+## Reading the game
+
+Read these at any time and never write them. Everything else on `game` is private.
+
+```
+game.tick, game.turn, game.active (unit id), game.winner (undefined until over)
+game.phase      "aim" | "shot" | "settle" | "over"    commands work only in "aim"
+game.ticksLeft  of the 45 s turn; counts down only in "aim"
+game.walkLeft   metres
+game.wind       {x, z}, a push in m/s². Changes every turn
+game.teams[i]   {name, computer}
+game.units[i]   {id, team, x, y, z, yaw, health, alive, weapon, falling}    ids a1 a2 b1 b2
+game.shots[i]   {id, weapon, x, y, z, vx, vy, vz}
+game.terrain    below
+```
+
+## Terrain
+
+```
+terrain.data    Uint8Array of densities, index = i + nx * (j + ny * k)
+terrain.nx, ny, nz    128, 64, 64 samples
+terrain.voxel   0.5 m between samples
+terrain.origin  {x: -32, y: 0, z: -16}, the position of sample 0,0,0
+terrain.chunk   16 cells along each edge of a chunk
+terrain.cx, cy, cz    8, 4, 4 chunks. Chunk index = a + cx * (b + cy * c)
+```
+
+- Density is 0 (empty) to 255 (solid). The surface is at 127.5, so marching cubes or surface nets can
+  interpolate it. Outside the grid counts as 0.
+- Chunk `(a, b, c)` has cells `16a … 16a+15` and so on, and shares the sample layer at `16a+16` with its
+  neighbour. `terrainChanged` also lists a chunk when only its shared layer, or the one sample around it used
+  for normals, changed. Rebuild exactly the listed chunks.
+- `terrain.data` is changed in place. Build all 128 chunks after `createGame` and after `restore`.
+- Terrain never falls. Cut-off pieces keep floating.
+- Units below `y = 0` are lost.
