@@ -96,6 +96,13 @@ export async function mount(root, room) {
   const big=()=>!!WEAPONS[unit().weapon].station
   const ring=new T.Mesh(new T.TorusGeometry(.72,.045,6,32),new T.MeshBasicMaterial({color:skin.aim.active,toneMapped:false}))
   ring.rotation.x=Math.PI/2
+  // The same ring once more where something stands in front of it. It is painted after the ground and before the operators,
+  // so it shows through walls but not over the operator's own legs.
+  const through=new T.Mesh(ring.geometry,new T.MeshBasicMaterial({color:skin.aim.active,toneMapped:false,depthFunc:T.GreaterDepth,depthWrite:false}))
+  through.renderOrder=.3
+  through.userData.middle=new T.Vector3()
+  ring.add(through)
+  for (const a of actors) a.root.traverse(o=>{o.renderOrder=.5})
   const shots=skin.shots()
   for (const [name,model] of Object.entries(shots)) {
     model.visible=false
@@ -124,7 +131,7 @@ export async function mount(root, room) {
   const focus=new T.Vector3(), offset=new T.Vector3(), target=new T.Vector3()
   const ray=new T.Raycaster(), point=new T.Vector3()
   const get=s=>root.querySelector(s)
-  const drop=element('drop',root,'div')          // shown while aiming: let go here and nothing is fired
+  const drop=element('drop',root,'div')          // takes the joystick's place while aiming: let go here and nothing is fired
   drop.hidden=true
   drop.textContent=words.cancel
   // The joystick: push it and the operator walks that way as seen from the camera, which turns along. Let go and they stop.
@@ -318,6 +325,19 @@ export async function mount(root, room) {
     point.project(camera)
     return {x:(point.x+1)*canvas.clientWidth/2,y:(1-point.y)*canvas.clientHeight/2}
   }
+  function ringed(x,y) {                         // anywhere on or inside the ring as it looks on the screen, walls or not
+    if (!ring.visible) return false
+    let inside=false, last
+    for (let i=0;i<=24;i++) {
+      const a=i/24*Math.PI*2
+      point.set(ring.position.x+Math.cos(a)*.8*ring.scale.x,ring.position.y,ring.position.z+Math.sin(a)*.8*ring.scale.x).project(camera)
+      if (point.z>1) return false
+      const now=[(point.x+1)*canvas.clientWidth/2,(1-point.y)*canvas.clientHeight/2]
+      if (last && now[1]>y!==last[1]>y && x<(last[0]-now[0])*(y-now[1])/(last[1]-now[1])+now[0]) inside=!inside
+      last=now
+    }
+    return inside
+  }
   const input=controls({
     hit(x,y) {
       const under=document.elementFromPoint(x,y), b=under?.closest('button')
@@ -326,7 +346,7 @@ export async function mount(root, room) {
       if (!playable()) return null
       if (stick.contains(under)) return 'stick'
       const p=project()
-      if (Math.hypot(x-p.x,y-p.y)<36) return 'actor'
+      if (Math.hypot(x-p.x,y-p.y)<36 || ringed(x,y)) return 'actor'
       ray.setFromCamera({x:x/canvas.clientWidth*2-1,y:1-y/canvas.clientHeight*2},camera)
       return ray.intersectObjects([...land.meshes.values()],false)[0]?.point
     },
@@ -499,7 +519,7 @@ export async function mount(root, room) {
     previous=now
     input.tick(now)
     drive(now,dt)
-    if (drop.hidden===input.frozen()) { drop.hidden=!input.frozen(); drop.classList.remove('over') }
+    if (drop.hidden===input.frozen()) { stick.hidden=!(drop.hidden=!input.frozen()); drop.classList.remove('over') }
     accumulator=armoury.open ? 0 : Math.min(5/60,accumulator+dt)       // the game waits while the armory is open
     const changed=new Set()
     while (accumulator>=1/60) {

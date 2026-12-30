@@ -34,7 +34,7 @@ with sync_playwright() as p:
             if path.endswith("/sky.js"):
                 # Stable terrain only in this fixture. Real games use fresh seeds.
                 body = body.replace("crypto.getRandomValues(new Uint32Array(1))[0]", "7")
-                body = body.replace("return {input,turn,dispose", "return {input,turn,project,renderer,audio,get state(){return state},get land(){return land},get yaw(){return yaw},get aim(){return aim},dispose")
+                body = body.replace("return {input,turn,dispose", "return {input,turn,project,renderer,scene,camera,audio,get state(){return state},get land(){return land},get yaw(){return yaw},get aim(){return aim},dispose")
             r.fulfill(content_type="text/javascript",body=body)
         else:
             r.fulfill(status=404)
@@ -147,6 +147,18 @@ with sync_playwright() as p:
         }""",deltas)
     drag([[30,58],[0,0]])
     assert page.evaluate("v.state.phase==='aim'")
+    # The ring starts a shot anywhere on it, also through a wall, and is drawn there too.
+    assert page.evaluate('''()=>{
+      let ring
+      v.scene.traverse(o=>{if(o.material?.depthFunc===6)ring=o.parent})
+      const p=ring.position.clone();p.x+=.72*Math.cos(v.yaw);p.z-=.72*Math.sin(v.yaw)
+      p.project(v.camera)
+      const c=v.renderer.domElement,x=(p.x+1)*c.clientWidth/2,y=(1-p.y)*c.clientHeight/2
+      v.input.begin(9,x,y,0)
+      const held=v.input.frozen()
+      v.input.cancel()
+      return held
+    }''')
     # The joystick walks while it is held and stops when it is let go.
     r=page.locator("#sky .stick").bounding_box()
     left,spot=page.evaluate("[v.state.walkLeft,[v.state.units[0].x,v.state.units[0].z]]")
