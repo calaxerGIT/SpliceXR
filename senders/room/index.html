@@ -1263,6 +1263,7 @@ function tell(kind,p,more,slot=S[cur].slot??cur){ // what is held on one screen 
  else line.push(e)
  if(!sending)pump()}
 async function pump(){
+ let refused=false
  sending=true
  while(line.length){const e=line.shift()
   for(const k of['dx','dy'])if(k in e)e[k]=Math.max(-2400,Math.min(2400,Math.round(e[k])))
@@ -1270,8 +1271,10 @@ async function pump(){
    if(r.status===409){const why=(await r.json().catch(()=>({}))).why
     if(e.kind!=='move'||why==='admin'&&performance.now()-told>8000){told=performance.now()
      hint(why==='admin'?'That window runs as administrator, so Windows blocks the mouse there. Start Splice XR as administrator to use it.':'Windows did not accept that here')}}
-   else if(!r.ok)throw Error((await r.json().catch(()=>({}))).why||'code '+r.status)}
-  catch(x){interrupted(true);break}}
+   else if(!r.ok){refused=r.status===403;throw Error((await r.json().catch(()=>({}))).why||'code '+r.status)}}
+  catch(x){interrupted(true)
+   if(x.name==='Error'){hint('Mouse stopped: '+x.message+'.');if(refused)$('fresh').hidden=false} // the PC answered and said no, so waiting does not help
+   break}}
  sending=false}
 // A call or another app can stop the camera's pictures without a word, and a hidden page may never hear that a finger left.
 function letGo(gone){ // gone: the page is hidden or closing, so let go of touches as well
@@ -1289,7 +1292,7 @@ function interrupted(lost=false){
  const releases=line.filter(e=>e.kind==='up'||e.kind==='tabcancel'||e.kind==='tabend')
  line.length=0
  for(const e of releases)line.push(e.kind==='tabend'?{...e,kind:'tabcancel'}:e)
- once=null;again={t:-1e9};window.hideWrist?.();letGo(true)
+ once=null;again={t:-1e9};window.hideWrist?.();stopFit();letGo(true)
  if(lost)line.length=0 // no traffic to /mouse until the watchdog has expired
  clearTimeout(retryTimer);retryTimer=setTimeout(reconnect,250)
 }
@@ -1298,9 +1301,10 @@ async function reconnect(){
  const id=epoch
  if(!sending&&performance.now()-lostAt>=2500){
   try{
-   const r=await fetch('/',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)})
+   // Only the PC's own page has something to reconnect to. The demo and the live view on the PC just carry on.
+   const ok=WATCH||!REAL&&!window.spliceControl||(await fetch('/check',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)})).status<500 // a refusal is an answer too, and the next click says why
    if(id!==epoch)return
-   if(r.ok&&!document.hidden){
+   if(ok&&!document.hidden){
     letGo(true);recovering=false;reconnectNote.hidden=true
     S.forEach(s=>s.wake?.());resumeCamera();return
    }
@@ -1523,13 +1527,13 @@ async function camOn(want){
   $('ch').textContent=(e.name==='NotFoundError'?'No camera was found on this device.':'The camera is not available here, or was not allowed. '+elsewhere)+' ('+(e.name||'unknown')+')'}
 }
 let restarting=false
-let cameraTime=-1
+let cameraTime=-1,timed=null
 setInterval(()=>{
  const time=$('cam').currentTime
- if(stream&&!document.hidden&&wanted&&time===cameraTime&&stream.getVideoTracks?.()[0]){
+ if(stream&&stream===timed&&!document.hidden&&wanted&&time===cameraTime&&stream.getVideoTracks?.()[0]){
   letGo(true);resumeCamera(true)
  }
- cameraTime=time
+ cameraTime=time;timed=stream // a camera that has only just started gets a full round
 },2000)
 async function resumeCamera(stalled=false){
  if(!stream||document.hidden||restarting)return
@@ -2413,7 +2417,7 @@ function observePose(list,now){
  }
 }
 function trackingGap(now){
- if(glow.dark&&glow.mode!=='off'||!restingPose||now-stillSince<600||busy||two||touch?.kind==='drag'||
+ if(fitting||glow.dark&&glow.mode!=='off'||!restingPose||now-stillSince<600||busy||two||touch?.kind==='drag'||
     seen.some(h=>h.pin||h.tab||h.mouse||h.little)||$('wristCard')?.hidden===false)return 45
  return restingPose.length?78:95
 }

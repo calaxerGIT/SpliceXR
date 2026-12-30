@@ -128,6 +128,18 @@ Settings, Hands, "Fit to my hand". Hold one hand open and still, then pinch five
 
 **Simulation only.** From senders run `python tools/check_fit.py` with Playwright Chromium. Simulated shaking at 6 px: about 40% less pointer movement at rest, and no measurable delay on large moves. Not yet tried on a real hand or iPhone.
 
+## Reconnecting
+
+When the page is hidden, the phone goes offline or the PC stops answering, everything held is let go, queued clicks are dropped and "Reconnecting" shows. After a lost mouse message nothing is sent for 2.5 s, longer than the PC holds on by itself. Then `/check` is asked until it answers. If the PC refuses instead, the reason shows, with the reload arrow when only a reload helps. A camera that stands still for 2 to 4 s is started again.
+
+## Hand tracking at rest
+
+A hand that is still for 0.6 s, or no hand, is looked at less often. Any pinch, drag, tab slide, open wrist card, dark-room light or Fit to my hand keeps full speed. In simulation: 38% fewer looks with a still hand, 47% with none, and at most 50 ms more before the first movement is seen.
+
+## Recording hands
+
+Open the page with `#hand-replay` at the end of the address to record up to 600 pictures' worth of hand points, never camera pictures. The file stays on the phone until you export it. From senders, `python tools/check_replay.py hands.json --click 900 --drag 1800 2600` plays it back and counts missed clicks, accidental clicks and dropped drags.
+
 ## Pointer tuning and verification
 
 Each hand has its own time-based filter, described under Steadier hands below. In an open PC screen a pinch takes its target from the previous 400 ms of open-hand aiming, with recent samples weighted more heavily. Only samples within 14 px of where the hand ended up count, so a pinch straight after a sweep is not pulled back along the way. Moving during the first 250 ms still clicks once on release. After that, moving beyond 60 px in 1h or 22 px in 2h starts dragging. Holding still for 750 ms right-clicks. The visible ring follows the fingertip midpoint and fills briefly when a click fires.

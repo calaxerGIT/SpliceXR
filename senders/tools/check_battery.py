@@ -30,7 +30,8 @@ window.measure=mode=>{
  seen=[{tab:{}}]
  const tab=trackingGap(20000)
  seen=[{mouse:{kind:'drag'}}]
- return {count,delay:(times[0]-start-3)*1000/60,next:times[1]-times[0],pinch,tab,drag:trackingGap(20000)}
+ const drag=trackingGap(20000);seen=[];fitting={};const fit=trackingGap(20000);fitting=null
+ return {count,fit,delay:(times[0]-start-3)*1000/60,next:times[1]-times[0],pinch,tab,drag}
 }
 """
 html = Path('room/index.html').read_text().replace('function watch(now){', driver+'function watch(now){')
@@ -45,6 +46,6 @@ with sync_playwright() as p:
         print(mode, result, 'saved %', (200-result['count'])/2)
         assert 100 <= result['count'] <= 130 and 0 <= result['delay'] <= 50
         assert result['next'] == 3
-        assert result['pinch'] == result['tab'] == result['drag'] == 45
+        assert result['pinch'] == result['tab'] == result['drag'] == result['fit'] == 45
         page.close()
     browser.close()
