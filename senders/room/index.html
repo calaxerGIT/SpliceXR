@@ -47,6 +47,14 @@ button,input{font:inherit;color:inherit}
 #stats{position:absolute;z-index:11;left:50%;top:8px;transform:translateX(-50%);padding:5px 12px;border-radius:12px;background:#070c14c8;color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none}#stage:not(.wide):not(.bare) #stats{top:52px}
 #cards.plans .pick{display:flex;align-items:center;gap:7px;width:auto;padding:0 11px 0 7px;font-size:13px}#cards.plans b{background:#ffffff24!important;color:#fff!important}#cards.plans span{display:inline!important}#cards.plans>div{display:flex;align-items:center}#cards.plans .pick:not(.kept)::after{display:none}#cards.plans .on2 b{background:#fff!important;color:#0c1420!important}
 #cards.plans .out{display:block!important}
+#agentPill{position:absolute;z-index:12;left:50%;top:52px;transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:99px;background:#ffd179;color:#0c1420;font-weight:600;white-space:nowrap}#agentPill[hidden]{display:none}
+#agentBox{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0c1420;color:#fff;overflow:auto}
+#agentBox>*{max-width:720px;margin-inline:auto}#agentBox header{display:flex;justify-content:space-between;align-items:center;padding:0 0 12px}#agentBox h2{margin:0;font-size:24px}
+#agentBox :is(select,textarea){width:100%;box-sizing:border-box;padding:11px 12px;border:2px solid #385072;border-radius:10px;background:var(--card);color:#fff;font-family:inherit;font-size:16px;line-height:1.4}#agentBox textarea{min-height:84px;resize:vertical}
+#agentBox form{display:grid;gap:10px}#agentBox button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}#agentBox button.go{background:var(--on);color:#0c1420}#agentBox button:disabled{opacity:.5}
+#agentRuns{display:grid;gap:12px;margin-top:18px!important}#agentRuns article{padding:14px 16px;border-radius:14px;background:var(--card)}#agentRuns article.needs{box-shadow:inset 0 0 0 2px #ffd179}
+#agentRuns h3{margin:0;font-size:17px;overflow-wrap:anywhere}#agentRuns p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;color:var(--soft)}#agentRuns pre{margin:10px 0 0;padding:10px;border-radius:8px;background:#070c14;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.45 ui-monospace,Menlo,monospace}
+#agentRuns .do{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}#agentWhy{min-height:1.4em;margin-block:8px;color:#ffd179}
 #ballName{width:150px;height:36px;padding:0 10px;border:1px solid #ffffff60;border-radius:10px;background:#0c1420;color:#fff;font-size:16px}
 #dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
 #appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
@@ -119,13 +127,16 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
+<dialog id="agentBox" aria-labelledby="agentHead"><header><h2 id="agentHead">Agents</h2><button id="agentShut">Close</button></header>
+<form id="agentForm"><div><label for="agentFolder">Folder on your PC</label><select id="agentFolder"></select><p class="hint" id="agentKnown"></p><button type="button" id="agentForget" hidden>Ask about everything again</button></div><div><label for="agentText">What should it do?</label><textarea id="agentText" maxlength="4000" placeholder="Type, or use the microphone on your keyboard"></textarea></div><button id="agentGo" class="go">Start agent</button></form>
+<p id="agentWhy" role="status"></p><div id="agentRuns"></div></dialog>
 <div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit"></button><button id="fresh" hidden></button><div id="now" aria-live="polite">PC 2</div>
 <div id="zoom"><button id="zout" aria-label="Zoom out"></button><button id="zin" aria-label="Zoom in"></button></div><button id="live" hidden aria-label="Stop camera"></button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
 <div id="modes" role="group" aria-label="Hand mode"><button id="tall" hidden aria-label="Fit the screens to an upright phone" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9h12M6 15h12"/></svg></button><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false"></button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false"></button></div>
 <div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
-<div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
+<button id="agentPill" hidden></button><div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
 <canvas id="hands"></canvas><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
-<button id="moreApps"></button><button id="layouts" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
+<button id="moreApps"></button><button id="layouts" class="tool"></button><button id="agentsb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
 <button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
@@ -161,7 +172,7 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 {
 const $=i=>document.getElementById(i),R=1000,rad=Math.PI/180
 // The controls are icons. Each keeps a spoken name.
-const ICON={sphere:'<circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/>',layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect x="16.5" y="5" width="4" height="8" rx="1.3"/><rect x="3.5" y="15.5" width="6" height="4" rx="1.3"/><rect x="12" y="15.5" width="8.5" height="4" rx="1.3"/>',hide:'<path d="M4 4l16 16M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.3 4.2 9.3 6.7a12 12 0 0 1-2.7 3.8M6.3 7.6A12.4 12.4 0 0 0 2.7 12c1 2.5 4.3 6.7 9.3 6.7 1.6 0 3-.4 4.2-1M9.9 10a3 3 0 0 0 4.1 4.2"/>',
+const ICON={agents:'<rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 8V4.5M9.5 12.5v2M14.5 12.5v2M2.5 12v3M21.5 12v3"/>',sphere:'<circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/>',layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect x="16.5" y="5" width="4" height="8" rx="1.3"/><rect x="3.5" y="15.5" width="6" height="4" rx="1.3"/><rect x="12" y="15.5" width="8.5" height="4" rx="1.3"/>',hide:'<path d="M4 4l16 16M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.3 4.2 9.3 6.7a12 12 0 0 1-2.7 3.8M6.3 7.6A12.4 12.4 0 0 0 2.7 12c1 2.5 4.3 6.7 9.3 6.7 1.6 0 3-.4 4.2-1M9.9 10a3 3 0 0 0 4.1 4.2"/>',
  speed:'<path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-5"/>',save:'<path d="M7 4h10v16l-5-4-5 4z"/>',Productivity:'<rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V5.5h6V8M3.5 13h17"/>',Music:'<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="16.8" cy="15.5" r="2.3"/>',Entertainment:'<rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 8.8l5 2.7-5 2.7zM8 21h8"/>',
  Travel:'<path d="M21 4L3 11l6.5 2.5L12 20z"/><path d="M9.5 13.5L21 4"/>',Focus:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',fit:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/>',stop:'<path d="M9 7h5v5M14 16v1H4V8M14 11l6-3v8l-3-1.5M4 4l16 16"/>',
  open:'<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>',back:'<path d="M14.5 5.5L8 12l6.5 6.5"/>',full:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',exit:'<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
@@ -172,7 +183,7 @@ const ICON={sphere:'<circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7
  linux:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'}
 const svg=(n,z=18)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`
 function face(b,icon,name){if(b.dataset.icon===icon)return;b.dataset.icon=icon;b.innerHTML=svg(icon);if(name){b.setAttribute('aria-label',name);b.title=name}}
-for(const[i,n,name]of[['layouts','layouts','Layouts'],['hideall','hide','Hide everything'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
+for(const[i,n,name]of[['layouts','layouts','Layouts'],['agentsb','agents','Agents'],['hideall','hide','Hide everything'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
 for(const b of document.querySelectorAll('.device'))b.firstElementChild.innerHTML=svg(b.dataset.slot==='3'?'linux':b.dataset.slot==='4'?'phone':'pc',17)
 const S=[
  {n:'PC 1',c:'#66e3cb',y:-27,p:9.7},{n:'PC 2',c:'#92acff',y:6.5,p:9.7},{n:'PC 3',c:'#ffbb77',y:-27,p:-9.7},
@@ -609,6 +620,46 @@ async function usePlan(n){
  if(L.tidy)for(const s of S)if(s.side&&!hid(s)){s.k=1;[s.y,s.p]=beside(s);place(s)}
  const main=S.findIndex(s=>s.n===(L.main||L.on[0])&&!hid(s));if(main>=0)select(main)
  seeAll();hint(missing.length?n+'. Not open on your PC: '+missing.join(', '):n+(light?', with smaller pictures':''))}
+// Agents: Claude Code on the PC, started here. Only in folders listed on the PC, and the PC decides what needs asking.
+if(!window.spliceAgents||!window.spliceControl||WATCH)$('agentsb').remove()
+let agentsWait=0,agentsSeen='',agentSaying=null
+async function agentCall(e){
+ const res=await fetch('/agents',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(e)})
+ const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(out.why||'The PC did not accept that');return out}
+const agentWhy=t=>$('agentWhy').textContent=t
+async function agentDo(e){try{const out=await agentCall(e);agentWhy('');return out}catch(x){agentWhy(x.message)}finally{agentsSeen='';loadAgents()}}
+function openAgents(){$('agentBox').showModal();agentsSeen='';loadAgents()}
+async function loadAgents(){
+ clearTimeout(agentsWait);let busy=false
+ try{
+  const got=await agentCall({do:'list'}),asking=got.runs.filter(r=>r.question).length
+  busy=got.runs.some(r=>r.state==='working'||r.question)
+  $('agentPill').hidden=!asking;$('agentPill').textContent=asking===1?'An agent needs you':asking+' agents need you'
+  const now=JSON.stringify(got);if($('agentBox').open&&now!==agentsSeen&&!agentSaying){agentsSeen=now;showAgents(got)}
+ }catch(x){if($('agentBox').open)agentWhy(x.message)}
+ clearTimeout(agentsWait);if($('agentBox').open||busy)agentsWait=setTimeout(loadAgents,$('agentBox').open?1200:4000)}
+function showAgents({folders,runs}){
+ const make=(tag,text,parent,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
+ const list=$('agentFolder'),old=list.value;list.replaceChildren();folders.forEach((f,i)=>{const o=make('option',f.name,list);o.value=i});if(old&&old<folders.length)list.value=old
+ const known=()=>{const k=folders[list.value]?.known||[];$('agentKnown').textContent=k.length?'Runs without asking here: '+k.join(', ')+'.':folders.length?'Nothing runs without asking here yet.':'No folders are allowed. On the PC, run: python agents.py allow FOLDER';$('agentForget').hidden=!k.length}
+ list.onchange=known;known();$('agentGo').disabled=!folders.length
+ $('agentForget').onclick=()=>agentDo({do:'forget',folder:+list.value,name:folders[list.value].name})
+ $('agentForm').onsubmit=async e=>{e.preventDefault();const text=$('agentText').value.trim();if(!text||$('agentGo').disabled)return;$('agentGo').disabled=true
+  if(await agentDo({do:'start',folder:+list.value,name:folders[list.value].name,text}))$('agentText').value='';$('agentGo').disabled=false}
+ $('agentRuns').replaceChildren(...runs.map(r=>{
+  const a=document.createElement('article'),q=r.question;if(q)a.className='needs'
+  make('h3',r.title,a);make('p',r.folder+'. '+r.state[0].toUpperCase()+r.state.slice(1)+(r.doing&&r.state==='working'?': '+r.doing:''),a)
+  if(r.said)make('p',r.said,a)
+  const row=document.createElement('div');row.className='do';const b=(text,e,cls)=>{const x=make('button',text,row,cls);x.onclick=typeof e==='function'?e:()=>{x.disabled=true;agentDo({id:r.id,...e})};return x}
+  if(q){make('pre',q.what+(q.more?'\n… and '+q.more+' more characters':''),a);make('p',q.keep?'If you allow this, it can "'+q.kind+'" in '+r.folder+' without asking again.':'This is asked every time.',a)
+   b(q.keep?'Allow from now on':'Allow once',{do:'answer',call:q.call,ok:true},'go');b('No',{do:'answer',call:q.call,ok:false})}
+  if(r.page)b('Open '+r.page+' on the PC',{do:'open'})
+  if(r.state==='finished')b('Reply',()=>{const f=document.createElement('form'),t=document.createElement('textarea');t.maxLength=4000;t.setAttribute('aria-label','Reply');f.append(t);const s=make('button','Send',f,'go');make('button','Cancel',f).onclick=e=>{e.preventDefault();agentSaying=null;agentsSeen='';loadAgents()}
+   agentSaying=f;row.replaceWith(f);t.focus();f.onsubmit=async e=>{e.preventDefault();if(!t.value.trim())return;s.disabled=true;agentSaying=null;await agentDo({do:'say',id:r.id,text:t.value.trim()})}})
+  b(r.state==='working'||q?'Stop':'Close',{do:'stop'});a.append(row);return a}))}
+$('agentPill').onclick=openAgents;$('agentShut').onclick=()=>$('agentBox').close()
+$('agentBox').addEventListener('close',()=>{agentSaying=null;loadAgents()})
+if(window.spliceAgents&&window.spliceControl&&!WATCH)loadAgents()
 // Workspace spheres: a group of screens that opens around wherever it is dropped. Each screen is kept as a
 // direction from the middle of the group, never as a place in the room. The group is turned as one piece,
 // so the angles between its screens are the same everywhere.
@@ -859,6 +910,7 @@ function browseApps(){
  $('moreApps').onclick=()=>{if(saving){saving=false;renderPlans();note('')}else{if(plans)plans=false;else more=!more;render()}tree.scrollLeft=0}
  $('layouts').onclick=()=>{plans=true;renderPlans();tree.scrollLeft=0;note('')}
  $('hideall').onclick=()=>setShade(true)
+ if(window.spliceAgents)$('agentsb').onclick=()=>{dismissApps();openAgents()}
  async function refresh(){
   if(session!==owner)return
   if(!document.hidden&&!choosing&&!lifted){

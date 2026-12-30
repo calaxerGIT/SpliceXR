@@ -3,8 +3,11 @@
 python agents.py         serve http://127.0.0.1:8769/
 python agents.py setup   print the hooks to merge into ~/.claude/settings.json
 python agents.py hook    called by Claude Code; reports one event
+python agents.py allow FOLDER    let your phone start agents there (restart the phone starter after the first)
+python agents.py remove FOLDER   and stop that
+python agents.py folders         list them, with what runs without asking
 
-It only watches. Prompts, commands and file contents are dropped by the hook and never sent.
+The status screen only watches. Prompts, commands and file contents are dropped by the hook and never sent.
 """
 import json
 import re
@@ -168,6 +171,18 @@ if __name__ == "__main__":
         hook(sys.stdin)
     elif what == ["setup"]:
         print(json.dumps(setup(), indent=2))
+    elif what[0] in ("allow", "remove") and len(what) == 2 or what == ["folders"]:
+        from splicesend.agentrun import Refused, Store
+        store = Store()
+        try:
+            if what[0] == "allow":
+                print(f"Your phone can start agents in {store.allow(what[1])}")
+            elif what[0] == "remove":
+                store.remove(what[1])
+            for folder, known in store.read().items():
+                print(f"{folder}\n    without asking: {', '.join(known) or 'nothing yet'}")
+        except Refused as e:
+            sys.exit(str(e))
     elif what == ["serve"]:
         try:
             server = serve()

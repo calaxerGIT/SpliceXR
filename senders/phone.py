@@ -31,6 +31,7 @@ sys.path.insert(0, str(HERE))
 
 from server import Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
+from splicesend.agentrun import Crew, Refused  # noqa: E402
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
@@ -234,7 +235,7 @@ class Phone(Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceAgents={json.dumps(self.server.agents is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -347,7 +348,8 @@ class Phone(Handler):
             why = "not your Tailscale account"
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
-                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts"))):
+                (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or
+                (self.server.agents and self.path == "/agents")):
             why = "mouse control was not chosen on this PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -360,9 +362,19 @@ class Phone(Handler):
             return self.reply(json.dumps({"why": why}).encode(), 403)
         try:
             size = int(self.headers["Content-Length"])
-            if not 0 < size <= 512:
+            if not 0 < size <= (24000 if self.path == "/agents" else 512):
                 raise ValueError
             e = json.loads(self.rfile.read(size))
+            if self.path == "/agents":
+                if type(e) is not dict:
+                    raise ValueError
+                try:
+                    done = self.server.agents.ask(e)
+                except Refused as x:
+                    return self.reply(json.dumps({"why": str(x)}).encode(), 409)
+                if e["do"] != "list":
+                    log and log.note("agents", e["do"], .001)
+                return self.reply(json.dumps(done).encode())
             if self.path == "/launch":
                 if type(e) is not dict or set(e) != {"device", "id"} or e["device"] != "pc":
                     raise ValueError
@@ -482,7 +494,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.apps = srv.popouts = srv.icons = None
+    srv.apps = srv.popouts = srv.icons = srv.agents = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -509,7 +521,7 @@ def account(status):
     return login, name
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=()):
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=(), agents=None):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -523,7 +535,7 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
         print("\nPhone link: open Tailscale on this PC and sign in, then start this again.")
         return None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
-    srv.apps, srv.popouts, srv.icons, srv.screens = apps, popouts, apps and apps.icons, screens
+    srv.apps, srv.popouts, srv.icons, srv.screens, srv.agents = apps, popouts, apps and apps.icons, screens, agents
     if mouse:
         try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
@@ -596,7 +608,7 @@ def share(argv=None):
         window, side = ProgramWindow(*PROGRAM), SideFeed()
         feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=30, background_fps=10,
                       priority=Priority(8765).start())
-    apps = popouts = None
+    apps = popouts = agents = None
     if answer == "control":
         from splicesend.apps import Apps
         from splicesend.icons import Icons
@@ -614,6 +626,15 @@ def share(argv=None):
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
         apps.nudge = mouse.nudge
         popouts = Popouts(apps, mouse, Priority(8765).start())
+        crew = Crew()
+        try:
+            folders = crew.store.read()
+        except Refused as e:
+            print(f"Agents are off: {e}")
+            folders = None
+        if folders and not mouse.admin:   # an agent must never get administrator rights
+            agents = crew
+            print("  Your phone can also start Claude Code agents in: " + ", ".join(folders))
     try:
         srv = server(share=True)
     except OSError as e:
@@ -622,7 +643,7 @@ def share(argv=None):
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror, monitors = Mirror(), []
     link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
-                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list])
+                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list], agents)
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
@@ -666,6 +687,8 @@ def share(argv=None):
         stop.set()
         if feed:
             feed.stop()
+        if agents:
+            agents.stop()
         if popouts:
             popouts.stop()
         if mouse:
