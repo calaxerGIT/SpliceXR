@@ -33,8 +33,9 @@ class Assist:
         self._consent, self._tell, self._look, self._act, self._alive = consent, tell, look, act, alive
         self._lock = threading.RLock()
         self.enabled, self._grants, self._suggestions, self._log = False, {}, {}, deque(maxlen=200)
-        self._owner, self._question, self._waiting = -1e9, None, None
-        self._round = 0      # raised by switching off, so that a yes to an older question counts for nothing
+        self._questions = {}          # question at the PC: (grant, key) after a yes, until it is collected
+        self._owner = -1e9
+        self._round = 0      # raised by switching off and by taking everything back, so that a yes to an older question counts for nothing
 
     def note(self, grant, what, result):
         self._log.append(dict(at=round(time.time() * 1000), grant=grant, what=what, result=result))
@@ -46,6 +47,7 @@ class Assist:
 
     def _end(self, key, why):
         del self._grants[key]
+        self._questions = {q: m for q, m in self._questions.items() if m[0] != key}
         self._suggestions = {k: s for k, s in self._suggestions.items() if s["grant"] != key}
         self.note(key, "end", why)
 
@@ -63,7 +65,8 @@ class Assist:
             return list(self._log)
 
     def _changed(self):
-        self._tell(self.state())
+        with self._lock:         # told in the order it happened
+            self._tell(self.state())
 
     def enable(self):
         """Ask at the PC. The answer comes with the state."""
@@ -117,30 +120,33 @@ class Assist:
         def answer(yes):
             with self._lock:
                 good = yes and self.enabled and mine == self._round and len(self._grants) < MOST and self._alive(window)
-                self._waiting = make() if good else None
-                if not good:
+                if good:
+                    self._questions[key] = make()
+                else:
                     self.note(None, "grant control", "denied")
             self._changed()
-        self._waiting = None
-        key = self._consent.request("ai.control", f"Allow the AI helper “{name}” to click and scroll in this window for {minutes:g} minutes?"
-                                    f"\n\n{title[:80]}\n\nYou can stop it from your phone at any time.", answer)
-        if key is None:
-            raise Refused("busy", "Another question is open on the PC.")
-        self._question = key
-        return None, key
+        with self._lock:         # the answer waits for this, so it knows its question
+            key = self._consent.request("ai.control", f"Allow the AI helper “{name}” to click and scroll in this window for {minutes:g} minutes?"
+                                        f"\n\n{title[:80]}\n\nYou can stop it from your phone at any time.", answer)
+            if key is None:
+                raise Refused("busy", "Another question is open on the PC.")
+            return None, key
 
     def collect(self, question):
         """The grant and key after a yes to control. They are handed out once."""
         with self._lock:
-            if question != self._question or not self._waiting:
+            self._sweep()
+            made = self._questions.pop(question, None) if type(question) is str else None
+            if not made:
                 raise Refused("not_found", "There is no such grant.")
-            made, self._waiting = self._waiting, None
             return made
 
     def revoke(self, key=None):
         with self._lock:
             if key is not None and key not in self._grants:
                 raise Refused("not_found", "There is no such grant.")
+            if key is None:
+                self._round += 1         # also whatever is being asked at the PC now
             for k in [key] if key else list(self._grants):
                 self._end(k, "taken back")
         self._changed()

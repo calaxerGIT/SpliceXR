@@ -10,20 +10,20 @@ import threading
 import time
 
 from .assist import Assist, Refused
-from .catalog import Catalog
+from .catalog import Catalog, NotApproved
 from .consent import Consent
 from .events import Busy, Hub
 from .health import LEVELS, VIEWER, Health
 from .media import Media, MediaError
 from .monitors import CaptureError
 from .sound import SoundError
-from .store import Conflict, Store, only, text
+from .store import Conflict, Full, Store, Unusable, only, text
 
 VERSION = 1
 PREFIX = "/halo/v1/"
 LONGEST = 262_144
 STATUS = dict(bad_request=400, forbidden=403, not_approved=403, not_granted=403, level=403, ai_disabled=403, not_found=404, conflict=409,
-              busy=409, blocked=409, limit=409, unavailable=409, not_supported=409, owner_active=409, slow_down=429, failed=500)
+              busy=409, blocked=409, limit=409, unavailable=409, not_supported=409, owner_active=409, slow_down=429, failed=500, timed_out=504)
 RETRY = ("busy", "slow_down", "owner_active", "failed")
 SLOTS = {0: "monitor", 1: "monitor", 2: "monitor", 3: "linux", 4: "phone", 5: "program", **dict.fromkeys(range(6, 11), "window")}
 
@@ -48,15 +48,27 @@ class Lease:
     LASTS = 10       # seconds without input or a renewal
 
     def __init__(self, let_go=lambda: None):
-        self._lock, self._now, self._let_go = threading.Lock(), None, let_go
+        self._lock, self._now, self._let_go = threading.RLock(), None, let_go
 
     def choose(self, viewer, slot, hand=None):
         with self._lock:
             was = self._live()
             self._now = None if slot is None else dict(viewer=viewer, slot=slot, hand=hand, until=time.monotonic() + self.LASTS)
             changed = (was and (was["viewer"], was["slot"], was["hand"])) != (self._now and (viewer, slot, hand))
-        if changed:
-            self._let_go()       # a button held on the panel before must not stay down
+            if changed:
+                self._let_go()       # a button held on the panel before must not stay down
+
+    def drop(self, slot):
+        """The panel is gone. Another window may get its number, and nobody has chosen that one."""
+        with self._lock:
+            if self._now and self._now["slot"] == slot:
+                self._now = None
+
+    def use(self, viewer, slot, hand, do):
+        """(why not, None) or (None, do()). Nobody can choose another panel between the check and the input."""
+        with self._lock:
+            why = self.refuses(viewer, slot, hand)
+            return (why, None) if why else (None, do())
 
     def _live(self):
         return self._now if self._now and time.monotonic() < self._now["until"] else None
@@ -92,7 +104,10 @@ class Halo:
         self.health = Health(srv.speed.now, lambda: [s for source in srv.speed.sources for s in source()], machine)
         self.assist = Assist(self.consent, lambda state: self.hub.publish("ai", state), self._look, self._act, self._alive)
         self.lease = Lease(lambda: srv.mouse and srv.mouse.release())
-        for topic, read, every in (("streams", self._streams, 1), ("health", self.health.read, 1), ("devices", self._devices, 2)):
+        self._telling = threading.RLock()
+        if srv.popouts:
+            srv.popouts.closed = self.lease.drop
+        for topic, read, every in (("ai", self.assist.state, 1), ("input", self.lease.state, 1), ("streams", self._streams, 1), ("health", self.health.read, 1), ("devices", self._devices, 2)):
             self.hub.source(topic, read, every)
         if srv.apps:
             self.hub.source("windows", self._windows, 1)
@@ -100,11 +115,14 @@ class Halo:
             self.hub.source("media", self._media, .5)
         self.hub.publish("consent", self.consent.state)
         self.hub.publish("ai", self.assist.state())
-        self.hub.publish("workspaces", self.store.workspaces())
-        self.hub.publish("shortcuts", self.store.get("shortcuts"))
-        self.hub.publish("prefs", self.store.get("prefs"))
         self.hub.publish("input", self.lease.state())
+        for topic in ("workspaces", "shortcuts", "prefs"):
+            self._say(topic)
         self.routes = {name[3:].replace("__", "/"): getattr(self, name) for name in dir(self) if name.startswith("do_")}
+
+    def _say(self, topic):
+        with self._telling:      # read and told in one go, so that an older value never comes last
+            self.hub.publish(topic, self.store.workspaces() if topic == "workspaces" else self.store.get(topic))
 
     # Called by phone.py
     def answer(self, route, body):
@@ -120,7 +138,11 @@ class Halo:
             return problem(e.code, str(e), **getattr(e, "more", {}))
         except Conflict as e:
             return problem("conflict", "It was changed somewhere else.", current=e.current)
-        except PermissionError:
+        except Full as e:
+            return problem("limit", str(e))
+        except Unusable as e:
+            return problem("unavailable", str(e))
+        except NotApproved:
             return problem("not_approved", "Approve this app on the PC first.")
         except KeyError:
             return problem("not_found", "That is not there any more.")
@@ -130,6 +152,8 @@ class Halo:
             return problem("blocked", str(e))
         except OSError as e:
             return problem("failed", "Windows refused." if not e.args or type(e.args[0]) is int else str(e))
+        except Exception as e:       # the page always gets an answer. Only the kind is told: the text may hold a path
+            return problem("failed", f"Something went wrong on the PC ({type(e).__name__}).")
 
     def listen(self, body):
         """The events for one page: a generator, or an answer like answer()'s."""
@@ -349,23 +373,31 @@ class Halo:
 
     def do_media__command(self, e):
         only(e, ("session", "action"), ("value",))
-        self._players().command(e["session"], e["action"], e.get("value"))
-        self.hub.refresh("media")
+        try:
+            self._players().command(e["session"], e["action"], e.get("value"))
+        except TimeoutError:         # it may still happen, so asking again could skip two tracks
+            raise Problem("timed_out", "The player did not answer in time.") from None
+        try:
+            self.hub.refresh("media")
+        except Exception:            # the command itself worked, and the topic follows by itself
+            pass
 
     def do_shortcuts(self, e):
         only(e, (), ("set",))
         if "set" in e:
-            self.hub.publish("shortcuts", self.store.shortcuts(e["set"]))
+            self.store.shortcuts(e["set"])
+            self._say("shortcuts")
         return dict(shortcuts=self.store.get("shortcuts"))
 
     def do_prefs(self, e):
         only(e, (), ("set",))
         if "set" in e:
-            self.hub.publish("prefs", self.store.prefs(e["set"]))
+            self.store.prefs(e["set"])
+            self._say("prefs")
         return dict(prefs=self.store.get("prefs"))
 
     def _told(self, result):
-        self.hub.publish("workspaces", self.store.workspaces())
+        self._say("workspaces")
         return result
 
     def do_workspaces(self, e):

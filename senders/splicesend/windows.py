@@ -111,7 +111,8 @@ class ProgramWindow:
             if len(self._names) > 500:
                 self._names.clear()
             self._names[pid.value] = name
-        return self._names[pid.value]
+            return name
+        return self._names.get(pid.value, "")       # another thread may have cleared it just now
 
     def _usable(self, hwnd):
         if not self._u.IsWindowVisible(hwnd) or self._u.IsIconic(hwnd) or not self._u.GetWindowTextLengthW(hwnd):

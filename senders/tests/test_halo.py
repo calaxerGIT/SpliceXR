@@ -235,6 +235,45 @@ class Routes(Base):
         self.fails("bad_request", "input/select", viewer="viewer02", slot=99)
         self.fails("bad_request", "input/select", viewer="x", slot=1)
 
+    def test_a_panel_that_closes_takes_its_input_along(self):
+        self.ok("input/select", viewer="viewer01", slot=6)
+        self.srv.popouts.closed(6)                                # another window may get number 6 next
+        r = self.raw("/mouse", dict(slot=6, kind="click", x=.5, y=.5), {**self.auth, "X-Splice-Viewer": "viewer01"})
+        self.assertEqual((r.status, self.srv.mouse.act.call_count), (409, 0))
+
+    def test_no_panel_is_chosen_between_the_check_and_the_input(self):
+        lease, order = self.srv.halo.lease, []
+        lease._let_go = lambda: order.append("let go")
+        lease.choose("viewer01", 1)
+        order.clear()
+        other = threading.Thread(target=lease.choose, args=("viewer02", 2))
+
+        def down():
+            other.start()
+            time.sleep(.1)
+            order.append("down")
+            return True
+        self.assertEqual(lease.use("viewer01", 1, None, down), (None, True))
+        other.join()
+        self.assertEqual(order, ["down", "let go"])
+
+    def test_the_page_always_gets_an_answer(self):
+        self.srv.halo.catalog.listing = Mock(side_effect=RuntimeError("C:/secret"))
+        status, answer = self.ask("apps")
+        self.assertEqual((status, answer["error"]["code"]), (500, "failed"))
+        self.assertNotIn("secret", answer["error"]["message"])
+        w = dict(name="A", panels=[dict(id="p", source=dict(kind="app"), position=[10 ** 400, 0, 0])])
+        self.fails("bad_request", "workspaces/save", **w)
+        with patch("splicesend.store.os.replace", side_effect=PermissionError(13, "x")):
+            self.fails("failed", "prefs", set=dict(a=1))          # not "approve this app"
+
+    def test_a_media_command_is_never_offered_twice(self):
+        self.players.read.side_effect = TimeoutError
+        self.ok("media/command", session="s1", action="next")     # done, though the list could not be read again
+        self.players.command.side_effect = TimeoutError
+        status, answer = self.ask("media/command", session="s1", action="next")
+        self.assertEqual((status, answer["error"]["code"], answer["error"]["retry"]), (504, "timed_out", False))
+
     def test_windows(self):
         self.assertEqual(self.ok("windows/focus", id="w2"), {"slot": 1})
         self.assertEqual(self.ok("windows/stream", id="w1")["slot"], 6)
@@ -364,7 +403,37 @@ class Saved(Base):
         s = Store(self.path)
         self.assertEqual(s.get("shortcuts"), [])
         s.prefs(dict(a=1))
-        self.assertIn("5", self.path.with_suffix(".broken").read_text())
+        self.assertIn("5", next(self.path.parent.glob("*.broken")).read_text())
+
+    def test_no_file_can_stop_the_program(self):
+        good = self.store.save(dict(name="A", panels=[dict(id="p", source=dict(kind="app", ref="x"), position=[0, 1, 2], ext=dict(a=1))]))
+        self.assertEqual(Store(self.path).workspace(good["id"]), good)
+        deep = '{"version":1,"prefs":' + '{"a":' * 5000 + "1" + "}" * 5001
+        for bad in ('{"version":1,"workspaces":{"x":5}}', '{"version":1,"workspaces":{"x":{"id":"x","name":"A"}}}', '{"version":1,"approved":[5]}',
+                    '{"version":9,"workspaces":{"x":5}}', '{"version":1,"shortcuts":[[]]}', "[]", "", deep):
+            self.path.write_text(bad)
+            s = Store(self.path)
+            self.assertEqual((s.get("prefs"), s.workspaces()["items"], s.get("approved")), ({}, [], []), bad[:50])
+        self.assertEqual(len(list(self.path.parent.glob("*.broken"))), 7)      # none written over another
+
+    def test_deep_settings_are_refused_and_do_no_harm(self):
+        nest = {}
+        for _ in range(600):
+            nest = dict(a=nest)
+        for change in (dict(k=nest), dict(k=[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]])):
+            with self.assertRaises(ValueError):
+                self.store.prefs(change)
+        self.store.prefs(dict(k=1))
+        self.assertEqual(Store(self.path).get("prefs"), dict(k=1))
+
+    def test_a_file_in_use_is_tried_again(self):
+        import os
+        real, busy = os.replace, [PermissionError(13, "x")] * 2
+        with patch("splicesend.store.os.replace", side_effect=lambda a, b: (_ for _ in ()).throw(busy.pop()) if busy else real(a, b)):
+            self.store.prefs(dict(a=1))
+        self.assertEqual(Store(self.path).get("prefs"), dict(a=1))
+        with patch("splicesend.store.os.replace", side_effect=PermissionError(13, "x")), self.assertRaisesRegex(OSError, "Another program"):
+            self.store.prefs(dict(a=2))
 
     def test_a_newer_file_is_not_overwritten(self):
         self.path.write_text('{"version": 9, "prefs": {"a": 1}}')
@@ -509,6 +578,40 @@ class Parts(Base):
         hold.set()
         self.assertTrue(until(lambda: consent.state["state"] != "waiting"))
         self.assertFalse(a.enabled)
+
+    def test_taking_everything_back_includes_the_open_question(self):
+        hold = threading.Event()
+        consent = Consent(lambda *a: hold.wait(3))
+        a = Assist(consent)
+        a.enabled = True
+        _, question = a.grant("H", "control", "w1", "t", 1)
+        a.revoke()
+        hold.set()
+        self.assertTrue(until(lambda: consent.state["state"] != "waiting"))
+        self.assertEqual(a.state()["grants"], [])
+        with self.assertRaises(Refused):
+            a.collect(question)
+
+    def test_each_yes_keeps_its_own_key(self):
+        consent = Consent(lambda *a: True)
+        a, asked = Assist(consent), []
+        a.enabled = True
+        for name in "AB":
+            asked.append(a.grant(name, "control", "w1", "t", 1)[1])
+            self.assertTrue(until(lambda: consent.state == dict(id=asked[-1], what="ai.control", state="allowed")))
+        got = [a.collect(q)[0] for q in asked]
+        self.assertEqual({g["id"]: g["name"] for g in a.state()["grants"]}, dict(zip(got, "AB")))
+        with self.assertRaises(Refused):
+            a.collect(asked[0])
+
+    def test_the_question_survives_a_mouse_that_fails(self):
+        def freeze(on):
+            raise OSError
+        consent = Consent(lambda *a: True, freeze)
+        for _ in range(2):
+            self.assertTrue(consent.request("x", "?", lambda yes: self.assertFalse(yes)))
+            self.assertTrue(until(lambda: consent.state["state"] != "waiting"))
+            self.assertEqual(consent.state["state"], "denied")
 
     def test_grants_run_out(self):
         gone = set()

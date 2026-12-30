@@ -566,14 +566,19 @@ class Phone(Handler):
             if type(slot) is not int:
                 raise ValueError
             viewer = self.headers.get("X-Splice-Viewer")
-            if viewer and self.server.halo and (why := self.server.halo.lease.refuses(viewer, slot, self.headers.get("X-Splice-Hand"))):
-                return self.reply(json.dumps({"why": "That panel is not selected.", "code": why}).encode(), 409)
-            if self.server.halo:
-                self.server.halo.assist.owner_moved()
-            if e["kind"] in SWITCH:
-                done = self.server.mouse.switch(e["kind"], e.get("dx", 0))
+
+            def do():
+                if self.server.halo:
+                    self.server.halo.assist.owner_moved()
+                if e["kind"] in SWITCH:
+                    return self.server.mouse.switch(e["kind"], e.get("dx", 0))
+                return self.server.mouse.act(slot, e["kind"], e["x"], e["y"], e.get("dx", 0), e.get("dy", 0))
+            if viewer and self.server.halo:
+                why, done = self.server.halo.lease.use(viewer, slot, self.headers.get("X-Splice-Hand"), do)
+                if why:
+                    return self.reply(json.dumps({"why": "That panel is not selected.", "code": why}).encode(), 409)
             else:
-                done = self.server.mouse.act(slot, e["kind"], e["x"], e["y"], e.get("dx", 0), e.get("dy", 0))
+                done = do()
         except CaptureError as e:
             log and log.note("failed", f"{e}", 5)
             return self.reply(status=409)
@@ -710,7 +715,10 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
                 print(f"No sound: {e}")
     srv.video = video_for(srv, status, sources) if video and mouse else None     # the page's token comes with control
     if mouse:
-        srv.halo = halo.Halo(srv)
+        try:
+            srv.halo = halo.Halo(srv)
+        except Exception as e:       # everything from before Halo works without it
+            print(f"No Halo: {type(e).__name__}")
     srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)
     srv.speed.start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()

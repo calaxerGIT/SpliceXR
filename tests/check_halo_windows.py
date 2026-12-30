@@ -59,7 +59,7 @@ u.IsIconic.argtypes = [ctypes.c_void_p]
 def press(button):
     """Click a button of the question, as somebody at the PC would."""
     box = until(lambda: u.FindWindowW("#32770", "Splice XR"))
-    time.sleep(.3)
+    time.sleep(1.3)          # sooner is asked again
     u.PostMessageW(u.GetDlgItem(box, button), 0xF5, 0, 0)
 
 
@@ -167,8 +167,8 @@ m.read()
 time.sleep(.5)
 check("processor and memory", lambda: {k: v for k, v in m.read().items()} if m._was and 0 <= (m.read()["memory"] or -1) <= 1 else 1 / 0)
 check("a question nobody answers is a no", lambda: 1 / 0 if question(None) else "no")
-check("No", lambda: 1 / 0 if question(7) else "no")
-check("Yes", lambda: "yes" if question(6) else 1 / 0)
+check("Cancel", lambda: 1 / 0 if question(2) else "no")
+check("OK", lambda: "yes" if question(1) else 1 / 0)
 check("installed programs", installed)
 check("icons", icons)
 try:

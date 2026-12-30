@@ -119,6 +119,10 @@ def useful(name, ident):
         and "uninstall" not in name.lower() and "deinstall" not in name.lower()
 
 
+class NotApproved(Exception):
+    """Nobody at the PC has said yes to this program."""
+
+
 class Catalog:
     def __init__(self, store, find=installed, icon=draw, run=start):
         self._store, self._find, self._icon, self._run = store, find, icon, run
@@ -166,10 +170,10 @@ class Catalog:
         self._store.approve(key, on)
 
     def launch(self, key):
-        """False if it was started a moment ago. PermissionError if nobody approved it."""
+        """False if it was started a moment ago. NotApproved if nobody approved it."""
         name, ident, _ = self.one(key)
         if key not in self._store.get("approved"):
-            raise PermissionError(name)
+            raise NotApproved(name)
         with self._lock:
             now = time.monotonic()
             if now - self._last.get(key, -100) < 3:
