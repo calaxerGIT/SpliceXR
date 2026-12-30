@@ -15,7 +15,7 @@ from pathlib import Path
 VERSION = 1
 MOST_WORKSPACES, MOST_PANELS, MOST_GROUPS, MOST_SHORTCUTS = 24, 32, 16, 64
 FREE = 16_384            # bytes for settings the PC does not look into
-EMPTY = dict(version=VERSION, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[])
+EMPTY = dict(version=VERSION, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[], devices=[], paired_only=False)
 IDENT = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 KINDS = ("monitor", "app", "window", "shortcut", "media", "widget", "stream")
 
@@ -181,6 +181,20 @@ class Store:
             d["approved"] = sorted({*d["approved"], app} if on else {*d["approved"]} - {app})
             return d["approved"]
         return self._change(edit)
+
+    def pair(self, device):
+        self._change(lambda d: d["devices"].append(device))
+
+    def unpair(self, key):
+        def edit(d):
+            kept = [x for x in d["devices"] if type(x) is dict and x.get("id") != key]
+            if len(kept) == len(d["devices"]):
+                raise KeyError(key)
+            d["devices"] = kept
+        self._change(edit)
+
+    def paired_only(self, on):
+        self._change(lambda d: d.update(paired_only=on))
 
     # Workspaces
     def workspaces(self):
