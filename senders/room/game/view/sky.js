@@ -131,7 +131,7 @@ export async function mount(root, room) {
   const focus=new T.Vector3(), offset=new T.Vector3(), target=new T.Vector3()
   const ray=new T.Raycaster(), point=new T.Vector3()
   const get=s=>root.querySelector(s)
-  const drop=element('drop',root,'div')          // takes the joystick's place while aiming: let go here and nothing is fired
+  const drop=element('drop',root,'div')          // shown in the corner while aiming: let go here and nothing is fired
   drop.hidden=true
   drop.textContent=words.cancel
   // The joystick: push it and the operator walks that way as seen from the camera, which turns along. Let go and they stop.
@@ -519,7 +519,7 @@ export async function mount(root, room) {
     previous=now
     input.tick(now)
     drive(now,dt)
-    if (drop.hidden===input.frozen()) { stick.hidden=!(drop.hidden=!input.frozen()); drop.classList.remove('over') }
+    if (drop.hidden===input.frozen()) { drop.hidden=!input.frozen(); drop.classList.remove('over') }
     accumulator=armoury.open ? 0 : Math.min(5/60,accumulator+dt)       // the game waits while the armory is open
     const changed=new Set()
     while (accumulator>=1/60) {

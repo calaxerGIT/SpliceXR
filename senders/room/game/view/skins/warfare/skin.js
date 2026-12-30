@@ -63,17 +63,18 @@ const css=`
 #sky :is(header,footer,output,strong){background:none;border-radius:0;font-family:-apple-system,'Helvetica Neue',Arial,sans-serif}
 #sky button{border-radius:1px;background:var(--panel);border:1px solid var(--edge);color:#eef1f3;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em}
 #sky button[aria-pressed=true]{background:#ff8a1f;border-color:#ffc58a;color:#101316}
-#sky footer button{height:47px;min-width:82px;display:grid;justify-items:center;align-content:center;gap:0;padding:0 4px;font-size:9px}
+#sky footer button{height:38px;min-width:62px;display:grid;justify-items:center;align-content:center;gap:0;padding:0 2px;font-size:8px}
+#sky nav{gap:3px;top:max(62px,calc(env(safe-area-inset-top) + 60px));transform:none}
+#sky nav button{height:30px;padding:0 8px;font-size:10px}
 #sky footer button[hidden],#sky .grab[hidden]{display:none}
 #sky footer button[data-big]{border-color:#ff8a1f}
 #sky .drop{position:absolute;z-index:2;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));width:96px;height:96px;box-sizing:border-box;display:grid;place-items:center;text-align:center;padding:14px;border:1px solid #ff6a4a;border-radius:50%;background:#160d0bc0;color:#ffb8a6;font:600 13px/1.2 -apple-system,'Helvetica Neue',Arial,sans-serif;pointer-events:none}
 #sky .drop[hidden]{display:none}
 #sky .drop.over{background:#d8402a;color:#fff}
-#sky .stick{position:absolute;z-index:1;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));width:96px;height:96px;box-sizing:border-box;border:1px solid #ffffff40;border-radius:50%;background:radial-gradient(circle,#10131655 45%,#101316b0);touch-action:none;transition:opacity .2s}
+#sky .stick{position:absolute;z-index:1;left:max(8px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom));width:96px;height:96px;box-sizing:border-box;border:1px solid #ffffff40;border-radius:50%;background:radial-gradient(circle,#10131655 45%,#101316b0);touch-action:none;transition:opacity .2s}
 #sky .stick b{position:absolute;inset:27px;border-radius:50%;background:#ff8a1f;box-shadow:0 0 0 5px #10131680;pointer-events:none}
 #sky .stick.off{opacity:.25}
-#sky .stick[hidden]{display:none}
-#sky .grab{position:absolute;right:calc(max(8px,env(safe-area-inset-right)) + 106px);bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ff8a1f}
+#sky .grab{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ff8a1f}
 #sky .armory{position:absolute;inset:0;padding:calc(max(6px,env(safe-area-inset-top)) + 52px) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:auto;touch-action:pan-y;background:#101316e8;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;color:#eef1f3}
 #sky .armory[hidden],#sky .armory button[hidden]{display:none}
 #sky .top{display:flex;align-items:center;gap:8px}
@@ -86,7 +87,7 @@ const css=`
 #sky .cards{grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(122px,1fr);max-height:none;min-height:0;overflow-y:auto;touch-action:pan-y}
 #sky .card .perk{color:#ff9a3c}
 #sky.testing footer{gap:3px}
-#sky.testing footer button{min-width:0;width:68px;padding:0 1px;font-size:8px;white-space:normal;line-height:1}
+#sky.testing footer button{min-width:0;width:56px;padding:0 1px;font-size:8px;white-space:normal;line-height:1}
 #sky .card.locked :is(.name,p){opacity:.6}
 #sky .name{display:flex;align-items:center;gap:6px}
 #sky .name svg{width:22px;height:22px;flex:none}
@@ -110,7 +111,7 @@ const css=`
 #sky .wrist canvas{width:100%;height:100%}
 #sky .mark.base{width:74px;margin-left:-37px}
 #sky .tag{position:absolute;left:0;top:0;width:90px;margin:-14px 0 0 -45px;pointer-events:none;color:var(--team,#fff);font:600 10px -apple-system,'Helvetica Neue',Arial,sans-serif;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
-#sky footer svg{width:22px;height:22px;display:block}
+#sky footer svg{width:16px;height:16px;display:block}
 #sky :is(output,strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:1px;color:#eef1f3}
 #sky aside:not(:empty){font-family:-apple-system,'Helvetica Neue',Arial,sans-serif}
 #sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px)}
@@ -133,7 +134,7 @@ const css=`
 @keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
 @media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}#sky .wrist{top:calc(max(6px,env(safe-area-inset-top)) + 108px);width:130px}}
-@media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(25% - 5px);min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}#sky :is(.stick,.drop){bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
+@media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(20% - 5px);min-width:0;padding:0 1px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 98px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 200px)}#sky :is(.stick,.drop){bottom:calc(max(6px,env(safe-area-inset-bottom)) + 142px)}#sky .labopen{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 250px)}#sky nav{top:calc(max(6px,env(safe-area-inset-top)) + 160px)}}
 @media(max-width:410px){#sky output{gap:5px}}
 `
 
