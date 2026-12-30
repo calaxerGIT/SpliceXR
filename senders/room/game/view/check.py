@@ -91,7 +91,7 @@ with sync_playwright() as p:
     # The base: all kinds of pieces on both islands, and one breaks off when the ground that holds it goes, only once.
     print("base", page.evaluate("""()=>{
       const all=v.fort.spots, kinds=new Set(all.map(s=>s.kind)), wall=all.find(s=>s.kind==='wall'&&s.at.x>0)
-      if(kinds.size!==12||all.filter(s=>s.at.x<0).length<40||all.filter(s=>s.at.x>0).length<40)throw Error([...kinds]+' '+all.length)
+      if(kinds.size!==12||all.filter(s=>s.at.x<0).length<30||all.filter(s=>s.at.x>0).length<30)throw Error([...kinds]+' '+all.length)
       const [x,y,z]=wall.hold, first=v.crater({x,y,z,radius:2}), again=v.crater({x,y,z,radius:2})
       if(!first.lost.includes('wall')||!wall.lost||again.lost.length)throw Error(JSON.stringify([first.lost,again.lost]))
       // Nothing may look like cover that is not there: whatever a shot can meet above the paths has ground behind it.
@@ -108,7 +108,7 @@ with sync_playwright() as p:
     assert not page.evaluate("(()=>{let n=0;v.scene.traverse(o=>{if(o.material?.isMeshPhysicalMaterial)n++});return n})()")
 
     load = page.evaluate("[v.renderer.info.render.calls,v.renderer.info.render.triangles]")
-    assert load[0] < 130 and load[1] < 150000, load
+    assert load[0] < 150 and load[1] < 165000, load
 
     # A big weapon is taken from close by, aimed from anywhere, lifted, and put down a turn later. Fire changes the wood.
     print("guns", page.evaluate("""async()=>{
@@ -133,6 +133,26 @@ with sync_playwright() as p:
       if(seen('tree')!==before[0]-1||seen('char')!==before[1]+1)throw Error('tree not burnt')
       v.fort.change(w)
       return {stations:s.stations.length,wood:s.wood.length}
+    }"""))
+
+    # Research: only beside the own base, from the panel, and stronger walls get a new look.
+    print("research", page.evaluate("""async()=>{
+      const wait=()=>new Promise(r=>setTimeout(r,400)), s=v.state, u=s.units.find(u=>u.id===s.active), b=s.bases[u.team], open=document.querySelector('#sky .labopen'), $=q=>document.querySelector('#sky .lab '+q)
+      const home={x:u.x,y:u.y,z:u.z}, team=s.teams[u.team]
+      if(!open.hidden)throw Error('research far from the base')
+      Object.assign(u,{x:b.x+2.8,y:b.y,z:b.z});await wait()
+      if(open.hidden)throw Error('no research button')
+      open.click();await wait()
+      $('[data-research=nuke]').click();if(team.lab)throw Error('nuke before the weapons lab')
+      team.lab={id:'a4',name:'walls',left:2};await wait()
+      $('[data-research=arms]').click();await wait()
+      if(team.lab.name!=='arms'||s.phase!=='aim')throw Error('changing the subject')
+      const look=()=>v.scene.children.filter(o=>o.isMesh&&o.position.x===b.x&&o.position.z===b.z).map(o=>o.geometry.uuid).join(), old=look()
+      team.tech.walls=1;await wait()
+      if(!old||look()===old)throw Error('walls look the same')
+      team.tech.walls=0;team.lab=null;Object.assign(u,home);await wait()
+      if(!open.hidden)throw Error('button stays')
+      return s.units.length
     }"""))
 
     # Switching again and again, and new games, keep nothing.

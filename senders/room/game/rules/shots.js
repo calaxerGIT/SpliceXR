@@ -1,7 +1,7 @@
 // How shots move. The game, the preview and the computer opponent all use this, so an aim line never lies.
 import {inside, outward} from "./terrain.js"
 import {sin, cos} from "./math.js"
-import {BODY, DT, GRAVITY, UPGRADE, WEAPONS} from "./settings.js"
+import {BASE, BODY, DT, GRAVITY, TECH, UPGRADE, WEAPONS} from "./settings.js"
 
 /** How far up a weapon really points when it is aimed at `pitch`: mortars only fire steeply. */
 export const rise = (weapon, pitch) => Math.max(pitch, WEAPONS[weapon].steep ?? pitch)
@@ -12,10 +12,10 @@ export function launch(unit, {yaw, pitch: aimed, power}) {
     age: 0, clear: false, resting: false, bore: null}
 }
 
-/** A weapon as strong as its team has made it. Big weapons have no levels. */
+/** A weapon as strong as its team has made it. Big weapons have no levels, but research makes them stronger too. */
 export function strength(team, weapon) {
   const w = WEAPONS[weapon], more = (team.loadout[weapon] ?? 1)-1
-  return {...w, damage: w.damage*(1+more*UPGRADE.damage), blast: w.blast*(1+more*UPGRADE.blast)}
+  return {...w, damage: w.damage*(1+more*UPGRADE.damage)*(1+team.tech.arms*TECH.arms.damage), blast: w.blast*(1+more*UPGRADE.blast)}
 }
 
 /** Distance from a point to a unit's skin, 0 inside. */
@@ -23,6 +23,12 @@ export function reach(unit, x, y, z) {
   const low = unit.y+BODY.radius, high = unit.y+BODY.height-BODY.radius, dy = y < low ? y-low : y > high ? y-high : 0
   const dx = x-unit.x, dz = z-unit.z
   return Math.max(0, Math.sqrt(dx*dx + dy*dy + dz*dz)-BODY.radius)
+}
+
+/** Distance from a point to a base, 0 inside. */
+export function gap(b, x, y, z) {
+  const dx = Math.max(0, Math.abs(x-b.x)-BASE.x), dz = Math.max(0, Math.abs(z-b.z)-BASE.z), dy = Math.max(0, b.y-y, y-b.y-BASE.height)
+  return Math.sqrt(dx*dx + dy*dy + dz*dz)
 }
 
 /** One step of flight. Returns "" while flying, "hit" on contact, "fuse" when a fuse runs out, "out" when lost. */

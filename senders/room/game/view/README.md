@@ -13,7 +13,7 @@ without changing power. Slide up for a downward shot. Return to the starting
 point to cancel, or release to fire. The distance beside the angle is the
 horizontal range to the end of the preview.
 
-**Jet pack** arms a flight: tap where to land. Each soldier has three a game. Tap ground without it to walk there.
+**Jet pack** arms a flight: tap where to land. Each soldier has two a game, one a turn. Tap ground without it to walk there.
 
 **Armory** opens before each game, and the game waits for it. Rocket and mortar are always packed. Pick two more. A finished
 game pays a point for each health taken, 25 for each soldier and 50 for a win. Points unlock flak, pulse and drone, and
@@ -24,6 +24,10 @@ drone. **Big weapons** stand on the map with a few rounds each: two mortars, two
 one and tap **Take**. From then on its button is in the weapon row, wherever that soldier is: the view goes to the gun, and you
 pull the gun to aim. Next to it, **Pick up** carries it along and **Put down** works from the soldier's next turn. The other
 team can take it too. Ground that is shot loose falls apart. Trees and bushes burn for three turns, spread fire and hurt.
+
+Each side has a **base** on the outer terrace, with its own health bar. An operator beside it can tap **Research** and
+stay there as the researcher. It takes no more turns, but the work moves on every turn of the team: walls (more health, less damage), arms (stronger weapons) or, after both arms steps, the four steps of the nuke.
+Win by taking out all four operators or by finishing the nuke first. A destroyed base ends that team's research.
 
 **End turn** hands play to the computer. The difficulty button cycles through
 Easy, Normal and Hard for the next game. **New game** replaces the current

@@ -1,9 +1,9 @@
 // The voxel density grid: building the map, cutting holes, asking what is solid, and packing for snapshots.
 // Density is round(127.5 + 127.5 * metres inside), limited to one metre each way.
 import {atan2, clamp, cos, sin} from "./math.js"
-import {MAP} from "./settings.js"
+import {BASE, MAP} from "./settings.js"
 
-const NX = 128, NY = 64, NZ = 64, V = .5, OX = -32, OY = 0, OZ = -16, CHUNK = 16, CX = NX/CHUNK, CY = NY/CHUNK, CZ = NZ/CHUNK
+const NX = 160, NY = 64, NZ = 96, V = .5, OX = -40, OY = 0, OZ = -24, CHUNK = 16, CX = NX/CHUNK, CY = NY/CHUNK, CZ = NZ/CHUNK
 const level = metres => Math.round(127.5 + 127.5*clamp(metres, -1, 1))
 
 export const emptyTerrain = () => ({nx: NX, ny: NY, nz: NZ, voxel: V, origin: {x: OX, y: OY, z: OZ}, chunk: CHUNK, cx: CX, cy: CY, cz: CZ,
@@ -29,16 +29,21 @@ const luck = (seed, k) => clamp(noise(seed | 0)(k*7+.5, 400, .5)*1.4, -1, 1)
 /** Where everything on a map stands, from its seed alone. One side is described with u away from the middle, and the other
     is its mirror image. Lists are in world metres, for the page: {paths: [[x, y, z], …], road, arches, blocks, rocks}. */
 export function layout(seed) {
-  const at = k => luck(seed, k), flip = at(1) < 0 ? -1 : 1, g = MAP.ground+.3*at(2), m = MAP.middle+.4*at(3), top = MAP.upper+.4*at(4), low = MAP.valley+.2*at(5)
+  const at = k => luck(seed, k), flip = at(1) < 0 ? -1 : 1, g = MAP.ground+.3*at(2), m = MAP.middle+.4*at(3), top = MAP.upper+.4*at(4), far = MAP.outer+.3*at(14), low = MAP.valley+.2*at(5)
   const pipe = 17+1.4*at(6), arch = {u: 12+at(7), v: 1.5, y: g, radius: 3.1, turn: .12*at(8)}
   const decks = [                          // a flat top on a line from (u, v) to (u2, v2)
     {u: 12, v: 0, u2: 21, v2: 0, r: 7.1, h: g}, {u: 13, v: 11.3, u2: 24, v2: 11.3+.5*at(9), r: 3.1, h: low}, {u: 13, v: -12, u2: 19, v2: -12, r: 2.6, h: low+.3},
-    {u: 25.6, v: -.5+at(10), u2: 26, v2: -.5+at(10), r: 4.4, h: m}, {u: 26.6, v: -9.2, u2: 26.6, v2: -9.2, r: 3.7, h: top}]
+    {u: 25.6, v: -.5+at(10), u2: 26, v2: -.5+at(10), r: 4.4, h: m}, {u: 26.6, v: -9.2, u2: 26.6, v2: -9.2, r: 3.7, h: top},
+    // further out: a terrace behind, a low shelf in the corner, and an island on each side of the bridge that both teams share
+    {u: 34.2, v: 4, u2: 34.2, v2: -3.4, r: 4, h: far}, {u: 33.2, v: 13.4, u2: 33.2, v2: 13.4, r: 3.4, h: low+.2},
+    {u: 0, v: 18.7, u2: 7, v2: 18.7, r: 3.9, h: g}, {u: 0, v: -18.8, u2: 6, v2: -18.8, r: 3.8, h: g}]
   const ways = [                           // sloping paths, open to the sky
     [[13, low, 11.2], [8.2, low+.9, 10], [5.6, g-1.7, 6], [7.5, g, 2.2]], [[13, low+.3, -11.8], [8, low+1.3, -10], [5.8, g-1.5, -6], [8, g, -2.4]],
-    [[20.2, g, 5.8], [23.6, g+1.2, 5.6], [28, m-.5, 3.6], [27, m, 1]], [[25, m, -2], [21, m+1.4, -5.6], [22.2, top-.7, -9.6], [25.6, top, -9.8]]]
-  const flat = [[[7.5, g, 2.2], [12, g, 1.5], [14, g, 5.4], [20.2, g, 5.8]], [[8, g, -2.4], [12, g, 1.5]], [[13, low, 11.2], [pipe, low, 11], [24, low, 11.4]], [[13, low+.3, -11.8], [pipe, low+.3, -11.6]], [[27, m, 1], [25, m, -2]]]
-  const blocks = [[10.6+.8*at(11), g, -3.9, .5], [20.4, g, -2.6+at(12), 1.2], [21.6, low, 12.9, .1], [27.9, m, -1.8, 1.4], [27.6, top, -8, .9]]
+    [[20.2, g, 5.8], [23.6, g+1.2, 5.6], [28, m-.5, 3.6], [27, m, 1]], [[25, m, -2], [21, m+1.4, -5.6], [22.2, top-.7, -9.6], [25.6, top, -9.8]],
+    [[28, m, 1.4], [31.2, (m+far)/2, 2.8], [34, far, 3.6]], [[24, low, 11.4], [33, low+.2, 13.2]],
+    [[14.5, low, 12.4], [10.8, low+1.9, 16.4], [5.5, g, 18.6]], [[14.5, low+.3, -12.8], [10.6, low+2.1, -16.6], [4.8, g, -18.8]]]
+  const flat = [[[7.5, g, 2.2], [12, g, 1.5], [14, g, 5.4], [20.2, g, 5.8]], [[8, g, -2.4], [12, g, 1.5]], [[13, low, 11.2], [pipe, low, 11], [24, low, 11.4]], [[13, low+.3, -11.8], [pipe, low+.3, -11.6]], [[27, m, 1], [25, m, -2]], [[34, far, 3.6], [32, far, 2.2], [32, far, -2.2], [34, far, -3.8]], [[5.5, g, 18.6], [0, g, 18.8]], [[4.8, g, -18.8], [0, g, -18.9]]]
+  const blocks = [[10.6+.8*at(11), g, -3.9, .5], [20.4, g, -2.6+at(12), 1.2], [21.6, low, 12.9, .1], [27.9, m, -1.8, 1.4], [27.6, top, -8, .9], [33.6, far, -5.3, 1.3], [3.4, g, 17.2, .4], [3, g, -17.2, 1.1]]
   const rocks = [[4+.6*at(13), low+1.5, 11, 1.9], [15+3*at(14), top+1.6, -12.4, 2.3]]
   const world = side => ([u, y, v]) => [side*u, y, v*flip], both = list => [-1, 1].flatMap(side => list.map(p => world(side)(p)))
   const posts = [["siege", 23.6, low, 10.2], ["salvo", 23.3, m, -.8+at(10)]]     // where the big weapons stand
@@ -47,7 +52,8 @@ export function layout(seed) {
     road: {u: pipe, y: low, half: 1.9, z: 7.6, open: flip > 0 ? [-5.9, 4.5] : [-4.5, 5.9]},
     arches: [-1, 1].map(side => ({x: side*arch.u, y: g, z: arch.v*flip, radius: arch.radius})),
     blocks: [-1, 1].flatMap(side => blocks.map(([u, y, v, turn]) => ({x: side*u, y, z: v*flip, turn: side*flip*turn}))),
-    posts: [...[-1, 1].flatMap(side => posts.map(([weapon, u, y, v]) => ({weapon, x: side*u, y, z: v*flip}))), {weapon: "rail", x: 0, y: g+.2, z: -1.1*flip}],
+    bases: [-1, 1].map((side, team) => ({team, x: side*36.3, y: far, z: 0})),
+    posts: [...[-1, 1].flatMap(side => posts.map(([weapon, u, y, v]) => ({weapon, x: side*u, y, z: v*flip}))), {weapon: "rail", x: 0, y: g+.2, z: -1.1*flip}, {weapon: "salvo", x: 0, y: g, z: 20*flip}, {weapon: "siege", x: 0, y: g, z: -20*flip}],
     rocks: both(rocks.map(([u, y, v]) => [u, y, v]))
       .map(([x, y, z], n) => ({x, y, z, radius: rocks[n%2][3]})), centre: {x: 0, y: g+.2, z: 0, radius: 2.3}}
 }
@@ -110,6 +116,13 @@ export function buildMap(seed) {
       }
       t.data[i + NX*(j + NY*k)] = level(d)
     }
+    for (const b of plan.bases) {
+      const side = Math.min(BASE.x-Math.abs(x-b.x), BASE.z-Math.abs(z-b.z))
+      if (side > -1) for (let j = 0; j < NY; j++) {
+        const y = OY+j*V, at = i + NX*(j + NY*k)
+        t.data[at] = Math.max(t.data[at], level(Math.min(b.y+BASE.height-y, y-b.y+1.5, side)))
+      }
+    }
     for (const b of plan.blocks) {         // 0.9 m high: chest and head stay in the open
       if (Math.abs(b.x-x) > 2 || Math.abs(b.z-z) > 2) continue
       const c = cos(b.turn), s = sin(b.turn), side = Math.min(.8-Math.abs((x-b.x)*c-(z-b.z)*s), .5-Math.abs((x-b.x)*s+(z-b.z)*c))
@@ -168,6 +181,8 @@ export function groundBelow(t, x, z, from, reach) {
 }
 
 /** Cuts a ball out of the ground. Returns the changed chunks, lowest first: none if there was nothing to cut. */
+const guarded = (list, x, y, z) => list.some(b => Math.abs(x-b.x) < BASE.x+.6 && Math.abs(z-b.z) < BASE.z+.6 && y > b.y-1.1 && y < b.y+BASE.height+.6)
+
 export function carve(t, x, y, z, radius) {
   const out = radius+1, touched = new Uint8Array(CX*CY*CZ), d = t.data
   const i0 = Math.max(0, Math.ceil((x-out-OX)/V)), i1 = Math.min(NX-1, Math.floor((x+out-OX)/V))
@@ -175,7 +190,7 @@ export function carve(t, x, y, z, radius) {
   const k0 = Math.max(0, Math.ceil((z-out-OZ)/V)), k1 = Math.min(NZ-1, Math.floor((z+out-OZ)/V))
   for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
     const n = i + NX*(j + NY*k)
-    if (!d[n]) continue
+    if (!d[n] || t.guard && guarded(t.guard, OX+i*V, OY+j*V, OZ+k*V)) continue
     const dx = OX+i*V-x, dy = OY+j*V-y, dz = OZ+k*V-z
     const now = level(Math.sqrt(dx*dx + dy*dy + dz*dz)-radius)
     if (now >= d[n]) continue
@@ -195,6 +210,7 @@ export function carve(t, x, y, z, radius) {
 export function crumble(t, x, y, z, radius, most) {
   const d = t.data, seen = new Map(), hold = new Set(), gone = [], NXY = NX*NY, out = radius+1.2
   for (const r of t.plan?.rocks ?? []) hold.add(Math.round((r.x-OX)/V) + NX*(Math.round((r.y-1-OY)/V) + NY*Math.round((r.z-OZ)/V)))
+  for (const b of t.guard ?? []) hold.add(Math.round((b.x-OX)/V) + NX*(Math.round((b.y+1-OY)/V) + NY*Math.round((b.z-OZ)/V)))
   const from = (v, o) => Math.max(0, Math.ceil((v-out-o)/V)), to = (v, o, n) => Math.min(n-1, Math.floor((v+out-o)/V))
   for (let k = from(z, OZ); k <= to(z, OZ, NZ); k++) for (let j = from(y, OY); j <= to(y, OY, NY); j++) for (let i = from(x, OX); i <= to(x, OX, NX); i++) {
     const start = i + NX*(j + NY*k)

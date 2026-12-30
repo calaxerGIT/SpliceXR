@@ -21,7 +21,7 @@ test("200 maps give everyone safe ground, at the same heights for both teams", (
 /** Every place to stand on a map, on a grid. */
 function places(t, gap = 3) {
   const spots = []
-  for (let x = -29; x < 30; x += gap) for (let z = -14; z < 15; z += gap) for (let y = 31; y > 1; y -= .5) {
+  for (let x = -38; x < 39; x += gap) for (let z = -23; z < 24; z += gap) for (let y = 31; y > 1; y -= .5) {
     const g = groundBelow(t, x, z, y, y-1)
     if (g === null) continue
     const stand = footing(t, x, g, z)

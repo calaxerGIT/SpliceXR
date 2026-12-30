@@ -23,7 +23,7 @@ test("a turn lasts 45 seconds, and only while aiming", () => {
   while (game.phase === "aim") { step(game); n++ }
   assert.equal(n, 45*60)
   const [start] = only(nextTurn(game), "turnStarted")
-  assert.deepEqual([start.id, start.team, start.seconds, start.walk], ["b1", 1, 45, 12])
+  assert.deepEqual([start.id, start.team, start.seconds, start.walk], ["b1", 1, 45, 10])
 })
 
 test("bad commands are refused and change nothing", () => {
@@ -50,11 +50,11 @@ test("bad commands are refused and change nothing", () => {
   assert.equal(command(game, {type: "endTurn", id: "b1"}).reason, "game-over")
 })
 
-test("walking is limited to 12 m a turn", () => {
+test("walking is limited to 10 m a turn", () => {
   const game = lab(flat(10)), u = unit(game, "a1")
   act(game, "walk", {x: 0, z: 0})
   until(game, g => !g.target)
-  assert.ok(Math.abs(u.x+8) < .01, `stopped at ${u.x}`)
+  assert.ok(Math.abs(u.x+10) < .01, `stopped at ${u.x}`)
   assert.equal(act(game, "walk", {x: 0, z: 0}).reason, "no-walk-left")
 })
 
@@ -262,21 +262,25 @@ test("a tapped place on another level is reached along the ramps", () => {
   assert.equal(game.target, null)
 })
 
-test("the jet pack flies to a high ledge, three times a game, and never through a roof", () => {
+test("the jet pack flies to a high ledge, once a turn and twice a game, and never through a roof", () => {
   const game = lab((x, y) => Math.max(10-y, Math.min(17-y, y-15, x+16))), u = unit(game, "a1")
   assert.equal(act(game, "jet", {x: -12, y: NaN, z: 0}).reason, "bad-command")
   assert.equal(act(game, "jet", {x: 20, y: 10, z: 5}).reason, "too-far")
   assert.equal(act(game, "jet", {x: -12, y: 25, z: 0}).reason, "no-footing")
   assert.equal(act(game, "jet", {x: -20, y: 10, z: 10}).reason, "blocked")       // someone stands there
-  assert.equal(u.jets, 3)
+  assert.equal(u.jets, 2)
   assert.ok(act(game, "jet", {x: -13, y: 17, z: 0}).ok)
   assert.equal(act(game, "fire", {yaw: 0, pitch: 1, power: 1}).reason, "falling")
   const events = until(game, g => !g.jet)
-  assert.deepEqual([only(events, "jet").length, only(events, "damaged").length, u.jets, u.falling, game.phase], [1, 0, 2, false, "aim"])
+  assert.deepEqual([only(events, "jet").length, only(events, "damaged").length, u.jets, u.falling, game.phase], [1, 0, 1, false, "aim"])
   assert.ok(Math.abs(u.x+13) < .01 && Math.abs(u.y-17) < .05, `${u.x} ${u.y}`)
-  for (const x of [-20, -13]) { assert.ok(act(game, "jet", {x, y: x < -16 ? 10 : 17, z: 0}).ok); until(game, g => !g.jet) }
+  assert.equal(act(game, "jet", {x: -20, y: 10, z: 0}).reason, "flown")
+  game.flown = 0
+  assert.ok(act(game, "jet", {x: -20, y: 10, z: 0}).ok)
+  until(game, g => !g.jet)
   assert.equal(act(game, "jet", {x: -20, y: 10, z: 0}).reason, "no-fuel")
   Object.assign(u, {x: 0, y: 10, jets: 3})
+  game.flown = 0
   assert.equal(act(game, "jet", {x: 0, y: 17, z: 0}).reason, "blocked")
 })
 
@@ -287,6 +291,7 @@ test("a turn that ends in the air drops the unit from there, and restore works i
   for (let n = 0; n < 40; n++) step(game)
   const twin = restore(JSON.parse(text(game)))
   for (let n = 0; n < 200; n++) assert.equal(JSON.stringify(step(twin)), JSON.stringify(step(game)))
+  game.flown = 0
   assert.ok(act(game, "jet", {x: -20, y: 10, z: 0}).ok)
   until(game, () => u.x < -14)
   game.ticksLeft = 1

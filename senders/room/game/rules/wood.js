@@ -3,13 +3,13 @@ import {groundBelow} from "./terrain.js"
 import {random} from "./math.js"
 import {FIRE} from "./settings.js"
 
-/** Six trees and up to 21 bushes, clear of paths, blocks, arches, the road and each other. */
+/** Six trees and up to 26 bushes, clear of paths, blocks, arches, the road and each other. */
 export function plant(t, seed, keep) {
   const p = t.plan, r = {rng: seed | 0}, wood = [], flat = (a, b) => Math.sqrt((a[0]-b[0])**2 + (a[1]-b[1])**2)
-  const taken = [...p.blocks, ...p.posts, ...keep, ...p.arches.flatMap(a => [{x: a.x, z: a.z-3.5}, {x: a.x, z: a.z+3.5}])].map(o => [o.x, o.z])
+  const taken = [...p.blocks, ...p.posts, ...p.bases, ...p.bases.map(b => ({x: b.x, z: b.z+2})), ...p.bases.map(b => ({x: b.x, z: b.z-2})), ...keep, ...p.arches.flatMap(a => [{x: a.x, z: a.z-3.5}, {x: a.x, z: a.z+3.5}])].map(o => [o.x, o.z])
   let trees = 0
-  for (let n = 0; n < 1500 && wood.length < 27; n++) {
-    const x = (random(r)*2-1)*30, z = (random(r)*2-1)*15, tree = trees < 6 && n < 800, room = tree ? 1.7 : .8, y = groundBelow(t, x, z, 31, 31)
+  for (let n = 0; n < 3000 && wood.length < 32; n++) {
+    const x = (random(r)*2-1)*38, z = (random(r)*2-1)*23, tree = trees < 6 && n < 1600, room = tree ? 1.7 : .8, y = groundBelow(t, x, z, 31, 31)
     if (y === null || y < p.road.y+1.2 && Math.abs(Math.abs(x)-p.road.u) < 3.6 && Math.abs(z) < 8.5) continue
     if (taken.some(o => flat(o, [x, z]) < room+(tree ? 2.2 : .4))) continue
     if (tree && wood.filter(w => w.x*x > 0).length > 2) continue           // three on each side

@@ -40,7 +40,7 @@ Skins belong to the page. The rules know nothing about them, and these lines kee
 
 | Call | Result |
 | --- | --- |
-| `createGame({seed, teams, first?})` | A game. `seed` is a whole number: use a new one for each game. `teams` is two of `{name, computer?, level?, loadout?}`. `first` is the team that starts, 0 unless given |
+| `createGame({seed, teams, first?, size?})` | A game. `size` is soldiers a team, 1 to 4, 2 unless given. `seed` is a whole number: use a new one for each game. `teams` is two of `{name, computer?, level?, loadout?}`. `first` is the team that starts, 0 unless given |
 | `command(game, cmd)` | `{ok: true, reason: ""}` or `{ok: false, reason}`. A refused command changes nothing |
 | `step(game)` | Advances 1/60 s and returns an array of events |
 | `preview(game, fire)` | `[{x, y, z}, …]`, one point per 3 steps. Last is the explosion, or where a digger enters the ground. Never changes the game. `[]` if `fire` would be refused |
@@ -62,18 +62,20 @@ A team with `computer: true` plays by itself inside `step`. The page sends nothi
 | Command | Meaning |
 | --- | --- |
 | `{type: "walk", id, x, y, z}` | Walk to this place on whichever level `y` is, finding the way over ramps and through tunnels. Without `y`: walk straight towards it. A new walk replaces the old one. To stop, walk to where the unit is |
-| `{type: "jet", id, x, y, z}` | Fly to this place. Each unit has 3 flights for the whole game, each up to 18 m along its path. The turn goes on |
+| `{type: "jet", id, x, y, z}` | Fly to this place. Each unit has 2 flights for the whole game, one a turn, each up to 16 m along its path. The turn goes on |
 | `{type: "weapon", id, name}` | `rocket`, `grenade`, `mortar`, `flak`, `pulse` or `digger`, or the big weapon this unit owns. Remembered per unit |
 | `{type: "take", id}` | Become the owner of the nearest big weapon within 2.5 m, also one of the other team's. From then on this unit can fire it from anywhere. A unit owns one at a time |
 | `{type: "lift", id}` | Pick up the big weapon this unit owns, from within 2.5 m. It moves along and cannot fire |
 | `{type: "place", id}` | Put it down here, from this unit's next turn on |
 | `{type: "fire", id, yaw, pitch, power}` | Fires the chosen weapon. `power` 0 to 1, `pitch` -π/2 to π/2. Ends walking |
+| `{type: "research", id, name}` | `walls` (2 steps), `arms` (2) or `nuke` (4, after both of `arms`). Needs this unit within 3 m of its own base. It becomes the researcher: this turn ends, and it takes no more turns while others of its team live. A step is done after 2 turns of the team, and work goes on with the next. If the team has a researcher, this changes the subject for free |
+| `{type: "recall", id}` | The researcher takes turns again. Free |
 | `{type: "endTurn", id}` | Gives up the rest of the turn |
 
 `id` is the unit's id and must be the active unit. `preview` takes the same fields as `fire`.
 
 Reasons: `bad-command`, `unknown-unit`, `game-over`, `not-your-turn`, `computer-turn`, `wrong-phase`,
-`falling`, `unknown-weapon`, `not-packed` (not in the loadout), `no-station` (not near, or not the owner), `carried`, `too-soon`, `empty` (no rounds left), `no-walk-left`, `no-route` (not reachable on foot), and for the jet pack `no-fuel`,
+`falling`, `unknown-weapon`, `not-at-base`, `base-lost`, `researched` (all steps done), `needs-arms`, `no-researcher`, `not-packed` (not in the loadout), `no-station` (not near, or not the owner), `carried`, `too-soon`, `empty` (no rounds left), `no-walk-left`, `no-route` (not reachable on foot), and for the jet pack `no-fuel`, `flown` (once a turn),
 `too-far`, `blocked` (ground or a unit is in the way), `no-footing` (nothing to stand on there).
 
 A walk stops at the target, at walls, at other units, when the metres run out, and before any drop of
@@ -106,12 +108,15 @@ Results of a command arrive with the next `step`. The first `step` returns the f
 | `jet` | `id, x, y, z` (where it will land), `left` (flights) |
 | `fired` | `id, shot, weapon, x, y, z, vx, vy, vz` |
 | `exploded` | `shot, weapon, x, y, z, radius` (blast radius) |
+| `lab` | `team, id, name` when a researcher starts or changes the subject, `null` when recalled |
+| `researched` | `id, team, name, step, of` when a step is done |
+| `baseHit` | `team, amount, health, x, y, z` when a blast harms a base. It is destroyed at 0 |
 | `terrainChanged` | `chunks: [index, …], carve: {x, y, z, radius}`, or `fell: [{x, y, z}, …]` in place of `carve` when loose ground fell apart |
 | `station` | `what: "taken", "lifted", "placed" or "lost"`, `station, weapon, id` (owner), `x, y, z, rounds` |
 | `wood` | `id, kind, state, x, y, z` when a tree or bush changes |
 | `damaged` | `id, amount, health, cause: "blast", "fall" or "fire"` |
 | `died` | `id, cause: "blast", "fall", "fire" or "lost"` (`lost` is below the islands) |
-| `gameOver` | `winner` (team index, or `null` for a draw) |
+| `gameOver` | `winner` (team index, or `null` for a draw), `nuke` (true when research won it) |
 
 A shot that leaves the world disappears without `exploded`: drop shot models that are not in `game.shots`.
 `digger` sends several `terrainChanged` as it tunnels, then `exploded`.
@@ -124,12 +129,13 @@ Read these at any time and never write them. Everything else on `game` is privat
 game.tick, game.turn, game.active (unit id), game.winner (undefined until over)
 game.phase      "aim" | "shot" | "settle" | "over"    commands work only in "aim"
 game.ticksLeft  of the 45 s turn; counts down only in "aim"
-game.walkLeft   metres, 12 a turn
+game.walkLeft   metres, 10 a turn
 game.jet        what is left of a flight, or null
 game.wind       {x, z}, a push in m/s². Changes every turn
-game.teams[i]   {name, computer, level, loadout, points}
-game.units[i]   {id, team, x, y, z, yaw, health, alive, weapon, jets, station (id or null), falling}    ids a1 a2 b1 b2
+game.teams[i]   {name, computer, level, loadout, points, tech: {walls, arms, nuke}, lab: {id, name, left} or null}
+game.units[i]   {id, team, x, y, z, yaw, health, alive, weapon, jets, station (id or null), falling}    ids a1 … a4, b1 … b4
 game.stations[i]  {id, weapon, x, y, z, yaw, pitch, rounds, owner (unit id or null), carried, since}    big weapons on the map
+game.bases[i]   {team, x, y, z, health, alive}    a block 3.2 by 4 m and 2.6 m high, 300 health and more with walls
 game.wood[i]    {id, kind: "tree" | "bush", x, y, z, size, turn, state: "whole" | "burning" | "burnt" | "gone"}
 game.shots[i]   {id, weapon, x, y, z, vx, vy, vz}
 game.terrain    below
@@ -139,11 +145,11 @@ game.terrain    below
 
 ```
 terrain.data    Uint8Array of densities, index = i + nx * (j + ny * k)
-terrain.nx, ny, nz    128, 64, 64 samples
+terrain.nx, ny, nz    160, 64, 96 samples
 terrain.voxel   0.5 m between samples
-terrain.origin  {x: -32, y: 0, z: -16}, the position of sample 0,0,0
+terrain.origin  {x: -40, y: 0, z: -24}, the position of sample 0,0,0
 terrain.chunk   16 cells along each edge of a chunk
-terrain.cx, cy, cz    8, 4, 4 chunks. Chunk index = a + cx * (b + cy * c)
+terrain.cx, cy, cz    10, 4, 6 chunks. Chunk index = a + cx * (b + cy * c)
 ```
 
 - Density is 0 (empty) to 255 (solid). The surface is at 127.5, so marching cubes or surface nets can
@@ -151,13 +157,16 @@ terrain.cx, cy, cz    8, 4, 4 chunks. Chunk index = a + cx * (b + cy * c)
 - Chunk `(a, b, c)` has cells `16a … 16a+15` and so on, and shares the sample layer at `16a+16` with its
   neighbour. `terrainChanged` also lists a chunk when only its shared layer, or the one sample around it used
   for normals, changed. Rebuild exactly the listed chunks.
-- `terrain.data` is changed in place. Build all 128 chunks after `createGame` and after `restore`.
+- `terrain.data` is changed in place. Build all 240 chunks after `createGame` and after `restore`.
 - The map is two mirrored islands of open terraces: a low ledge with a sunken road (about 6.6 m), main ground (11.4), a
-  middle terrace (15) and a summit (19), joined by sloping paths, with a thin bridge over the gap. About 93% of standing room
+  middle terrace (15), a summit (19) and an outer terrace (13.2), and two islands (11.4) that both share, joined by sloping paths, with a thin bridge over the gap. About 93% of standing room
   is reachable on foot; the rest, such as the floating rocks, needs the jet pack. Blocks are 0.9 m high and the road is open
   to the sky except under a short arch at each end, so nobody can hide from every shot.
 - `terrain.plan` says where things stand on the untouched map, for decoration: `paths` (lists of `[x, y, z]`), `road`
   `{u, y, half, z, open}` (at `x = ±u`, along z from `-z` to `z`, without a roof between the two values of `open`), `arches` and `blocks` `{x, y, z, …}`. It never changes.
+- Each team has a base on its outer terrace. A blast cannot dig into it or under it while it stands. A team wins
+  when the other has no soldiers left, or when it finishes its nuke. Without its base a team cannot research any more.
+  Each step of walls adds 150 health and lets 20% less damage through. Each step of arms adds 12% damage to every weapon.
 - Walking goes round other units where there is room.
 - Ground that an explosion cuts off falls apart if it is small. Floating rocks stay until their middle is hit.
 - Explosions light trees and bushes. Fire burns for three turns, hurts whoever stands in it (8 a turn), and spreads up to 4 m.

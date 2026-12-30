@@ -3,10 +3,10 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {createGame, command, step, preview, snapshot, restore} from "../index.js"
 
-const FIELDS = {station: ["what", "station", "weapon", "id", "x", "y", "z", "rounds"], wood: ["id", "kind", "state", "x", "y", "z"],
+const FIELDS = {baseHit: ["team", "amount", "health", "x", "y", "z"], station: ["what", "station", "weapon", "id", "x", "y", "z", "rounds"], wood: ["id", "kind", "state", "x", "y", "z"],
   turnStarted: ["id", "team", "turn", "wind", "seconds", "walk"], fired: ["id", "shot", "weapon", "x", "y", "z", "vx", "vy", "vz"],
   exploded: ["shot", "weapon", "x", "y", "z", "radius"], terrainChanged: ["chunks", "carve"], damaged: ["id", "amount", "health", "cause"],
-  died: ["id", "cause"], jet: ["id", "x", "y", "z", "left"], gameOver: ["winner"]}
+  died: ["id", "cause"], jet: ["id", "x", "y", "z", "left"], gameOver: ["winner", "nuke"], lab: ["team", "id", "name"], researched: ["id", "team", "name", "step", "of"]}
 test("the contract", () => {
   const game = createGame({seed: 7, teams: [{name: "One"}, {name: "Two"}]})
   assert.deepEqual(game.units.map(u => [u.id, u.team, u.health, u.alive]), [["a1", 0, 100, true], ["a2", 0, 100, true], ["b1", 1, 100, true], ["b2", 1, 100, true]])

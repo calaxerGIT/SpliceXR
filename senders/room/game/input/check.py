@@ -131,7 +131,7 @@ with sync_playwright() as p:
     # Touch walk, pull, return to cancel, then fire into nearby ground.
     page.evaluate("window.v=testSky.sky.view")
     page.touchscreen.tap(355,242)
-    page.wait_for_function("v.state.walkLeft<12")
+    page.wait_for_function("v.state.walkLeft<10")
     page.wait_for_timeout(1100)
     def drag(deltas):
         page.evaluate("""deltas=>{
@@ -155,13 +155,13 @@ with sync_playwright() as p:
     }""")
     drag([[0,-34]])
     page.wait_for_function("changed.length>0")
-    assert page.evaluate("""()=>changed.length<128 &&
+    assert page.evaluate("""()=>changed.length<240 &&
       [...before].every(([i,m])=>changed.includes(i) || v.land.meshes.get(i)===m)""")
     page.wait_for_function("v.state.turn>1")
     print(page.locator('#sky output').inner_text(), 'rebuilt',page.evaluate('changed.length'))
     info=page.evaluate("({calls:v.renderer.info.render.calls,triangles:v.renderer.info.render.triangles})")
     print(info)
-    assert info["calls"]<130 and info["triangles"]<150000,info
+    assert info["calls"]<150 and info["triangles"]<165000,info
     # Sound is on after a tap and can be switched off. A friend can play red.
     assert page.evaluate("v.audio.on")
     menu=page.locator("#sky nav button")

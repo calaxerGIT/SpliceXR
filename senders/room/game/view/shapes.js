@@ -25,9 +25,16 @@ export function meld(parts, material, finishes={}) {
   return new T.Mesh(out,material)
 }
 
+// Models seen from far away are built from the same parts with far fewer triangles.
+let coarse=false
+export function simpler(make) {
+  coarse=true
+  try { return make() } finally { coarse=false }
+}
+
 /** A box with rounded edges that light runs smoothly over. `top` makes it narrower upwards. */
 export function soft(w,h,d,r=.02,top=1) {
-  if (r<.009) return new T.BoxGeometry(w,h,d)  // too small to see the bend
+  if (coarse || r<.009) return new T.BoxGeometry(w,h,d)  // too small to see the bend
   r=Math.min(r,w/2.01,h/2.01,d/2.01)
   const g=new T.BoxGeometry(1,1,1,3,3,3), p=g.attributes.position, n=g.attributes.normal, v=new T.Vector3(), core=new T.Vector3()
   const place=(t,half)=>{                       // even steps become: corner, straight, straight, corner
@@ -48,6 +55,7 @@ export function soft(w,h,d,r=.02,top=1) {
 
 /** A smooth body through rings [y, half width, half depth, middle x, middle z], from the top down. `folds` creases the cloth. */
 export function loft(rings, folds=0, around=12, between=2) {
+  if (coarse) { around=Math.max(5,Math.round(around*.45)); between=1; folds=0 }
   const p=[], index=[], at=(a,b,c,d,t)=>.5*(2*b+(c-a)*t+(2*a-5*b+4*c-d)*t*t+(3*b-a-3*c+d)*t*t*t)
   const get=(i,k)=>rings[Math.max(0,Math.min(rings.length-1,i))][k]??0, rows=(rings.length-1)*between
   for (let row=0;row<=rows;row++) {

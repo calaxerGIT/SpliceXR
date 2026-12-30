@@ -3,8 +3,10 @@ import {controls} from '../input/pull.js'
 import {createGame,command,preview,step} from '../rules/index.js'
 import {gun,near,ready,stationOf} from '../rules/stations.js'
 import {rise} from '../rules/shots.js'
-import {WEAPONS} from '../rules/settings.js'
+import {atHome,barred} from '../rules/research.js'
+import {BASE,TECH,WEAPONS} from '../rules/settings.js'
 import {terrain} from './terrain.js'
+import {simpler} from './shapes.js'
 import {STEPS,effects,governor} from './effects.js'
 import {armory} from './armory.js'
 import {sound} from './sound.js'
@@ -33,7 +35,7 @@ export async function mount(root, room) {
   const create=()=>{
     const loadout=armoury.loadout()
     packed=level+JSON.stringify(loadout)
-    return createGame({seed:crypto.getRandomValues(new Uint32Array(1))[0],first,
+    return createGame({size:4,seed:crypto.getRandomValues(new Uint32Array(1))[0],first,
     teams:[{name:words.teams[0],loadout},level==='friend' ? {name:words.teams[1],loadout} : {name:words.teams[1],computer:true,level}]})
   }
   let state=create()
@@ -62,19 +64,30 @@ export async function mount(root, room) {
   const shade=new T.CircleGeometry(.46,20).rotateX(-Math.PI/2)
   const shadeMaterial=new T.MeshBasicMaterial({color:0,transparent:true,opacity:.2,depthWrite:false})
   const actors=state.units.map(u=>{
-    const model=skin.operator(u.team), shadow=new T.Mesh(shade,shadeMaterial), mark=element('mark',root,'div')
+    const model=skin.operator(u.team), plain=simpler(()=>skin.operator(u.team)), shadow=new T.Mesh(shade,shadeMaterial), mark=element('mark',root,'div')
     mark.style.setProperty('--team',skin.teams[u.team].css)
     const name=element('',mark), bar=element('',mark,'u'), hurt=element('',mark,'em')
     name.textContent=u.id.toUpperCase()
     shadow.position.y=.05
     model.root.add(shadow)
-    scene.add(model.root)
-    return {...model,shadow,mark,bar,hurt,stride:0,hurtFor:0}
+    scene.add(model.root,plain.root)
+    plain.root.traverse(o=>{o.castShadow=false})       // a soft round shadow is enough that far away
+    plain.root.add(shadow.clone())
+    return {...model,plain,shadow,mark,name,bar,hurt,stride:0,hurtFor:0}
   })
   const guns=state.stations.map(s=>{          // every map has the same big weapons, in the same order
     const model=skin.station(s.weapon), tag=element('tag',root,'div')
     scene.add(model.root)
     return {...model,id:s.id,tag}
+  })
+  const posts=state.bases.map(b=>{            // the two bases stand in much the same place on every map
+    const model=skin.hq(b.team), mark=element('mark base',root,'div')
+    model.castShadow=model.receiveShadow=true
+    mark.style.setProperty('--team',skin.teams[b.team].css)
+    const name=element('',mark), bar=element('',mark,'u'), hurt=element('',mark,'em')
+    name.textContent=words.baseName
+    scene.add(model)
+    return {model,mark,name,bar,hurt,hurtFor:0,walls:0}
   })
   const big=()=>!!WEAPONS[unit().weapon].station
   const ring=new T.Mesh(new T.TorusGeometry(.72,.045,6,32),new T.MeshBasicMaterial({color:skin.aim.active,toneMapped:false}))
@@ -137,6 +150,29 @@ export async function mount(root, room) {
     const reason=send({type:grab.dataset.act})?.reason
     if (reason) room.message(words.refused[reason]||'')
   }
+  // Research: a button beside the own base, and a small panel with the three subjects.
+  const labOpen=element('labopen',root,'button'), lab=element('lab',root,'section'), subjects={}
+  labOpen.textContent=words.lab.open
+  labOpen.hidden=lab.hidden=true
+  labOpen.onclick=()=>{ if (!input.frozen()) lab.hidden=!lab.hidden }
+  const labTop=element('top',lab,'div'), labTitle=element('',labTop,'b'), labCall=element('',labTop,'button'), labBack=element('',labTop,'button')
+  labTitle.textContent=words.lab.title
+  const labHint=element('',labTitle,'small')
+  labCall.textContent=words.lab.recall
+  labCall.onclick=()=>{ if (send({type:'recall'})?.ok) lab.hidden=true }
+  labBack.textContent=words.lab.back
+  labBack.onclick=()=>{lab.hidden=true}
+  for (const name of Object.keys(TECH)) {
+    const card=element('card',lab,'div'), title=element('',card,'b'), about=element('',card,'p'), go=element('',card,'button')
+    about.textContent=words.lab.about[name]
+    go.dataset.research=name
+    go.onclick=()=>{
+      const reason=send({type:'research',name})?.reason
+      if (reason) room.message(words.refused[reason]||'')
+      else lab.hidden=true
+    }
+    subjects[name]={title,go}
+  }
   const menu=document.createElement('nav')
   root.append(menu)
   function option(title,run) {
@@ -189,7 +225,7 @@ export async function mount(root, room) {
     impact=null
     fx.clear()
     warden.rest()
-    actors.forEach(a=>{a.hurtFor=0})
+    for (const a of [...actors,...posts]) a.hurtFor=0
     tilt=.31
     smooth=null
     room.message(difficulty.textContent+" · "+state.teams[first].name+" starts")
@@ -317,6 +353,28 @@ export async function mount(root, room) {
       fx.play('dig',event.carve)
       audio.play('dig')
     }
+    if (type==='lab' && event.name) room.message(words.lab.began(state.teams[event.team].name,words.lab.names[event.name]))
+    if (type==='researched') {
+      room.message(words.lab.told(state.teams[event.team].name,words.lab.names[event.name],event.step,event.of))
+      if (event.name==='nuke' && event.step===event.of) {
+        const b=state.bases[1-event.team]
+        impact=new T.Vector3().copy(b)
+        fx.play('nuke',{x:b.x,y:b.y+2,z:b.z})
+        audio.play('nuke')
+        if (!reduced.matches) shake=1
+      }
+    }
+    if (type==='baseHit') {
+      const p=posts[event.team]
+      p.hurt.textContent='−'+event.amount
+      p.hurtFor=1.4
+      if (!event.health) {
+        for (const up of [.5,1.6,2.6]) fx.play('broken',{x:event.x,y:event.y+up,z:event.z})
+        fx.play('exploded',{x:event.x,y:event.y+1.5,z:event.z})
+        audio.play('exploded')
+        room.message(words.baseLost(state.teams[event.team].name))
+      }
+    }
     if (type==='damaged') {
       actors[i].hurt.textContent='−'+Math.round(event.amount)
       actors[i].hurtFor=1.4
@@ -337,6 +395,7 @@ export async function mount(root, room) {
     }
     if (type!=='wood' || event.state==='burning') audio.play(type)
   }
+  const label=(el,text)=>{if(el.textContent!==text)el.textContent=text}
   function render(now) {
     const dt=Math.min(.1,(now-(previous??now))/1000)
     previous=now
@@ -376,6 +435,29 @@ export async function mount(root, room) {
       a.stride=u.falling ? 1 : moved>.0005 && moved<1 ? (a.stride+moved*4.5)%(Math.PI*2) : moved<.0005 && !reduced.matches ? a.stride*Math.exp(-12*dt) : a.stride
       a.root.rotation.y=mine ? aim.yaw : u.yaw
       a.pose(a.stride,mine ? aim.pitch : 0)
+      const far=p.distanceTo(camera.position)>(a.plain.root.visible ? 15 : 17) && !mine     // two distances, so it cannot flicker
+      a.plain.root.visible=u.alive && far
+      if (far) {
+        a.root.visible=false
+        a.plain.root.position.copy(p)
+        a.plain.root.rotation.y=a.root.rotation.y
+        a.plain.pose(a.stride,0)
+      }
+    })
+    state.bases.forEach((b,i)=>{
+      const p=posts[i]
+      const {walls}=state.teams[b.team].tech
+      if (p.walls!==walls) {                   // stronger walls look different
+        scene.remove(p.model)
+        p.model.geometry.dispose()
+        p.model.material.dispose()
+        p.model=skin.hq(b.team,p.walls=walls)
+        p.model.castShadow=p.model.receiveShadow=true
+        scene.add(p.model)
+      }
+      p.model.visible=b.alive
+      p.model.position.copy(b)
+      if (b.alive && b.health<150 && puff>.03 && Math.random()<.2) fx.play('burning',{x:b.x,y:b.y+2.6,z:b.z+1})
     })
     guns.forEach(g=>{
       const s=state.stations.find(s=>s.id===g.id), u=s && state.units.find(u=>u.id===s.owner), mine=s && aim && big() && s.owner===state.active
@@ -459,6 +541,7 @@ export async function mount(root, room) {
     for (const a of actors) casting+=a.root.position.x+a.root.position.y*3+a.root.position.z*7+a.root.rotation.y*11+a.stride*13+a.root.visible*17
     for (const s of state.shots) casting+=s.x*19+s.y*23+s.z*29
     for (const g of guns) casting+=g.root.position.x*37+g.root.position.y*41+g.root.position.z*43+g.root.rotation.y*47+g.root.visible*53
+    for (const {model} of posts) casting+=model.position.y*59+model.visible*61
     casting+=aim ? aim.pitch*31 : 0
     if (casting!==cast) { cast=casting; renderer.shadowMap.needsUpdate=true }
     fx.tick(dt,shot)
@@ -471,8 +554,21 @@ export async function mount(root, room) {
       if (a.mark.hidden!==hidden) a.mark.hidden=hidden
       if (!hidden) a.mark.style.transform=`translate(${((point.x+1)*width/2).toFixed(1)}px,${((1-point.y)*height/2).toFixed(1)}px)`
       if (a.shown!==u.health) a.bar.style.setProperty('--health',(a.shown=u.health)+'%')
+      label(a.name,u.id.toUpperCase()+(state.teams[u.team].lab?.id===u.id ? ' '+words.lab.tag : ''))
       a.mark.classList.toggle('now',u.id===state.active)
       if (a.hurtFor>0 && (a.hurtFor-=dt)<=0) a.hurt.textContent=''
+    })
+    state.bases.forEach((b,i)=>{
+      const p=posts[i]
+      point.copy(b).y+=3.4
+      point.project(camera)
+      const hidden=!b.alive || Math.abs(point.z)>1
+      if (p.mark.hidden!==hidden) p.mark.hidden=hidden
+      if (!hidden) p.mark.style.transform=`translate(${((point.x+1)*width/2).toFixed(1)}px,${((1-point.y)*height/2).toFixed(1)}px)`
+      if (p.shown!==b.health) p.bar.style.setProperty('--health',(p.shown=b.health)/(BASE.health+TECH.walls.health*state.teams[b.team].tech.walls)*100+'%')
+      const {nuke}=state.teams[b.team].tech
+      label(p.name,nuke ? words.lab.progress(nuke,TECH.nuke.steps) : words.baseName)
+      if (p.hurtFor>0 && (p.hurtFor-=dt)<=0) p.hurt.textContent=''
     })
     for (const g of guns) {
       if (!g.root.visible) continue
@@ -492,7 +588,6 @@ export async function mount(root, room) {
       frames=0
       start=now
     }
-    const label=(el,text)=>{if(el.textContent!==text)el.textContent=text}
     const wind=Math.hypot(state.wind.x,state.wind.z)
     const angle=Math.atan2(state.wind.z,state.wind.x)+yaw
     arrow.style.transform='rotate('+angle+'rad)'
@@ -505,7 +600,7 @@ export async function mount(root, room) {
       timer.style.setProperty('--left',left/45*100+'%')
       timer.classList.toggle('late',left<=10)
     }
-    label(action,state.phase==='over' ? (state.winner==null?words.draw:words.wins(state.teams[state.winner].name))+' · '+words.armory.earned(earned()) :
+    label(action,state.phase==='over' ? (state.winner==null?words.draw:(state.teams[state.winner].tech.nuke>=TECH.nuke.steps ? words.nukeWon : words.wins)(state.teams[state.winner].name))+' · '+words.armory.earned(earned()) :
       aim ? `${input.powerLocked()?words.locked+" ":""}${Math.round(aim.power*100)}%  ·  ${Math.round(aim.pitch*180/Math.PI)}° · ${range.toFixed(1)} m` :
       shot ? words.flight : state.phase!=='aim' ? words.settle : state.teams[unit().team].computer ? words.waiting : big() ? words.readyBig : words.ready)
     weapons.forEach(b=>{
@@ -521,6 +616,20 @@ export async function mount(root, room) {
       }
       if (b.getAttribute('aria-pressed')!==String(selected)) b.setAttribute('aria-pressed',selected)
     })
+    const crew=state.teams[unit().team].lab, home=playable() && (!!crew || atHome(state,unit()))
+    if (labOpen.hidden===home) labOpen.hidden=!home
+    if (!home && !lab.hidden) lab.hidden=true
+    if (!lab.hidden) {
+      labCall.hidden=!crew
+      label(labHint,crew ? words.lab.busy(crew.id.toUpperCase()) : words.lab.hint)
+    }
+    if (!lab.hidden) for (const [name,{title,go}] of Object.entries(subjects)) {
+      const n=state.teams[unit().team].tech[name], of=TECH[name].steps
+      label(title,words.lab.names[name]+' '+n+'/'+of+(name==='walls' ? ' · '+words.lab.materials[n] : ''))
+      label(go,n>=of ? words.lab.done : crew?.name===name ? words.lab.left(crew.left) : crew ? words.lab.change : words.lab.start)
+      go.setAttribute('aria-pressed',crew?.name===name)
+      go.style.opacity=barred(state,unit(),name) ? .5 : ''
+    }
     const own=stationOf(state,unit()), beside=near(state,unit()), act=!playable() ? '' : own?.carried ? 'place' : beside ? beside===own ? 'lift' : 'take' : ''
     if (grab.dataset.act!==act) grab.dataset.act=act
     if (grab.hidden!==!act) grab.hidden=!act

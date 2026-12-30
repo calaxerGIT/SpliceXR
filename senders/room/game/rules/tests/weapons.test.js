@@ -3,7 +3,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {createGame, preview, restore, snapshot, step} from "../index.js"
 import {inside} from "../terrain.js"
-import {WEAPONS} from "../settings.js"
+import {BASE, TECH, WEAPONS} from "../settings.js"
+import {strength} from "../shots.js"
 import {TEAMS, act, flat, lab, nextTurn, only, unit, until} from "./helpers.js"
 
 const guns = (list, game) => { game.stations = list.map((s, n) => ({id: "g" + (n+1), y: 10, yaw: 0, pitch: 0, rounds: 2, owner: null, carried: false, since: 0, vy: 0, ...s})) }
@@ -98,6 +99,63 @@ test("loadouts: what is packed, how strong it is, and what a team earns", () => 
   assert.equal(end.teams[0].points, 5+5+25+25+50)
 })
 
+test("a base stands until its health is gone, and its team can no longer research", () => {
+  let game = createGame({seed: 2, teams: TEAMS, size: 4})
+  assert.equal(game.units.length, 8)
+  const b = game.bases[1], me = unit(game, "a1"), high = b.y+BASE.height
+  const bomb = () => {
+    Object.assign(me, {x: b.x-9, y: high+3, z: 0, health: 100})
+    act(game, "fire", {yaw: Math.PI/2, pitch: -.35, power: 1})
+    return nextTurn(game)
+  }
+  step(game)
+  const events = bomb()
+  assert.ok(only(events, "baseHit")[0].amount > 30 && b.health < BASE.health, `${b.health}`)
+  assert.equal(game.teams[0].points >= BASE.health-b.health, true)
+  assert.ok(inside(game.terrain, b.x, b.y+1, b.z) > 0, "nothing digs into it")
+  b.health = 10
+  game = restore(JSON.parse(JSON.stringify(snapshot(game))))
+  const last = game.bases[1]
+  while (game.active[0] !== "a") { act(game, "endTurn"); nextTurn(game) }
+  Object.assign(unit(game, game.active), {x: b.x-9, y: high+3, z: 0, falling: false})
+  act(game, "fire", {yaw: Math.PI/2, pitch: -.35, power: 1})
+  nextTurn(game)
+  assert.ok(!last.alive && game.phase === "aim" && inside(game.terrain, b.x, b.y+1.3, b.z) < 0)
+  Object.assign(unit(game, game.active), {x: b.x-2.6, y: b.y, z: 0, falling: false})
+  assert.equal(act(game, "research", {name: "walls"}).reason, "base-lost")
+})
+
+test("one operator stays at the base to research while the others play, and the first nuke wins", () => {
+  const game = createGame({seed: 4, teams: TEAMS, size: 3}), [b] = game.bases, me = unit(game, "a1"), {lab} = game.teams[0]
+  const work = name => act(game, "research", {name}), round = () => { for (const _ of [0, 1]) if (game.phase === "aim") { act(game, "endTurn"); nextTurn(game) } }
+  game.wood = []
+  step(game)
+  Object.assign(me, {x: 6, y: 14, z: 0})
+  assert.deepEqual([lab, work("walls").reason, act(game, "recall").reason], [null, "not-at-base", "no-researcher"])
+  Object.assign(me, {x: b.x+2.6, y: b.y, z: b.z})
+  assert.deepEqual([work("magic").reason, work("nuke").reason], ["bad-command", "needs-arms"])
+  assert.ok(work("walls").ok && game.phase === "settle")
+  nextTurn(game); act(game, "endTurn"); nextTurn(game)
+  const seen = new Set()
+  for (let n = 1; n < TECH.walls.turns; n++) { seen.add(game.active); round() }
+  assert.equal(b.health, BASE.health+TECH.walls.health)
+  assert.ok(work("arms").ok && game.phase === "aim", "a new subject costs nothing")
+  const before = strength(game.teams[0], "siege").damage
+  while (game.phase !== "over") { seen.add(game.active); round(); assert.ok(game.turn < 80) }
+  assert.ok(!seen.has("a1") && seen.has("a2") && seen.has("a3"), "the researcher takes no turns")
+  assert.ok(strength(game.teams[0], "siege").damage > before)
+  assert.deepEqual([game.winner, game.teams[0].tech.nuke], [0, TECH.nuke.steps])
+
+  const other = createGame({seed: 4, teams: TEAMS, size: 2}), home = other.bases[0]
+  step(other)
+  Object.assign(unit(other, "a1"), {x: home.x+2.6, y: home.y, z: home.z})
+  act(other, "research", {name: "arms"}); nextTurn(other); act(other, "endTurn"); nextTurn(other)
+  assert.equal(other.active, "a2")
+  assert.ok(act(other, "recall").ok && !other.teams[0].lab)
+  act(other, "endTurn"); nextTurn(other); act(other, "endTurn"); nextTurn(other)
+  assert.equal(other.active, "a1")
+})
+
 test("flak goes off above the ground and pulse throws without much harm", () => {
   let game = lab(flat(10), {b1: [0, 0]})
   act(game, "weapon", {name: "flak"}); act(game, "fire", {yaw: Math.PI/2, pitch: .7, power: .6})
@@ -144,7 +202,7 @@ test("wood burns, spreads, hurts and goes out", () => {
 test("maps come with big weapons and wood, the same after a snapshot", () => {
   for (let seed = 0; seed < 10; seed++) {
     const game = createGame({seed, teams: TEAMS})
-    assert.deepEqual(game.stations.map(s => s.weapon).sort(), ["rail", "salvo", "salvo", "siege", "siege"])
+    assert.deepEqual(game.stations.map(s => s.weapon).sort(), ["rail", "salvo", "salvo", "salvo", "siege", "siege", "siege"])
     assert.ok(game.wood.length > 12 && game.wood.filter(w => w.kind === "tree").length >= 4, `seed ${seed}: ${game.wood.length}`)
     for (const s of game.stations) assert.ok(game.units.every(u => Math.hypot(u.x-s.x, u.z-s.z) > 3), `seed ${seed}`)
     const again = restore(JSON.parse(JSON.stringify(snapshot(game))))

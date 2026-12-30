@@ -15,7 +15,7 @@ const FINISH={[CONCRETE]:[.88,0,0],[WORN]:[.92,0,0],[HAZARD]:[.6,0,0],[LAMP]:[.4
 const words={
   teams:['Blue Force','Red Force'],
   weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',mortar:'Field Mortar',flak:'Flak Burst',pulse:'Pulse Charge',digger:'Breach Drone',siege:'Siege Mortar',salvo:'Salvo Rack',rail:'Rail Lance'},
-  armory:{title:'Armory',hint:n=>'Pick '+n+' for the next game',points:n=>n+' points',earned:n=>'+'+n+' points',start:'Start game',rival:name=>'vs '+name,back:'Back',always:'Always',locked:'Locked',pack:'Equip',packed:'Equipped',
+  armory:{title:'Armory',hint:n=>'Pick '+n+'. Win by taking out all operators or finishing the nuke',points:n=>n+' points',earned:n=>'+'+n+' points',start:'Start game',rival:name=>'vs '+name,back:'Back',always:'Always',locked:'Locked',pack:'Equip',packed:'Equipped',
     unlock:'Unlock',upgrade:'Upgrade',top:'Max level',level:(n,top)=>'Level '+n+' of '+top,about:{rocket:'Explodes on contact',grenade:'Bounces, then explodes after 3 s',mortar:'Lobs over walls and cliffs',flak:'Explodes above the ground',pulse:'Throws people far, little damage',digger:'Tunnels 8 m, then explodes'}},
   take:'Take',lift:'Pick up',place:'Put down',taken:(team,gun)=>team+' has the '+gun,readyBig:'Pull the big gun to aim',
   wind:'Wind',
@@ -29,7 +29,12 @@ const words={
   pass:name=>'Pass the phone to '+name,
   jet:'Jet pack',
   jetReady:'Tap where to fly',
-  refused:{'no-route':'Out of reach on foot. Try the jet pack','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
+  refused:{'no-route':'Out of reach on foot. Try the jet pack','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','flown':'One flight a turn','not-at-base':'Go back to your base first','base-lost':'Your base is gone','needs-arms':'Finish the weapons lab first','researched':'Already done','no-researcher':'Nobody is working there','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
+  baseName:'BASE',nukeWon:name=>name+' finished the nuke',
+  lab:{open:'Research',title:'Research',hint:'This operator stays and works while the others fight',busy:id=>id+' is working. Changing the subject is free',recall:'Recall',start:'Start',change:'Switch',left:n=>n+(n===1 ? ' turn' : ' turns')+' left',tag:'LAB',back:'Back',done:'Done',progress:(n,of)=>'NUKE '+n+'/'+of,
+    names:{walls:'Base walls',arms:'Weapons lab',nuke:'Nuke'},about:{walls:'+150 base health, takes 20% less damage',arms:'All weapons +12% damage this game',nuke:'Finish it first and you win. Needs the full weapons lab'},
+    materials:['Concrete','Steel','Composite'],began:(team,name)=>team+' is researching: '+name,told:(team,name,n,of)=>team+': '+name+' '+n+'/'+of},
+  baseLost:team=>team+' base destroyed',
   causes:{blast:'Hit',fall:'Hard landing',lost:'Signal lost',fire:'Burnt'}
 }
 
@@ -74,7 +79,13 @@ const css=`
 #sky .row button{height:38px;padding:0 4px;font-size:11px}
 #sky header{z-index:1}
 #sky :is(i,aside){z-index:2}
-#sky.packing :is(nav,output,strong,footer,.grab,.clock,.mark,.tag,.scan){display:none}
+#sky.packing :is(nav,output,strong,footer,.grab,.labopen,.lab,.clock,.mark,.tag,.scan){display:none}
+#sky .labopen{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 116px);height:44px;padding:0 12px;background:#ffb52e;color:#101820}
+#sky .labopen[hidden],#sky .lab[hidden],#sky .lab button[hidden]{display:none}
+#sky .lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 16px));box-sizing:border-box;padding:10px;display:grid;gap:8px;background:#0b1a26f2;border:1px solid var(--edge);border-radius:4px;font:600 12px ui-monospace,Menlo,monospace;z-index:1}
+#sky .lab .card{display:grid;grid-template-columns:1fr auto;align-items:center}
+#sky .lab .card button{grid-row:1/3;grid-column:2;min-width:96px}
+#sky .mark.base{width:74px;margin-left:-37px}
 #sky .tag{position:absolute;left:0;top:0;width:90px;margin:-14px 0 0 -45px;pointer-events:none;color:var(--team,#fff);font:600 10px ui-monospace,Menlo,monospace;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
 #sky footer svg{width:22px;height:22px;display:block}
 #sky :is(output,strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:4px;color:#e8f8ff}
@@ -112,10 +123,10 @@ function backdrop(scene, renderer) {
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   renderer.shadowMap.autoUpdate=false
-  scene.fog=new T.Fog(0xb9dff2,40,135)
+  scene.fog=new T.Fog(0xb9dff2,45,145)
   const sun=new T.DirectionalLight(0xfff0d0,2.6)
   const middle=new T.Vector3(0,15,0), box=new T.Vector3()
-  sun.position.set(-4,11,8).normalize().multiplyScalar(45).add(middle)
+  sun.position.set(-4,11,8).normalize().multiplyScalar(60).add(middle)
   sun.target.position.copy(middle)
   const hemisphere=new T.HemisphereLight(0xcfeaff,0x8a7358,1)
   scene.add(sun,sun.target,hemisphere)
@@ -125,7 +136,7 @@ function backdrop(scene, renderer) {
   cast.lookAt(middle)
   cast.updateMatrixWorld()
   const fit={left:0,right:0,top:0,bottom:0,near:99,far:0}
-  for (const x of [-30,30]) for (const y of [4,22]) for (const z of [-14,14]) {
+  for (const x of [-38,38]) for (const y of [4,22]) for (const z of [-22,22]) {
     box.set(x,y,z).applyMatrix4(cast.matrixWorldInverse.copy(cast.matrixWorld).invert())
     fit.left=Math.min(fit.left,box.x); fit.right=Math.max(fit.right,box.x)
     fit.bottom=Math.min(fit.bottom,box.y); fit.top=Math.max(fit.top,box.y)
@@ -133,7 +144,7 @@ function backdrop(scene, renderer) {
   }
   Object.assign(cast,fit)
   cast.updateProjectionMatrix()
-  sun.shadow.mapSize.set(1024,1024)
+  sun.shadow.mapSize.set(1536,1536)
   sun.shadow.bias=-.0006
   sun.shadow.normalBias=.05
   const colour=c=>({value:new T.Color(c)})
@@ -304,7 +315,7 @@ function pieces() {
     // the stone arch, block by block, round the real arch in the ground
     stone:[[soft(1.95,1.72,1.4,.13),CONCRETE,[0,0,0]],[soft(1.5,1.2,1.44,.1),WORN,[.12,.1,0]]],
     barrier:[[soft(1.95,1,1.3,.09,.82),CONCRETE,[0,.44,0]],[box(1.2,.05,.012),WORN,[0,.62,.535],[-.12,0,0]],[box(1.2,.05,.012),WORN,[0,.62,-.535],[.12,0,0]]],
-    portal:[...half(11,2.35,(x,y,a)=>[[soft(.8,.62,1,.05),CONCRETE,[x,y+1.7,-.2],[0,0,a]]]),...[-1,1].map(s=>[soft(.8,1.9,1,.05),CONCRETE,[s*2.35,.8,-.2]]),
+    portal:[...half(11,2.35,(x,y,a)=>[[box(.8,.62,1),CONCRETE,[x,y+1.7,-.2],[0,0,a]]]),...[-1,1].map(s=>[soft(.8,1.9,1,.05),CONCRETE,[s*2.35,.8,-.2]]),
       ...half(16,1.99,(x,y,a)=>[[box(.05,.4,.3),DARK,[x,y+1.7,-.6],[0,0,a]]]),...[-1,1].map(s=>[box(.12,.34,.05),AMBER,[s*2.35,1.3,.32]])],
     brace:[...half(12,1.92,(x,y,a)=>[[box(.12,.52,.22),STEEL,[x,y+1.7,0],[0,0,a]]]),...[-1,1].map(s=>[box(.12,1.6,.22),STEEL,[s*1.92,.9,0]]),
       ...[.9,2.24].map(a=>[box(.06,.16,.8),AMBER,[Math.cos(a)*1.84,1.7+Math.sin(a)*1.84,.5],[0,0,a]])],
@@ -358,10 +369,10 @@ function base(scene, solid, plan, wood) {
     for (let i=0;i<24;i++) {
       if (!RING[i]) continue
       const a=(i+.5)/24*Math.PI*2, dx=Math.cos(a)*side, dz=Math.sin(a)
-      let r=17, lip=null
+      let r=25, lip=null
       for (;r>4;r-=.1) if ((lip=top(cx+dx*r,dz*r))!==null) break
       lip=top(cx+dx*(r-.7),dz*(r-.7))
-      if (lip===null || Math.abs(cx+dx*r)<8) continue
+      if (lip===null || Math.abs(cx+dx*r)<8 || !solid(cx+dx*(r-1.2),lip-3.8,dz*(r-1.2)) || [-1.3,1.3].some(k=>!solid(cx+dx*(r-1)-dz*k,lip-1.6,dz*(r-1)+dx*k))) continue     // too thin to carry anything
       for (r+=1;r>3 && !solid(cx+dx*r,lip-1.4,dz*r);) r-=.1
       add(RING[i],cx+dx*r,lip,dz*r,[0,Math.atan2(dx,dz),0],[cx+dx*(r-.7),lip-1.5,dz*(r-.7)])
     }
@@ -548,6 +559,21 @@ function station(kind) {
   return {root,pose:pitch=>{head.rotation.x=-Math.max(-.5,Math.min(1.4,pitch))}}
 }
 
+// A command post round the solid block that shots hit: 3.2 by 4 m and 2.6 m high. The door faces the middle of the map.
+function hq(team, walls=0) {                // concrete, then steel plates, then dark composite with light strips
+  const shell=[CONCRETE,STEEL,ARMOUR][walls], trim=[WORN,PLATE,DARK][walls], hull=paint(), {main,light}=TEAM[team], way=team ? -1 : 1, side=[0,way*Math.PI/2,0]
+  return meld([
+    ...(walls ? [-1.3,0,1.3].flatMap(z=>[-1,1].map(s=>[box(.14,1.9,.9),trim,[s*1.68,1.1,z*1.0]])) : []),
+    ...(walls>1 ? [-1,1].flatMap(s=>[-1,1].map(q=>[box(.16,2.1,.16),light,[s*1.68,1.1,q*2.06]])) : []),
+    [soft(3.3,2.3,4.1,.12),shell,[0,1.1,0]],[soft(3.7,.3,4.5,.08),trim,[0,2.4,0]],[box(3.5,.3,4.3),DARK,[0,.1,0]],[box(3.72,.12,4.52),main,[0,2.2,0]],
+    [soft(1.3,1.7,.2,.05),ARMOUR,[way*1.68,.95,0],side],[box(1.1,.08,.06),light,[way*1.8,1.9,0],side],[box(.5,1.5,.04),HAZARD,[way*1.8,.9,0],side],
+    ...[-1.45,1.45].flatMap(z=>[[box(.8,.3,.08),DARK,[way*1.68,1.5,z],side],[box(.7,.12,.1),LAMP,[way*1.69,1.5,z],side]]),
+    ...[[-1.68,-1.4],[-1.68,1.4]].map(([x,z])=>[soft(.3,2.2,.6,.05),WORN,[way*x,1.05,z]]),
+    [tube(.5,.6,.35,10),PLATE,[-way*.7,2.7,1.1]],[new T.SphereGeometry(.62,12,5,0,Math.PI*2,0,1.1),STEEL,[-way*.7,2.95,1.1],[0,0,way*2.3]],
+    [tube(.05,.07,1.9,6),STEEL,[-way*.9,3.4,-1.3]],[box(.05,.5,.9),main,[-way*.9,4,-.85]],[ball(.09,6,4),light,[-way*.9,4.4,-1.3]],[box(.9,.4,1),ARMOUR,[way*.6,2.7,-.9]]
+  ],hull,FINISH)
+}
+
 const DUST=[0x6b4a2e,0x8a6840,0x4b3424], FIRE=[0xfff2b0,0xffc040,0xff7a20], CYAN=[0x9df2ff,0x4fd0f0]
 const SMOKE=[0xdfe7ea,0xb9c4c9,0x98a4aa], SOOT=[0x5a5654,0x7d776f,0x3f3c3b]
 const effects={
@@ -565,6 +591,7 @@ const effects={
   burning:{bursts:[{kind:'spark',count:2,colours:FIRE,speed:.5,up:1.6,size:.65,life:.6,drag:.6},{count:1,colours:SOOT,speed:.3,up:1.5,size:.6,life:1.5,drag:.3,grow:1.6}]},
   fell:{bursts:[{kind:'chip',count:10,colours:[...DUST,0x8d8a98],speed:2.5,size:.5,life:1.3,fall:14,drag:.3},{count:3,colours:[0xb08a5c,0x8a6840],speed:1.4,size:1.3,life:1.3,drag:1,grow:1.2}]},
   pulseBlast:{bursts:[{kind:'spark',count:1,colours:[0xd8c4ff],speed:0,size:10,life:.22,flash:true},{kind:'spark',count:50,colours:[0xd0b4ff,0x8c64ff,0xffffff],speed:16,size:.35,life:.6,drag:2.5},{count:8,colours:SMOKE,speed:5,size:1,life:.8,drag:3,grow:1}],ring:{colour:0xb48cff,from:.3,life:.5}},
+  nuke:{bursts:[{kind:'spark',count:1,colours:[0xfff4d0],speed:0,size:26,life:.6,flash:true},{kind:'spark',count:50,colours:FIRE,speed:20,up:9,size:1.2,life:1.4,fall:4,drag:1},{count:50,colours:SOOT,speed:7,up:9,size:4.5,life:3.2,drag:.9,grow:1.5}],ring:{colour:0xfff0c0,from:1,to:22,life:1.4}},
   dig:{bursts:[{kind:'chip',count:12,colours:DUST,speed:5,up:3,size:.26,life:.8,fall:11,drag:.8},{count:6,colours:[0xb08a5c,0x8a6840],speed:1.6,up:.8,size:.8,life:.9,drag:1.5,grow:1.2}]},
   exploded:{bursts:[{kind:'spark',count:1,colours:[0xffe2a0],speed:0,size:11,life:.2,flash:true},{kind:'spark',count:14,colours:FIRE,speed:5,size:2,life:.38,drag:4,grow:.8},{kind:'spark',count:34,colours:FIRE,speed:15,up:3,size:.3,life:.7,fall:12,drag:1.2},
     {kind:'chip',count:42,colours:[...DUST,0x5f9a2e,0x8d8a98],speed:9,up:6,size:.34,life:1.5,fall:14,drag:.4},{count:22,colours:SOOT,speed:3,up:1.8,size:1.7,life:1.7,drag:1.4,grow:1.4}],ring:{colour:0xfff0c0,from:.4,life:.45}},
@@ -581,6 +608,8 @@ const sounds={
   fell:[{noise:1,from:420,to:60,time:1.2,gain:.8}],
   wood:[{noise:1,from:3200,to:900,time:.6,gain:.3}],
   station:[{noise:1,from:1500,to:400,time:.12,gain:.5},{tone:'square',from:180,to:120,time:.12,gain:.15}],
+  researched:[{from:520,to:780,time:.16,gain:.25},{from:780,to:1040,time:.2,gain:.25,wait:.15}],
+  nuke:[{noise:1,from:900,to:30,time:3,gain:1},{from:70,to:22,time:2.6,gain:1}],
   dig:[{noise:1,from:700,to:160,time:.22,gain:.5},{tone:'sawtooth',from:95,to:62,time:.2,gain:.22}],
   damaged:[{tone:'square',from:520,to:330,time:.12,gain:.12}],
   died:[{tone:'triangle',from:760,to:90,time:.7,gain:.35}],
@@ -588,4 +617,4 @@ const sounds={
   gameOver:[{from:440,to:440,time:.2,gain:.25},{from:660,to:660,time:.2,gain:.25,wait:.18},{from:880,to:880,time:.5,gain:.25,wait:.36}]
 }
 
-export default {words,icons,css,teams:TEAM,backdrop,ground,base,operator,station,shots,effects,sounds,aim:{line:0xff5a1f,active:0xffb52e}}
+export default {words,icons,css,teams:TEAM,backdrop,ground,base,operator,station,hq,shots,effects,sounds,aim:{line:0xff5a1f,active:0xffb52e}}
