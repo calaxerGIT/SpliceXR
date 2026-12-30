@@ -55,6 +55,10 @@ TYPES = {"face_landmarker.task": "application/octet-stream", "vision.js": "text/
          "vision_wasm_internal.wasm": "application/wasm", "hand_landmarker.bin": "application/octet-stream",
          "LICENSE.txt": "text/plain; charset=utf-8", "NOTICE.txt": "text/plain; charset=utf-8"}
 
+GAME = {f"/game/{name}.js" for name in (
+    "rules/index", "rules/settings", "rules/math", "rules/terrain", "rules/bodies", "rules/shots", "rules/bot",
+    "input/pull", "view/three.module.min", "view/sky", "view/terrain")}
+
 
 WAIT = .35              # seconds a request may wait for the next picture
 UPDATED = 75            # exit code: new files are here, start again
@@ -248,10 +252,7 @@ class Phone(Handler):
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
-        if self.path in {"/game/view/sky.js", "/game/view/terrain.js", "/game/rules/index.js",
-                          "/game/rules/settings.js", "/game/rules/math.js", "/game/rules/terrain.js",
-                          "/game/rules/bodies.js", "/game/rules/shots.js", "/game/rules/bot.js",
-                          "/game/view/three.module.min.js", "/game/input/pull.js"}:
+        if self.path in GAME:
             asset = ROOM / self.path[1:]
             return self.reply(asset.read_bytes(), 200, "text/javascript") if asset.is_file() else self.reply(status=404)
         if self.path == "/speed":

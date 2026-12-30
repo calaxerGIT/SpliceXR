@@ -1745,10 +1745,10 @@ function flipped(up,now){ // true once each time the finger is held up, however 
 async function load(){
  if(finder)return
  const say=n=>{
-  const text='Loading hand tracking'+(n?', '+n+' of 8 MB':'')
+  const text='Loading hand tracking'+(n?', '+n+' of 8 MB':'')+'…'
   if(sky)gameMessage(text)
   else $('hh').textContent=text
- }+'…'
+ }
  say()
  const at=n=>new URL('hands/'+n,location.href.split('#')[0].split('?')[0]).href
  const[lib,model]=await Promise.all([import('./hands/vision.js'),(async()=>{

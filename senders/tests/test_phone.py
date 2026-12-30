@@ -246,6 +246,23 @@ class PhoneLink(unittest.TestCase):
         for path in ("/hands/../../phone.py", "/hands/%2e%2e/index.html", "/hands/", "/hands/x"):
             self.assertEqual(self.ask(path, **me)[0], 404)
 
+    def test_game_files(self):
+        import re
+        mine = dict(Tailscale_User_Login="me@example.com")
+        self.assertIn("/game/view/sky.js", phone.GAME)
+        for path in phone.GAME:
+            self.assertEqual(self.ask(path)[0], 403)
+            self.assertEqual(self.ask(path, Tailscale_User_Login="you@example.com")[0], 403)
+            status, body = self.ask(path, **mine)
+            self.assertEqual((status, body), (200, (phone.ROOM / path[1:]).read_bytes()))
+            if "three" in path:
+                continue
+            for name in re.findall(r"""(?:from|import\()\s*['"](\.[^'"]+)""", body.decode()):   # nothing it needs is missing
+                needs = "/" + str(((phone.ROOM / path[1:]).parent / name).resolve().relative_to(phone.ROOM.resolve())).replace("\\", "/")
+                self.assertIn(needs, phone.GAME)
+        for path in ("/game/rules/fake.js", "/game/rules/tests/bench.js", "/game/rules/package.json", "/game/view/../../index.html", "/game/", "/game/view/sky.js?x"):
+            self.assertEqual(self.ask(path, **mine)[0], 404)
+
     def test_lab_skips_the_key_form(self):
         page = self.ask("/lab", Tailscale_User_Login="me@example.com")[1]
         self.assertIn(b"const remote=true", page)
