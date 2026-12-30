@@ -11,16 +11,45 @@ def exercise(browser):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_default_timeout(4000)
     source = Path("senders/room/index.html").read_text(encoding="utf8")
-    page.set_content(source)
+    # Expose room functions only inside the synthetic test document.
+    page.set_content(source.replace("function readHands(list,now){", """
+        window.testHands = (list,now) => { active=true; readHands(list,now) }
+        window.testPair = (a,b) => {
+            const now=performance.now()
+            a.at=b.at=now
+            press(a,now);press(b,now);release(b,now+50);release(a,now+60)
+        }
+        function readHands(list,now){
+    """))
     dock = page.locator("#halo")
 
     def choose(*labels):
         for label in labels:
             dock.get_by_role("button", name=label, exact=True).click()
 
+    page.evaluate("""() => {
+        const hand=Array.from({length:21},()=>({x:.6,y:.5}))
+        hand[0]={x:.5,y:.5}
+        for(const i of [8,12,16,20])hand[i]={x:.56,y:.5}
+        for(const t of [0,150,300,450])testHands([hand],t)
+    }""")
+    assert dock.get_attribute("data-page") == "Wrist"
+    page.keyboard.press("Escape")
     page.tap("#apps")
     assert dock.locator("canvas").count() == 3
-    choose("Wrist", "Music", "Play", "Next", "Float")
+    page.wait_for_timeout(450)
+    page.evaluate("""() => {
+        const center=name=>{
+            const b=[...document.querySelectorAll('#halo button')].find(n=>n.textContent===name)
+            const r=b.getBoundingClientRect()
+            return {x:r.left+r.width/2,y:r.top+r.height/2}
+        }
+        dispatchEvent(new CustomEvent('splice:gaze',{detail:center('Wrist')}))
+        if(!document.querySelector('#halo .aim'))throw Error('Missing gaze focus')
+        testPair(center('Wrist'),center('Settings'))
+    }""")
+    assert dock.get_attribute("data-page") == "Wrist"
+    choose("Music", "Play", "Next", "Float")
     widget = page.locator("#floatHalo")
     assert widget.is_visible() and "Tidal" in widget.inner_text()
     grip = widget.locator("strong").bounding_box()
