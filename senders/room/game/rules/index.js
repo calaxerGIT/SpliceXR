@@ -1,65 +1,112 @@
 // Sky Lobbers rules. The interface is in CONTRACT.md. No DOM, graphics or network code belongs here.
-import {buildIslands, carve, emptyTerrain, groundBelow, pack, unpack} from "./terrain.js"
+import {buildMap, carve, crumble, emptyTerrain, groundBelow, inside, layout, pack, unpack} from "./terrain.js"
 import {drop, fall, letGo, supported, walk} from "./bodies.js"
-import {fly, launch, reach, trace} from "./shots.js"
+import {fly, gap, launch, reach, strength, trace} from "./shots.js"
 import {cos, random, sin} from "./math.js"
 import {think} from "./bot.js"
-import {BODY, DT, HEALTH, ISLANDS, LEVELS, PAUSE, TURN_TICKS, WALK, WEAPONS, WIND} from "./settings.js"
+import {gun, near, ready, stationOf} from "./stations.js"
+import {advance, assign, barred, deliver, kept, PACKED} from "./research.js"
+import {burn, plant, scorch} from "./wood.js"
+import {flight, footing, route} from "./paths.js"
+import {ALWAYS, BASE, BODY, CALM, DT, FIRE, GRAVITY, HEALTH, JET, LEVELS, LOOSE, MAP, PAUSE, POINTS, SLOTS, TECH, TOP, TURN_TICKS, WALK, WEAPONS, WIND, spec} from "./settings.js"
 
-export {LABELS} from "./settings.js"
-
-const VERSION = 1, SETTLE_LIMIT = 20*60
+const VERSION = 6, SETTLE_LIMIT = 20*60
 const say = (game, type, more) => { game.pending.push({type, tick: game.tick, ...more}) }
 const find = (game, id) => game.units.find(u => u.id === id)
 const real = (...v) => v.every(n => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 1e6)
 
-export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}], first = 0} = {}) {
+const HAND = Object.keys(WEAPONS).filter(n => !WEAPONS[n].station)
+function kit(loadout) {                      // {weapon: tier} for one team. Without a choice: every hand weapon at tier 1
+  if (loadout === undefined) return Object.fromEntries(HAND.map(n => [n, 1]))
+  const names = loadout && typeof loadout === "object" ? Object.keys(loadout) : [""]
+  if (!names.every(n => Object.hasOwn(WEAPONS, n) && Number.isSafeInteger(loadout[n]) && loadout[n] >= 1 && loadout[n] <= TOP) || names.filter(n => HAND.includes(n) && !ALWAYS.includes(n)).length > SLOTS)
+    throw new Error(`loadout must be up to ${SLOTS} more weapons with tiers 1 to ${TOP}`)
+  return Object.fromEntries(Object.keys(WEAPONS).filter(n => ALWAYS.includes(n) || names.includes(n)).map(n => [n, loadout[n] ?? 1]))
+}
+
+export function createGame({seed = 1, teams = [{name: "One"}, {name: "Two"}], first = 0, size = 2, test = false} = {}) {
   if (!Number.isSafeInteger(seed)) throw new Error("seed must be a whole number")
   if (!Array.isArray(teams) || teams.length !== 2 || !teams.every(t => t && typeof t === "object")) throw new Error("teams must be two teams")
   if (!teams.every(t => t.level === undefined || typeof t.level === "string" && Object.hasOwn(LEVELS, t.level))) throw new Error("level must be easy, normal or hard")
+  if (!Number.isInteger(size) || size < 1 || size > 4) throw new Error("size must be 1 to 4 soldiers a team")
   if (first !== 0 && first !== 1) throw new Error("first must be 0 or 1")
-  const game = {version: VERSION, seed, rng: seed | 0, tick: 0, turn: 0, phase: "aim", active: null, ticksLeft: 0, walkLeft: 0, quiet: 0, settling: 0,
-    wind: {x: 0, z: 0}, teams: teams.map((t, i) => ({name: String(t.name ?? `Team ${i+1}`), computer: t.computer === true, level: t.level ?? "normal"})),
-    units: [], shots: [], shotCount: 0, target: null, climb: null, bot: null, last: [-1, -1], pending: [], terrain: null}
-  game.terrain = buildIslands(Math.floor(random(game)*2**31))
-  for (const team of [0, 1]) {
-    const c = ISLANDS[team], a = random(game)*2*Math.PI
-    for (const n of [0, 1]) {
-      const r = 3.5+random(game)*2.5, angle = a + n*Math.PI, x = c.x+sin(angle)*r, z = c.z+cos(angle)*r
-      const y = groundBelow(game.terrain, x, z, 30, 30)
-      game.units.push({id: "ab"[team]+(n+1), team, x, y, z, yaw: team ? -Math.PI/2 : Math.PI/2, health: HEALTH, alive: true, weapon: "rocket",
-        falling: false, vx: 0, vy: 0, vz: 0, peak: y, still: 0, hop: 0})
-    }
+  const game = {version: VERSION, test: !!test, seed, rng: seed | 0, tick: 0, turn: 0, phase: "aim", active: null, ticksLeft: 0, walkLeft: 0, quiet: 0, settling: 0, flown: 0,
+    wind: {x: 0, z: 0}, teams: teams.map((t, i) => ({name: String(t.name ?? `Team ${i+1}`), computer: t.computer === true, level: t.level ?? "normal", loadout: test ? Object.fromEntries(Object.keys(WEAPONS).map(n => [n, TOP])) : kit(t.loadout), points: 0, tech: test ? {walls: 0, arms: TECH.arms.steps, jet: 1, nuke: 0} : {walls: 0, arms: 0, jet: 0, nuke: 0}, lab: null})),
+    units: [], shots: [], shotCount: 0, target: null, route: null, climb: null, jet: null, bot: null, last: [-1, -1], pending: [], terrain: null}
+  game.land = Math.floor(random(game)*2**31)       // the seed of the map alone
+  game.terrain = buildMap(game.land)
+  game.stations = game.terrain.plan.posts.map((p, n) => ({id: "g" + (n+1), weapon: p.weapon, x: p.x, y: footing(game.terrain, p.x, p.y, p.z) ?? p.y, z: p.z,
+    yaw: p.x > 0 ? -Math.PI/2 : Math.PI/2, pitch: .4, rounds: WEAPONS[p.weapon].rounds, owner: null, carried: false, since: 0, vy: 0}))
+  game.bases = game.terrain.plan.bases.map(b => ({...b, health: BASE.health, alive: true}))
+  guard(game)
+  const tiers = [MAP.ground, random(game) < .5 ? MAP.middle : MAP.upper, MAP.valley, MAP.outer]     // the same heights for both teams
+  for (const team of [0, 1]) for (let n = 0; n < size; n++) {
+    const {x, y, z} = place(game, team ? 1 : -1, tiers[n])
+    game.units.push({id: "ab"[team]+(n+1), team, x, y, z, yaw: team ? -Math.PI/2 : Math.PI/2, health: HEALTH, alive: true, weapon: "rocket", station: null, jets: test ? JET.flights : 0, kit: test ? {arms: TECH.arms.steps, jet: 1} : {arms: 0, jet: 0}, packed: 0, ablaze: 0, dug: false, waited: false,
+      falling: false, vx: 0, vy: 0, vz: 0, peak: y, still: 0, hop: 0})
   }
+  game.wood = plant(game.terrain, game.land, game.units)
   begin(game, first)
   return game
 }
 
+function place(game, side, height) {           // level ground with room around it, away from the others
+  const t = game.terrain
+  for (let n = 0; ; n++) {
+    const x = side*(6+random(game)*31), z = (random(game)-.5)*42, y = footing(t, x, height+.6, z), ease = n/400
+    if (y === null || Math.abs(y-height) > 1.3+ease) continue
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => {
+      const g = footing(t, x+a, y, z+b)
+      return g === null || Math.abs(g-y) > .7+ease || inside(t, x+a*.7, y+1, z+b*.7) > 0
+    })) continue
+    if (game.bases.some(b => (b.x-x)**2 + (b.z-z)**2 < 9)) continue
+    if (n < 3000 && game.stations.some(s => (s.x-x)**2 + (s.z-z)**2 < 16)) continue
+    if (game.units.every(u => (u.x-x)**2 + (u.z-z)**2 > (5-Math.min(3, ease))**2)) return {x, y, z}
+  }
+}
+
 function begin(game, team) {
-  const mine = game.units.filter(u => u.team === team)
+  const mine = game.units.filter(u => u.team === team), busy = game.teams[team].lab?.id, alone = mine.filter(u => u.alive).length < 2
   for (let n = 1; n <= mine.length; n++) {
     const at = (game.last[team]+n)%mine.length
-    if (mine[at].alive) { game.last[team] = at; break }
+    if (mine[at].alive && (mine[at].id !== busy || alone)) { game.last[team] = at; break }
   }
   const angle = random(game)*2*Math.PI, push = random(game)*WIND
   Object.assign(game, {active: mine[game.last[team]].id, turn: game.turn+1, phase: "aim", ticksLeft: TURN_TICKS, walkLeft: WALK.metres,
-    wind: {x: sin(angle)*push, z: cos(angle)*push}, target: null, climb: null, bot: null, quiet: 0, settling: 0})
+    wind: {x: sin(angle)*push, z: cos(angle)*push}, target: null, route: null, climb: null, jet: null, bot: null, quiet: 0, settling: 0})
+  const u = find(game, game.active)
+  Object.assign(u, {waited: u.dug, dug: false})
   say(game, "turnStarted", {id: game.active, team, turn: game.turn, wind: {...game.wind}, seconds: TURN_TICKS*DT, walk: WALK.metres})
 }
 
 function refuse(game, cmd, inner) {            // the reason a command is not allowed, or ""
-  if (!cmd || typeof cmd !== "object" || !["walk", "weapon", "fire", "endTurn"].includes(cmd.type)) return "bad-command"
+  if (!cmd || typeof cmd !== "object" || !["walk", "jet", "weapon", "fire", "take", "lift", "place", "research", "recall", "package", "select", "endTurn"].includes(cmd.type)) return "bad-command"
   const u = find(game, cmd.id)
   if (!u) return "unknown-unit"
   if (game.phase === "over") return "game-over"
   if (cmd.id !== game.active) return "not-your-turn"
   if (game.teams[u.team].computer && !inner) return "computer-turn"
   if (game.phase !== "aim") return "wrong-phase"
-  if (cmd.type === "walk") return !real(cmd.x, cmd.z) ? "bad-command" : game.walkLeft <= 0 ? "no-walk-left" : u.falling ? "falling" : ""
-  if (cmd.type === "weapon") return typeof cmd.name === "string" && Object.hasOwn(WEAPONS, cmd.name) ? "" : "unknown-weapon"
+  if (cmd.type === "jet") return !real(cmd.x, cmd.y, cmd.z) ? "bad-command" : u.falling ? "falling" : u.jets <= 0 ? (u.kit.jet ? "no-fuel" : "no-jet") : game.flown === game.turn ? "flown" : ""
+  if (cmd.type === "walk") return !real(cmd.x, cmd.z) || cmd.y !== undefined && !real(cmd.y) ? "bad-command" : game.walkLeft <= 0 ? "no-walk-left" : u.falling ? "falling" : ""
+  if (cmd.type === "weapon") return typeof cmd.name === "string" && Object.hasOwn(WEAPONS, cmd.name) ? !WEAPONS[cmd.name].station && !game.teams[u.team].loadout[cmd.name] ? "not-packed" : ready(game, u, cmd.name) : "unknown-weapon"
+  if (cmd.type === "research") return typeof cmd.name !== "string" || !Object.hasOwn(TECH, cmd.name) ? "bad-command" : u.falling ? "falling" : barred(game, u, cmd.name)
+  if (cmd.type === "package") return PACKED.includes(cmd.name) ? kept(game, u, find(game, cmd.to), cmd.name) : "bad-command"
+  if (cmd.type === "select") {
+    const to = find(game, cmd.to)
+    if (!to || to.team !== u.team) return "unknown-unit"
+    if (!to.alive) return "dead"
+    if (game.teams[u.team].lab?.id === to.id) return "researching"
+    if (u.falling || to.falling) return "falling"
+    return to !== u && !game.test && (game.walkLeft < WALK.metres || game.flown === game.turn) ? "already-moved" : ""
+  }
+  if (cmd.type === "recall") return game.teams[u.team].lab ? "" : "no-researcher"
+  if (cmd.type === "take") return u.falling ? "falling" : near(game, u) ? "" : "no-station"
+  if (cmd.type === "lift") return u.falling ? "falling" : stationOf(game, u)?.carried ? "carried" : near(game, u) && near(game, u) === stationOf(game, u) ? "" : "no-station"
+  if (cmd.type === "place") return u.falling ? "falling" : !stationOf(game, u)?.carried ? "no-station" : stationOf(game, u).since >= game.turn ? "too-soon" : ""
   if (cmd.type === "fire") {
     if (!real(cmd.yaw, cmd.pitch, cmd.power) || cmd.power < 0 || cmd.power > 1 || Math.abs(cmd.pitch) > Math.PI/2) return "bad-command"
-    return u.falling ? "falling" : ""
+    return u.falling ? "falling" : ready(game, u, u.weapon)
   }
   return ""
 }
@@ -70,28 +117,116 @@ function obey(game, cmd, inner) {
   const reason = refuse(game, cmd, inner)
   if (reason) return {ok: false, reason}
   const u = find(game, cmd.id)
-  if (cmd.type === "walk") game.target = {x: cmd.x, z: cmd.z}
+  if (cmd.type === "walk") {
+    const way = cmd.y === undefined ? [{x: cmd.x, z: cmd.z}] : route(game.terrain, u, cmd, game.units)
+    if (!way) return {ok: false, reason: "no-route"}
+    game.target = way.shift()
+    game.route = way
+  } else if (cmd.type === "jet") {
+    const {path, reason} = flight(game, u, cmd), end = path?.at(-1)
+    if (reason) return {ok: false, reason}
+    Object.assign(game, {target: null, route: null, climb: null, jet: path})
+    u.jets--
+    game.flown = game.turn
+    u.falling = true
+    say(game, "jet", {id: u.id, x: end.x, y: end.y, z: end.z, left: u.jets})
+  }
   else if (cmd.type === "weapon") u.weapon = cmd.name
-  else if (cmd.type === "endTurn") leaveAim(game, "settle")
-  else {
-    const s = {id: "s" + ++game.shotCount, ...launch(u, cmd)}
-    u.yaw = cmd.yaw
+  else if (cmd.type === "endTurn") { u.dug = true; leaveAim(game, "settle") }
+  else if (cmd.type === "research") {
+    const team = game.teams[u.team], fresh = !team.lab
+    assign(game, u, cmd.name)
+    say(game, "lab", {team: u.team, id: team.lab.id, name: cmd.name})
+    if (fresh) leaveAim(game, "settle")          // going to work takes the turn, changing the subject does not
+  } else if (cmd.type === "package") {
+    const to = find(game, cmd.to)
+    deliver(game, to, cmd.name)
+    say(game, "package", {id: to.id, name: cmd.name, x: to.x, y: to.y, z: to.z})
+  } else if (cmd.type === "select") {
+    const to = find(game, cmd.to)
+    if (to !== u) {                              // as if it had been their turn from the start; the other one stays as they were
+      u.dug = u.waited
+      Object.assign(to, {waited: to.dug, dug: false})
+      Object.assign(game, {active: to.id, walkLeft: WALK.metres, flown: 0, target: null, route: null, climb: null, jet: null})
+      game.last[to.team] = game.units.filter(o => o.team === to.team).indexOf(to)
+      say(game, "selected", {id: to.id, team: to.team})
+    }
+  } else if (cmd.type === "recall") {
+    game.teams[u.team].lab = null
+    say(game, "lab", {team: u.team, id: null, name: null})
+  } else if (cmd.type === "take") {
+    const s = near(game, u)
+    for (const o of game.units) if (o.station === s.id || o === u) letStation(game, o)
+    Object.assign(s, {owner: u.id})
+    u.station = s.id
+    if (s.rounds) u.weapon = s.weapon
+    tell(game, s, "taken")
+  } else if (cmd.type === "lift") {
+    const s = stationOf(game, u)
+    Object.assign(s, {carried: true, since: game.turn, x: u.x, y: u.y, z: u.z})
+    if (u.weapon === s.weapon) u.weapon = "rocket"
+    tell(game, s, "lifted")
+  } else if (cmd.type === "place") {
+    const s = stationOf(game, u), x = u.x+sin(u.yaw)*1.1, z = u.z+cos(u.yaw)*1.1, y = footing(game.terrain, x, u.y, z)
+    Object.assign(s, y !== null && Math.abs(y-u.y) < .8 ? {x, y, z} : {x: u.x, y: u.y, z: u.z}, {carried: false, yaw: u.yaw})
+    if (s.rounds) u.weapon = s.weapon
+    tell(game, s, "placed")
+  } else {
+    const from = gun(game, u), w = spec(u.weapon, from.tier), s = w.station && stationOf(game, u)
+    if (s) Object.assign(s, {yaw: cmd.yaw, pitch: cmd.pitch, rounds: s.rounds-1})
+    else u.yaw = cmd.yaw
+    const wide = stray(game, u), off = () => wide && (random(game)*2-1)*wide, dy = off(), dp = off()
     leaveAim(game, "shot")
-    game.shots.push(s)
-    say(game, "fired", {id: u.id, shot: s.id, weapon: s.weapon, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz})
+    for (const turn of w.fan ?? [0]) {
+      const s = {id: "s" + ++game.shotCount, ...launch(from, {...cmd, yaw: cmd.yaw+turn+dy, pitch: cmd.pitch+dp})}
+      game.shots.push(s)
+      say(game, "fired", {id: u.id, shot: s.id, weapon: s.weapon, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz})
+    }
+    if (s && !s.rounds) u.weapon = "rocket"
   }
   return {ok: true, reason: ""}
 }
 
+const tell = (game, s, what) => say(game, "station", {what, station: s.id, weapon: s.weapon, id: s.owner, x: s.x, y: s.y, z: s.z, rounds: s.rounds})
+
+function letStation(game, u) {                 // gives up a big weapon. One that is being carried drops where its carrier is
+  const s = stationOf(game, u)
+  if (!s) return
+  Object.assign(s, {owner: null, carried: false})
+  u.station = null
+  if (u.weapon === s.weapon) u.weapon = "rocket"
+}
+
+function sink(game) {                          // big weapons fall with the ground under them, and are lost below the islands
+  let busy = false
+  for (const s of [...game.stations]) {
+    if (s.carried) continue
+    const g = groundBelow(game.terrain, s.x, s.z, s.y+.3, 1.5)
+    if (g !== null && s.y-g < .06) { s.vy = 0; continue }
+    busy = true
+    s.vy += GRAVITY*DT
+    s.y = Math.max(g ?? -99, s.y-s.vy*DT)
+    if (s.y > 0) continue
+    tell(game, s, "lost")
+    const u = find(game, s.owner)
+    if (u) letStation(game, u)
+    game.stations.splice(game.stations.indexOf(s), 1)
+  }
+  return busy
+}
+
 function leaveAim(game, phase) {
-  Object.assign(game, {phase, target: null, climb: null, bot: null, quiet: 0})
+  Object.assign(game, {phase, target: null, route: null, climb: null, jet: null, bot: null, quiet: 0})
   letGo(game.terrain, find(game, game.active))
 }
+
+/** How far, in radians, a shot of the active unit may stray now. 0 when it took its time. */
+export const stray = (game, u) => WALK.metres-game.walkLeft > CALM.metres || game.flown === game.turn ? CALM.stray*(u.waited ? .5 : 1) : 0
 
 export function preview(game, fire) {
   if (refuse(game, {...fire, type: "fire"}, false)) return []
   const points = []
-  trace(game, find(game, fire.id), fire, points)
+  trace(game, gun(game, find(game, fire.id)), fire, points)
   return points
 }
 
@@ -101,6 +236,7 @@ export function step(game) {
     if (game.phase === "aim") aim(game)
     else {
       if (game.phase === "shot") fire(game)
+      game.sinking = sink(game)
       tumble(game)
       if (game.phase === "settle") settle(game)
     }
@@ -121,15 +257,21 @@ function aim(game) {
     if (cmd) obey(game, cmd, true)
     if (game.phase !== "aim") return
   }
-  if (walk(game, u)) moved(game, u)
-  if (--game.ticksLeft <= 0) leaveAim(game, "settle")
+  const went = walk(game, u)
+  if (game.test) game.walkLeft = Math.max(game.walkLeft, WALK.metres-CALM.metres-.5)      // no end to walking, but a long walk still costs accuracy
+  if (went) {
+    moved(game, u)
+    const s = stationOf(game, u)
+    if (s?.carried) Object.assign(s, {x: u.x, y: u.y, z: u.z})
+  }
+  if (!game.test && --game.ticksLeft <= 0) leaveAim(game, "settle")
 }
 
 function fire(game) {
   for (const s of [...game.shots]) {
     let end = s.bore ? bore(game, s) : fly(game.terrain, game.units, game.wind, s)
     if (end === "hit" && WEAPONS[s.weapon].bore && !s.bore) {
-      const v = Math.sqrt(s.vx*s.vx + s.vy*s.vy + s.vz*s.vz) || 1, {speed, metres} = WEAPONS[s.weapon].bore
+      const v = Math.sqrt(s.vx*s.vx + s.vy*s.vy + s.vz*s.vz) || 1, {speed, metres} = spec(s.weapon, s.tier).bore
       Object.assign(s, {vx: s.vx/v*speed, vy: s.vy/v*speed, vz: s.vz/v*speed, bore: {left: metres, next: 0}})
       end = ""
     }
@@ -142,10 +284,10 @@ function fire(game) {
 }
 
 function bore(game, s) {                       // tunnels straight on until it runs out or breaks through
-  const {speed, radius, every} = WEAPONS[s.weapon].bore, b = s.bore, go = speed*DT
+  const {speed, radius, every} = spec(s.weapon, s.tier).bore, b = s.bore, go = speed*DT
   if (b.left <= 0) return "hit"
   if (b.next <= 0) {
-    if (!dig(game, s.x, s.y, s.z, radius)) return "hit"
+    if (!dig(game, s.x, s.y, s.z, radius, true)) return "hit"
     b.next = every
   }
   s.x += s.vx*DT; s.y += s.vy*DT; s.z += s.vz*DT
@@ -153,39 +295,78 @@ function bore(game, s) {                       // tunnels straight on until it r
   return ""
 }
 
-function dig(game, x, y, z, radius) {
-  const chunks = carve(game.terrain, x, y, z, radius)
+function dig(game, x, y, z, radius, drill = false) {
+  const chunks = carve(game.terrain, x, y, z, radius, drill)
   if (!chunks.length) return false
   say(game, "terrainChanged", {chunks, carve: {x, y, z, radius}})
-  for (const u of game.units) if (u.alive && !u.falling && !supported(game.terrain, u)) drop(u)
+  loosen(game)
   return true
+}
+const alight = (game, list) => { for (const w of list) say(game, "wood", {id: w.id, kind: w.kind, state: w.state, x: w.x, y: w.y, z: w.z}) }
+const loosen = game => { for (const u of game.units) if (u.alive && !u.falling && !supported(game.terrain, u)) drop(u) }
+
+function collapse(game, x, y, z, radius) {     // what a blast cut off falls apart
+  const fell = crumble(game.terrain, x, y, z, radius, LOOSE)
+  if (!fell) return
+  say(game, "terrainChanged", {chunks: fell.chunks, fell: fell.points})
+  loosen(game)
+}
+
+function score(game, u, points) {               // whoever has the turn earns what the other team loses
+  const team = find(game, game.active).team
+  if (team !== u.team) game.teams[team].points += points
 }
 
 function hurt(game, u, amount, cause) {
   amount = Math.min(u.health, amount)
   if (amount <= 0) return
   u.health -= amount
+  score(game, u, amount)
   say(game, "damaged", {id: u.id, amount, health: u.health, cause})
   if (!u.health) die(game, u, cause)
 }
 
 function die(game, u, cause) {
+  letStation(game, u)
+  score(game, u, u.health+POINTS.kill)
   Object.assign(u, {alive: false, falling: false, health: 0, vx: 0, vy: 0, vz: 0})
   say(game, "died", {id: u.id, cause})
 }
 
-function explode(game, {id, weapon, x, y, z}) {
-  const w = WEAPONS[weapon]
+// While a base stands, blasts cannot dig into it or under it: only its health counts.
+const guard = game => { game.terrain.guard = game.bases.filter(b => b.alive) }
+
+function pound(game, x, y, z, w) {             // what a blast does to the bases
+  for (const b of game.bases) {
+    if (!b.alive) continue
+    const amount = Math.min(b.health, Math.round(w.damage*(w.breach ?? 1)*TECH.walls.through[game.teams[b.team].tech.walls]*Math.max(0, 1-gap(b, x, y, z)/w.blast)))
+    if (amount <= 0) continue
+    b.health -= amount
+    b.alive = b.health > 0
+    score(game, b, amount)
+    say(game, "baseHit", {team: b.team, amount, health: b.health, x: b.x, y: b.y, z: b.z})
+    if (b.alive) continue
+    guard(game)
+    for (const side of [-1, 1]) dig(game, b.x, b.y+1.3, b.z+side, 2.1, true)
+  }
+}
+
+function explode(game, {id, owner, weapon, x, y, z}) {
+  const w = strength(game, find(game, owner), weapon)
   say(game, "exploded", {shot: id, weapon, x, y, z, radius: w.blast})
   for (const u of game.units) {
     const near = u.alive ? 1-reach(u, x, y, z)/w.blast : 0
     if (near <= 0) continue
-    hurt(game, u, Math.round(w.damage*near), "blast")
+    hurt(game, u, Math.round(w.damage*near*(u.dug ? 1-CALM.cover : 1)), "blast")
     if (!u.alive) continue
+    if (w.ablaze) u.ablaze = Math.max(u.ablaze, w.ablaze)
     const dx = u.x-x, dy = u.y+BODY.height/2-y, dz = u.z-z, d = Math.sqrt(dx*dx + dy*dy + dz*dz) || 1, v = w.knock*near
-    drop(u, dx/d*v, dy/d*v + 3*near, dz/d*v)
+    drop(u, dx/d*v, dy/d*v + 2*near, dz/d*v)
   }
   dig(game, x, y, z, w.crater)
+  pound(game, x, y, z, w)
+  collapse(game, x, y, z, w.crater+(w.bore ? w.bore.metres : 0))
+  alight(game, scorch(game, x, y, z, weapon === "pulse" ? 0 : w.blast))
 }
 
 function tumble(game) {
@@ -199,26 +380,36 @@ function tumble(game) {
 }
 
 function settle(game) {
-  const busy = game.units.some(u => u.falling)
+  const busy = game.sinking || game.units.some(u => u.falling)
   if (busy && ++game.settling < SETTLE_LIMIT) { game.quiet = 0; return }
   if (++game.quiet < PAUSE) return
   for (const u of game.units) u.falling = false
+  for (const u of game.units) if (u.alive && u.ablaze) { u.ablaze--; hurt(game, u, FIRE.damage, "fire") }
+  alight(game, burn(game, (u, amount) => hurt(game, u, amount, "fire")))
   const left = [0, 1].filter(t => game.units.some(u => u.alive && u.team === t))
-  if (left.length === 2) return begin(game, 1-find(game, game.active).team)
+  const next = 1-find(game, game.active).team, done = left.length === 2 && advance(game, next)
+  if (done) say(game, "researched", done)
+  const nuke = game.teams.findIndex(t => t.tech.nuke >= TECH.nuke.steps)
+  if (left.length === 2 && nuke < 0) return begin(game, next)
   game.phase = "over"
-  game.winner = left.length ? left[0] : null
-  say(game, "gameOver", {winner: game.winner})
+  game.winner = nuke >= 0 ? nuke : left.length ? left[0] : null
+  if (game.winner !== null) game.teams[game.winner].points += POINTS.win
+  say(game, "gameOver", {winner: game.winner, nuke: nuke >= 0})
 }
 
 export function snapshot(game) {
   const {terrain, ...rest} = game
-  return {...JSON.parse(JSON.stringify(rest)), density: pack(terrain.data)}
+  return {...JSON.parse(JSON.stringify(rest)), ...(terrain.plan ? {} : {bare: true}), density: pack(terrain.data)}      // bare: ground that is no map
 }
 
 export function restore(data) {
-  if (!data || data.version !== VERSION || !Array.isArray(data.units) || !Array.isArray(data.shots) || !Array.isArray(data.pending))
+  if (!data || data.version !== VERSION || !Array.isArray(data.units) || !Array.isArray(data.stations) || !Array.isArray(data.wood) || !Array.isArray(data.bases) || !Array.isArray(data.shots) || !Array.isArray(data.pending) || !Number.isSafeInteger(data.land))
     throw new Error("Not a snapshot this version knows")
-  const {density, ...rest} = data, terrain = emptyTerrain()
+  const {density, bare, ...rest} = data, terrain = emptyTerrain()
   unpack(density, terrain.data)
-  return {...JSON.parse(JSON.stringify(rest)), terrain}
+  if (!bare) terrain.plan = layout(rest.land)
+  Object.defineProperty(terrain, "worn", {value: true, enumerable: false})      // may have holes: its layers come from the map as it was built
+  const game = {...JSON.parse(JSON.stringify(rest)), terrain}
+  guard(game)
+  return game
 }

@@ -8,7 +8,8 @@ export const unit = (game, id) => game.units.find(u => u.id === id)
 export function lab(solid, places = {}, {seed = 1, teams = TEAMS, wind = {x: 0, z: 0}} = {}) {
   const game = createGame({seed, teams}), t = game.terrain = emptyTerrain()
   for (let k = 0; k < t.nz; k++) for (let j = 0; j < t.ny; j++) for (let i = 0; i < t.nx; i++)
-    t.data[i + t.nx*(j + t.ny*k)] = Math.round(127.5 + 127.5*Math.max(-1, Math.min(1, solid(-32+i/2, j/2, -16+k/2))))
+    t.data[i + t.nx*(j + t.ny*k)] = Math.round(127.5 + 127.5*Math.max(-1, Math.min(1, solid(t.origin.x+i/2, j/2, t.origin.z+k/2))))
+  Object.assign(game, {bases: [], wood: []})
   const spots = {a1: [-20, 0], a2: [-20, 10], b1: [20, 0], b2: [20, 10], ...places}
   for (const [id, [x, z]] of Object.entries(spots)) Object.assign(unit(game, id), {x, z, y: groundBelow(t, x, z, 31, 31)})
   game.wind = wind

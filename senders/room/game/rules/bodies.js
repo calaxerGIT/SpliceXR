@@ -1,7 +1,8 @@
 // How units walk, climb, fall and land.
 import {groundBelow, inside, outward} from "./terrain.js"
 import {atan2} from "./math.js"
-import {BODY, DT, FALL, GRAVITY, WALK} from "./settings.js"
+import {edge} from "./paths.js"
+import {BODY, CLIMB, DT, FALL, GRAVITY, JET, WALK} from "./settings.js"
 
 const R = BODY.radius, LIFT = .6, STEP_UP = .1, HOP = .3
 const headroom = (t, x, y, z) => inside(t, x, y+.9, z) <= 0 && inside(t, x, y+1.4, z) <= 0
@@ -55,13 +56,15 @@ export function fall(t, u) {
 /** Leaves the ground for real when a turn ends during a hop or a climb. */
 export function letGo(t, u) {
   const g = groundBelow(t, u.x, u.z, u.y+.1, .4)
-  if (g === null) drop(u, 0, -(u.hop || 0), 0)
+  u.falling = false                             // so that a fall counts from here
+  if (g === null || u.y-g > .05) drop(u, 0, -(u.hop || 0), 0)
   u.hop = 0
 }
 
 /** One step of the active unit's own movement. Returns whether it moved. */
 export function walk(game, u) {
   const t = game.terrain, x = u.x, y = u.y, z = u.z
+  if (game.jet) { jet(game, u); return true }
   if (game.climb) climb(game, u)
   else if (game.target) stride(game, u)
   if (!game.climb && (u.hop || u.x !== x || u.z !== z)) {   // follow the ground, or hop down to it
@@ -73,7 +76,21 @@ export function walk(game, u) {
   return u.x !== x || u.y !== y || u.z !== z
 }
 
+function jet(game, u) {
+  let go = JET.speed*DT
+  u.falling = true
+  while (go > 0 && game.jet.length) {
+    const p = game.jet[0], dx = p.x-u.x, dy = p.y-u.y, dz = p.z-u.z, far = Math.sqrt(dx*dx + dy*dy + dz*dz)
+    if (dx*dx + dz*dz > .01) u.yaw = atan2(dx, dz)
+    if (far <= go) { u.x = p.x; u.y = p.y; u.z = p.z; game.jet.shift(); go -= far; continue }
+    u.x += dx/far*go; u.y += dy/far*go; u.z += dz/far*go
+    go = 0
+  }
+  if (!game.jet.length) { game.jet = null; rest(game.terrain, u) }
+}
+
 function stride(game, u) {
+  while (game.route?.length && (game.target.x-u.x)**2 + (game.target.z-u.z)**2 < .0001) game.target = game.route.shift()
   const t = game.terrain, dx = game.target.x-u.x, dz = game.target.z-u.z, far = Math.sqrt(dx*dx + dz*dz)
   const go = Math.min(far, WALK.speed*DT, game.walkLeft)
   if (go < .001) { game.target = null; return }
@@ -93,16 +110,16 @@ function stride(game, u) {
     return
   }
   if (g === null && inside(t, x, u.y+LIFT, z) <= 0 && !wall) { game.target = null; return }   // a deep drop
-  const cx = u.x+ax*.6, cz = u.z+az*.6, top = groundBelow(t, cx, cz, u.y+WALK.climb+.1, WALK.climb)
-  if (top === null || u.falling || !headroom(t, cx, top, cz) || !headroom(t, u.x, top, u.z) || game.walkLeft < .6) { game.target = null; return }
-  game.climb = {x: cx, y: top+.02, z: cz}
-  game.walkLeft = Math.max(0, game.walkLeft-.6)
+  const e = u.falling ? null : edge(t, u.x, u.y, u.z, ax, az)
+  if (!e || game.walkLeft < e.cost) { game.target = null; return }
+  game.climb = {x: e.x, y: e.y+.02, z: e.z}
+  game.walkLeft = Math.max(0, game.walkLeft-e.cost)
 }
 
 function climb(game, u) {
   const c = game.climb
   u.falling = true
-  if (u.y < c.y) { u.y = Math.min(c.y, u.y+2*DT); return }
+  if (u.y < c.y) { u.y = Math.min(c.y, u.y+CLIMB.speed*DT); return }
   const dx = c.x-u.x, dz = c.z-u.z, far = Math.sqrt(dx*dx + dz*dz), go = Math.min(far, WALK.speed*DT)
   if (far > 0) { u.x += dx/far*go; u.z += dz/far*go }
   if (far-go < .001) { game.climb = null; u.falling = false }

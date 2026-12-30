@@ -1,21 +1,37 @@
 // All coordinates are filtered CSS pixels. Never sample the opening fingers.
 export function controls(view) {
-  let drag, lastSeen, armed = false
+  let drag, pair, lastSeen, armed = false
   const cancel = () => {
-    drag = null
+    drag = pair = null
     armed = false
     view.preview(null)
+    view.steer?.(null)
   }
+  // Two fingers on the view: apart is nearer, together is farther, and both sliding moves the view.
+  const spread = () => { const [a, b] = Object.values(pair); return {x: (a.x+b.x)/2, y: (a.y+b.y)/2, far: Math.max(20, Math.hypot(a.x-b.x, a.y-b.y))} }
   function begin(id, x, y, t) {
+    if (drag && !pair && id !== 'hand' && drag.id !== 'hand' && view.pinch && !['actor', 'stick'].includes(drag.hit) && typeof drag.hit !== 'function') {
+      pair = {[drag.id]: {x: drag.now?.x ?? drag.x, y: drag.now?.y ?? drag.y}, [id]: {x, y}}
+      drag.moved = true
+    }
     if (drag) return
     const hit = view.hit(x, y)
     drag = {id, x, y, t, hit, samples: [], moved:false}
   }
   function move(id, x, y, t) {
+    if (pair) {
+      if (!pair[id]) return
+      const was = spread()
+      Object.assign(pair[id], {x, y})
+      const now = spread()
+      return view.pinch(was.far/now.far, now.x, now.y, now.x-was.x, now.y-was.y)
+    }
     if (drag?.id !== id) return
+    drag.now = {x, y}
     const dx = x - drag.x, dy = y - drag.y
     const distance = Math.hypot(dx, dy)
-    if (drag.hit === 'actor') {
+    if (drag.hit === 'stick') view.steer(x, y)
+    else if (drag.hit === 'actor') {
       // Hold at the chosen distance to lock power, then adjust pitch and yaw.
       if (distance < 18) {
         drag.power = null
@@ -25,7 +41,9 @@ export function controls(view) {
       }
       const power = Math.min(1, distance / Math.min(145,innerHeight*.25))
       if (drag.anchor && t-drag.anchor.t >= 300) drag.power ??= power
-      const aim = distance < 18 ? null : {
+      const off = view.away?.(x, y)            // over the cancel button: letting go there keeps the shot
+      if (off) drag.power = drag.anchor = null
+      const aim = off || distance < 18 ? null : {
         yaw: view.heading() + dx * .009,
         pitch: Math.max(-Math.PI/2, Math.min(Math.PI/2, -.42 + dy * .015)),
         power: drag.power ?? power
@@ -41,10 +59,11 @@ export function controls(view) {
     }
   }
   function end(id, t) {
+    if (pair) { if (pair[id]) cancel(); return }
     if (drag?.id !== id) return
     const {samples, hit, moved, t:start} = drag
     cancel()
-    if (moved || (id === 'hand' && t-start < 40)) return
+    if (hit === 'stick' || moved || (id === 'hand' && t-start < 40)) return
     if (typeof hit === 'function') return hit()
     if (hit === 'actor') {
       const last = samples.at(-1)
