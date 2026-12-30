@@ -221,6 +221,13 @@
  function paint(g,page,w,h,[cx,cy],my,orbit,row){
   let r=Math.min(w*.4,h*1.02)
   hero=[cx,cy]
+  if(page==='Wrist'){
+   // Nothing but the dial, whole, on a dark disc of its own that fades out before the edge.
+   r=Math.min(cy,h-cy,w/2)/1.37
+   g.save();g.translate(cx,cy)
+   glow(g,0,0,r*1.36,[[0,'#050d18'],[.72,'#050d18f0'],[1,'#050d1800']]);dial(g,r,page);g.restore()
+   return rings(r)
+  }
   table(g,w,h)
   if(page==='Assistant'&&!row.classList.contains('hp')){
    // The ridge, with a handle of light on its top.
@@ -256,6 +263,9 @@
    g.fillRect((i*.618034%1)*w,(i*i*.41421%1)*h,i%7?.8:1.4,i%7?.8:1.4)
   }
   g.globalAlpha=1
+  rings(r)
+ }
+ function rings(r){
   rotors.replaceChildren(...turning(r))
   for(const c of rotors.children){c.style.left=hero[0]+'px';c.style.top=hero[1]+'px'}
  }

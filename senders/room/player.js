@@ -7,33 +7,36 @@
  ring.setAttribute('aria-hidden','true')
  card.setAttribute('aria-label','Wrist music player')
  card.innerHTML=`<style>
- #wristCard{position:fixed;z-index:9999;width:min(280px,90vw);box-sizing:border-box;overflow:hidden;border:1px solid #ffffff42;border-radius:26px;background:linear-gradient(145deg,#474052ec,#151624ef);-webkit-backdrop-filter:blur(26px);backdrop-filter:blur(26px);box-shadow:0 14px 48px #0007;color:white;font:14px system-ui;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+ #wristCard{position:fixed;z-index:9999;width:min(280px,90vw);box-sizing:border-box;overflow:hidden;color:white;font:14px system-ui;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
  #wristCard [hidden],#wristCard[hidden],#wristRing[hidden]{display:none}
  #wristCard .pane{box-sizing:border-box;max-height:min(420px,86vh);max-height:min(420px,86svh);padding:14px;overflow:hidden auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:none;touch-action:pan-y}
+ /* no card behind them: each thing floats on its own dark glass */
+ #wristCard :is(header,.seek,.row,h3,.note:not(:empty)){background:#071220f7;box-shadow:0 0 0 5px #071220f7;border-radius:14px}
  #wristCard .pane::-webkit-scrollbar{display:none}
  #wristCard .pane.more{-webkit-mask:linear-gradient(#000 calc(100% - 40px),#0003);mask:linear-gradient(#000 calc(100% - 40px),#0003)}
  #wristCard header{padding:0;display:flex;gap:12px;align-items:center}
  #wristCard header div{min-width:0}
  #wristCard b,#wristCard small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- #wristCard small{color:#d6cde3;margin-top:4px}
- #wristCard i{display:grid;place-items:center;flex:none;width:68px;height:68px;border-radius:16px;background:linear-gradient(35deg,#946fcb,#ecab93) center/cover;font-size:32px}
+ #wristCard small{color:#b9dcea;margin-top:4px}
+ #wristCard i{display:grid;place-items:center;flex:none;width:68px;height:68px;border-radius:16px;background:linear-gradient(35deg,#17507c,#ff9a42) center/cover;font-size:32px}
  #wristCard .slide{display:grid;grid-template-columns:1fr auto;align-content:center;gap:0 8px;min-width:0;min-height:46px;border-radius:12px;touch-action:pan-y}
- #wristCard .slide input{grid-column:1/-1;width:100%;accent-color:#edccff;margin:0;height:24px;pointer-events:none}
+ #wristCard .slide input{grid-column:1/-1;width:100%;accent-color:#7fdcf7;margin:0;height:24px;pointer-events:none}
  #wristCard .slide span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- #wristCard .slide output{font-size:12px;line-height:18px;color:#e4d7ea;font-variant-numeric:tabular-nums}
+ #wristCard .slide output{font-size:12px;line-height:18px;color:#c0d9e8;font-variant-numeric:tabular-nums}
  #wristCard .quiet output{color:#ffb4b4}
- #wristCard .seek{margin-top:4px}
+ #wristCard .seek{margin-top:15px}
  #wristCard .seek input{grid-row:1}
  #wristCard .seek output{grid-column:1/-1}
- #wristCard footer{display:flex;justify-content:space-evenly;align-items:center;margin:2px 0 8px}
- #wristCard button{color:white;background:#ffffff12;border:0;border-radius:50%;width:48px;height:48px;font-size:20px;flex:none}
- #wristCard [data-act=toggle]{background:#f3e3ff;color:#281839}
+ #wristCard footer{display:flex;justify-content:space-evenly;align-items:center;margin:12px 0}
+ #wristCard button{color:white;background:#0d2238f0;border:0;border-radius:50%;width:48px;height:48px;font-size:20px;flex:none}
+ #wristCard [data-act=toggle]{background:#c9f1ff;color:#07182c}
  #wristCard .row{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:10px;align-items:center;min-height:50px;flex:none}
  #wristCard .row button{display:grid;place-items:center;width:44px;height:44px;padding:0}
  #wristCard .quiet button{background:#8c3448}
  #wristCard .aim{outline:3px solid #fbbe85;outline-offset:1px}
  #wristCard .held{background:#fbbe8526}
- #wristCard h3{margin:10px 0 2px;font:600 12px system-ui;color:#d6cde3}
+ #wristCard .row+.row{margin-top:12px}
+ #wristCard h3{margin:16px 0 12px;font:600 12px system-ui;color:#b9dcea}
  #wristCard .note{white-space:normal}
  #wristRing{position:fixed;z-index:10000;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;box-sizing:border-box;border:3px solid #fff;border-radius:50%;background:#ffffff1f;box-shadow:0 0 0 2px #0c1420,inset 0 0 0 1px #0c1420;pointer-events:none}
  #wristRing.shut{width:24px;height:24px;margin:-12px 0 0 -12px;border-color:#0c1420;background:#66e3cb;box-shadow:0 0 0 2px #fff}

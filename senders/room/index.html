@@ -95,7 +95,13 @@ button,input{font:inherit;color:inherit}
 #halo canvas{width:104px;height:57px;border-radius:8px;pointer-events:none}
 #halo .orbit,#floatHalo .orbit{display:grid;place-items:center;width:90px;height:90px;border-radius:50%;border:1px solid #a9ecff99;background:radial-gradient(#0d2238,#040a13 72%);color:#fff;font-size:19px;font-variant-numeric:tabular-nums;text-shadow:0 1px 5px #000}
 #halo .album,#floatHalo .album{font-size:14px;font-weight:600;background:radial-gradient(#050b14 38%,transparent 39%),repeating-radial-gradient(#0b1c30 0 2px,#2c6d9c 3px,#0a1626 4px 6px);box-shadow:inset 0 0 0 3px #ff9a4266}
-#halo[data-page=Wrist] article{height:154px}
+#halo[data-page=Wrist] article{height:186px}
+/* the wrist's things float by themselves: no panel, borders or outlines */
+#stage #appTree.halo.loose{background:none;border-color:transparent;box-shadow:none}
+.loose #halo header{position:absolute;width:1px;height:1px;padding:0;margin:0;border:0;overflow:hidden;clip-path:inset(50%)}
+#appTree.loose #halo :is(nav,button,.orbit){border-color:transparent;box-shadow:none}
+.loose #halo .orbit{background:none}
+#appTree.loose #halo article button{background:#071220f7;border-radius:22px;box-shadow:0 8px 22px #0009}
 #halo[data-page=Wrist] .orbit{position:absolute;inset:0;margin:auto}
 #appTree #halo[data-page=Wrist] article button{width:84px;transform:none}
 #halo[data-page=Wrist] article button:first-child{margin-right:min(42%,280px)}
@@ -1262,7 +1268,7 @@ new ResizeObserver(drawField).observe(halo)
 
 function renderHalo(page){
  clearInterval(previewTimer)
- tree.classList.add('halo');halo.dataset.page=page;halo.replaceChildren()
+ tree.classList.add('halo');tree.classList.toggle('loose',page==='Wrist');halo.dataset.page=page;halo.replaceChildren()
  const status=element(halo,'header','Splice   /   '+page+'   ·   '+(active?'Tracking '+seen.length:'Manual'))
  const row=element(halo,'article'),nav=element(halo,'nav')
  const add=(name,fn,icon)=>action(row,name,fn,icon)
