@@ -82,9 +82,21 @@ def home():
     return Path(os.environ["LOCALAPPDATA"]) / "SpliceXR"
 
 
+def versions(state):
+    rows = json.loads(state.read_text())
+    if not 1 <= len(rows) <= 2:
+        raise ValueError
+    for sha, name in rows:
+        folder = state.parent / name
+        if (not SHA.fullmatch(sha) or not re.fullmatch("release-[a-z0-9_]+", name)
+                or folder.resolve() != state.parent.resolve() / name):
+            raise ValueError
+    return rows
+
+
 def switch(root, command, sha=None):
     state = root / "versions.json"
-    old = [] if command == "install" else json.loads(state.read_text())
+    old = [] if command == "install" else versions(state)
     if command == "undo":
         if len(old) != 2:
             raise ValueError
@@ -136,10 +148,11 @@ def main():
     root = home()
     state = root / "versions.json"
     if args.command == "start":
-        folder = root / json.loads(state.read_text())[0][1]
+        folder = root / versions(state)[0][1]
         subprocess.run([python(folder), "phone.py"], cwd=folder / "senders", check=True)
     elif args.command == "uninstall":
         if state.is_file() and input("Remove installation and local preferences? Type yes > ") == "yes":
+            versions(state)
             shortcut(True)
             discard(root)
     else:
