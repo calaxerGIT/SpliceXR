@@ -439,6 +439,18 @@ const {quality, fps, background_fps, link} = await halo('streams/report', {viewe
 
 It goes down after 2 bad reports and up after 6 good ones. A step up that soon fails doubles that number, to 48 at most.
 
+### When a screen plays as video
+
+- A viewer that plays video reports `{jitter_buffer_ms, fps, decode_ms?, dropped?}` instead of `rtt_ms` and `load_ms`. `dropped` counts since its last report. `senders/room/rtc-stats.js`, served at `/halo/rtc-stats.js`, does this from the browser's `getStats()`. The page does not load it yet. In the page's Video block:
+
+```js
+if(film)import('/halo/rtc-stats.js').then(()=>SpliceRtcStats.start(()=>film.s?.film&&{pc:film.pc,viewer:film.id,slot:film.s.pop?film.s.slot:film.s===discord?5:S.indexOf(film.s)})).catch(()=>{})
+```
+
+- In the topic `health`, each stream also has `transport` (`jpeg` or `webrtc`), `encoder`, `hardware`, `capture_age_ms`, `queue_ms`, `rtt_ms`, `jitter_ms`, `loss`, `network_ms`, `target_mbps` and `fps_limit`. All but `transport` are `null` for pictures.
+- `basis` says for each number whether it was measured, and by whom. `network_ms` is half the round trip, so an estimate.
+- Loss, a growing round trip or an overloaded viewer lower the bitrate and pictures per second at once, and they rise again slowly. The screen in use gives way last.
+
 ## 10. Media
 
 ```json

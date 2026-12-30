@@ -273,6 +273,8 @@ class Phone(Handler):
             return self.reply((ROOM / "tracking.js").read_bytes(), 200, "text/javascript")
         if self.path == "/halo/bridge.js":
             return self.reply((ROOM / "halo-bridge.js").read_bytes(), 200, "text/javascript")
+        if self.path == "/halo/rtc-stats.js":
+            return self.reply((ROOM / "rtc-stats.js").read_bytes(), 200, "text/javascript")
         if self.path == "/speed":
             return self.reply(json.dumps(self.server.speed.now()).encode())
         if self.path.startswith("/hands/") and self.path[7:] in TYPES:

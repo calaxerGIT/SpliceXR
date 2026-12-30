@@ -17,14 +17,16 @@ import time
 from collections import deque
 from fractions import Fraction
 
+from .latency import Frames, Path, Stages
+
 try:
     import aioice
     import aiortc
     import av
     from aioice import ice
     from aiortc.mediastreams import MediaStreamTrack
-    from aiortc.rtp import RTCP_PSFB_APP, RtcpPsfbPacket, RtcpRrPacket, unpack_remb_fci
-    from .video import CLOCK, Encoder, NoEncoder, Rate, worth
+    from aiortc.rtp import RTCP_PSFB_APP, RtcpPsfbPacket, RtcpRrPacket, RtcpSrPacket, unpack_remb_fci
+    from .video import CLOCK, SOFTWARE, Encoder, NoEncoder, Rate, worth
 except ImportError:
     aiortc, MediaStreamTrack = None, object
 
@@ -129,10 +131,12 @@ class Track(MediaStreamTrack):
         self._session = session
 
     async def recv(self):
-        data, key = await self._session.next_picture()
+        data, key, made = await self._session.next_picture()
         wait = self._session.pace and self._session.pace(len(data), key)
         if wait:
             await asyncio.sleep(min(wait, .1))
+        now = time.monotonic()
+        self._session.stages.left(now, now - made)
         packet = av.Packet(data)
         packet.pts, packet.time_base = self._session.stamp(), Fraction(1, CLOCK)
         return packet
@@ -150,9 +154,12 @@ class Session:
         self._cond, self._new, self._last = threading.Condition(), None, None
         self._over = threading.Event()
         self._key, self._keyed = True, -1e9
+        self._waited = False
         self._out, self._ready, self._stamp = deque(), asyncio.Event(), 0
         self._began = self._heard = time.monotonic()
-        self._rate, self._loss = Rate(self._began), 0.0
+        self._rate, self._held = Rate(self._began), False
+        self.stages, self.path, self.pictures = Stages(self._began), Path(), Frames(self._began)
+        self._after, self._fresh = 0, False
         self._thread = threading.Thread(target=self._work, name=f"video{slot}", daemon=True)
 
     # From the thread that takes the pictures
@@ -203,18 +210,45 @@ class Session:
         async def heard(packet):
             now = self._heard = time.monotonic()
             remb = None
-            if isinstance(packet, RtcpRrPacket) and packet.reports:
-                self._loss = packet.reports[0].fraction_lost / 256
+            about = next((r for r in packet.reports if r.ssrc == sender._ssrc), None) \
+                if isinstance(packet, (RtcpRrPacket, RtcpSrPacket)) else None        # not the one about what was sent again
+            if about:
+                self._report(now, about, sender)
             elif isinstance(packet, RtcpPsfbPacket) and packet.fmt == RTCP_PSFB_APP:
                 try:
                     remb = unpack_remb_fci(packet.fci)[0]
                 except ValueError:
                     pass
-            if remb or isinstance(packet, RtcpRrPacket):
-                self._rate.heard(now, remb, self._loss)
+            if remb or about:
+                self._rate.heard(now, remb, self.path.loss, self.path.rough, self.path.bad, self._held)
+                self.pictures.fit(now, self._rate.target)
             await pass_on(packet)
         sender._handle_rtcp_packet = heard
         sender._send_keyframe = self.key          # the phone lost something
+
+    def _report(self, now, r, sender):
+        """A receiver report. aiortc's own round trip is an average over many seconds, which is too slow to steer by."""
+        rtt = None
+        if r.dlsr and r.lsr == sender._RTCRtpSender__lsr:
+            rtt = max(0., now - sender._RTCRtpSender__lsr_time - r.dlsr / 65536)
+        self.path.heard(now, r.fraction_lost / 256, r.jitter / CLOCK, rtt)
+        # The screen in use gives way last: at the first sign of trouble the others do, at the second it does too.
+        self._held = self.path.rough and not self.path.bad and not self._waited and self.owner.others_first(self, now)
+        self._waited = self.path.rough and (self._waited or self._held)
+
+    def give_way(self, now):
+        self._rate.cut(now)
+        self.pictures.fit(now, self._rate.target)
+
+    def viewed(self, measures):
+        """What the viewer measured. On the network's thread, like all that steers."""
+        self.pictures.viewed(time.monotonic(), measures)
+
+    def measured(self):
+        now = time.monotonic()
+        return dict(self.stages.read(now), **self.path.read(now), viewer=self.viewer, slot=self.slot, encoder=self.encoder_name,
+                    hardware=self.encoder_name and self.encoder_name != SOFTWARE, target_mbps=round(self._rate.target / 1e6, 2),
+                    fps_limit=self.pictures.limit)
 
     def key(self):
         """Ask for a key picture, at most one a second."""
@@ -245,11 +279,15 @@ class Session:
         """What to encode now: a new picture, or the last one again."""
         if not self.playing or len(self._out) >= WAITING:
             return None
-        item = self._new
+        item, gap = self._new, 1 / self.pictures.limit if self.pictures.step else 0
+        self._fresh = False
+        if item and now < self._after - gap / 3:     # too soon after the last one. A newer one may still replace it
+            item = None
         if item:
+            self._after = max(self._after + gap, now)
             self._new, still = None, self._last and self._last[1] is item[1]
             self._last, self._again = item, self._again if still else 0
-            self._next = now + .1
+            self._next, self._fresh = now + .1, not still
             return item
         if self._last and (self._key or self._again < SHARPEN and now >= self._next):
             self._again, self._next = self._again + 1, now + .1
@@ -270,7 +308,7 @@ class Session:
                 with self._cond:
                     item = self._due(now)
                     if item is None:
-                        self._cond.wait(.05)
+                        self._cond.wait(self._after - now if self._new and 0 < self._after - now < .05 else .05)
                         continue
                     key = self._key
                 if item[3] != self.stream._valid:       # taken before the screens changed, so it must not be shown
@@ -283,9 +321,12 @@ class Session:
                     used, changed = rate, now
                     fps = (len(times) - 1) / (times[-1] - times[0]) if len(times) == times.maxlen and times[-1] > times[0] else 30
                     encoder.rate(used, max(15, min(45, fps)))
+                began = time.monotonic()
                 made = encoder.encode(*item[1], key=key)
                 if made is None:
                     continue
+                ended = time.monotonic()
+                self.stages.made(ended, began - getattr(item[1], "taken", item[0]) if self._fresh else None, ended - began, len(made[0]))
                 if made[1]:
                     with self._cond:
                         self._key, self._keyed = False, now
@@ -295,7 +336,7 @@ class Session:
                 self.frames, self.size = self.frames + 1, self.size + len(made[0])
                 self._rate.sent(now, len(made[0]))
                 self.owner.sent[self.slot] = self.owner.sent.get(self.slot, 0) + 1
-                self.owner.call(self._push, made)
+                self.owner.call(self._push, (*made, ended))
         except NoEncoder as e:
             print(f"Video: {e}. Pictures are used instead.", flush=True)
         except Exception as e:           # video must never take the rest down
@@ -317,6 +358,7 @@ class Video:
     """All viewers. streams: functions that give the running Streams. feed(slot): the window's Feed, if any."""
 
     Refused = Refused
+    chosen = staticmethod(lambda: None)      # the slot that input goes to, if somebody knows
 
     def __init__(self, address, asked, streams, feed=lambda slot: None, sent=None, welcome=tailnet):
         if why := missing():
@@ -351,6 +393,32 @@ class Video:
     def sessions(self):
         with self._lock:
             return list(self._sessions.values())
+
+    def measured(self):
+        return [s.measured() for s in self.sessions() if s.playing]
+
+    def heard(self, viewer, slot, measures):
+        """A viewer's own numbers. Returns how its video does, or None if it has none of this screen."""
+        with self._lock:
+            s = self._sessions.get(viewer)
+        if s is None or s.slot != slot or not s.playing:
+            return None
+        self.call(s.viewed, measures)
+        now = time.monotonic()
+        return dict(rough=s.path.rough or s.pictures.busy(now), fps=s.pictures.limit)
+
+    def in_use(self, session):
+        """Video of any screen counts as looked at, so what tells them apart is where the owner's hand is."""
+        return session.slot in (self.chosen(), getattr(session.stream.priority, "slot", None)) or self._asked.touched(session.slot)
+
+    def others_first(self, session, now):
+        """If this is the screen in use, let the others send less. False if there is nothing to gain that way."""
+        if not self.in_use(session):
+            return False
+        others = [s for s in self.sessions() if s.playing and s.slot != session.slot and s._rate.target > Rate.LEAST and not self.in_use(s)]
+        for s in others:
+            s.give_way(now)
+        return bool(others)
 
     def start(self, viewer, slot, offer):
         """Answer a viewer's offer. The same viewer's earlier video ends first."""

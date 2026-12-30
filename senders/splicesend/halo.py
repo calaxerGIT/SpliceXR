@@ -76,6 +76,11 @@ class Lease:
     def _live(self):
         return self._now if self._now and time.monotonic() < self._now["until"] else None
 
+    def slot(self):
+        """Without the lock, because the network's thread asks and must not wait for a click to finish."""
+        now = self._now
+        return now["slot"] if now and time.monotonic() < now["until"] else None
+
     def state(self):
         with self._lock:
             now = self._live()
@@ -105,13 +110,17 @@ class Halo:
         self.catalog = catalog if catalog is not None else Catalog(self.store) if srv.apps else None
         # What is playing is part of the "sound" permission, like the wrist player.
         self.media = media if media is not None else Media(mixer=srv.mixer) if srv.music else None
-        self.health = Health(srv.speed.now, lambda: [s for source in srv.speed.sources for s in source()], machine)
+        self.health = Health(srv.speed.now, lambda: [s for source in srv.speed.sources for s in source()], machine,
+                             lambda: srv.video)
         self.assist = Assist(self.consent, lambda state: self.hub.publish("ai", state), self._look, self._act, self._alive)
         self.lease = Lease(lambda: srv.mouse and srv.mouse.release())
         self._telling = threading.RLock()
         if srv.popouts:
             srv.popouts.closed = self.lease.drop
-        for topic, read, every in (("ai", self.assist.state, 1), ("input", self.lease.state, 1), ("streams", self._streams, 1), ("health", self.health.read, 1), ("devices", self._devices, 2)):
+        if srv.video:
+            srv.video.chosen = self.lease.slot
+        for topic, read, every in (("ai", self.assist.state, 1), ("input", self.lease.state, 1), ("streams", self._streams, 1),
+                                   ("health", self.health.read, 1), ("devices", self._devices, 2)):
             self.hub.source(topic, read, every)
         if srv.apps:
             self.hub.source("windows", self._windows, 1)
