@@ -15,6 +15,7 @@ class Demand:
         self.lock = threading.Lock()
         self.requests, self.until, self.events = {}, {}, {}
         self.sizes, self.busy = {}, {}
+        self.resting = {}       # slot: an event for whoever waits for its first picture
 
     def wakeup(self, slot):
         with self.lock:
@@ -51,6 +52,31 @@ class Demand:
             # A viewer that names itself has one selected screen, so its previous one makes room at once.
             self.until = {k: t for k, t in self.until.items() if now < t and (viewer is None or k[0] != viewer)}
             self.until[viewer, slot] = now + 1.25  # survives several long polls from another viewer
+
+    def rest(self, slot, unasked):
+        """Its sender wants to stop until somebody asks. False if somebody did within so many seconds."""
+        with self.lock:
+            now = time.monotonic()
+            if now - self.requests.get(slot, (-1e9,))[0] < unasked or self._selected(slot, now) or now < self.busy.get(slot, 0):
+                return False
+            self.resting.setdefault(slot, threading.Event())
+            return True
+
+    def risen(self, slot):
+        """It sends again, or says why it cannot."""
+        with self.lock:
+            event = self.resting.pop(slot, None)
+        if event:
+            event.set()
+
+    def rouse(self, slot, timeout=.8):
+        """Wake a sender that rests, and wait for its picture, so that nobody gets none or an old one."""
+        with self.lock:
+            event = self.resting.get(slot)
+            if event:
+                self._wake(slot)
+        if event:
+            event.wait(timeout)
 
     def get(self, slot, default):
         with self.lock:
@@ -243,6 +269,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
         self.server.desk.asked.record(slot, quality in ("mobile", "economy", "swift", "full"),
                                       viewer if re.fullmatch("[a-z0-9]{6,20}", viewer) else None, size)
+        self.server.desk.asked.rouse(slot)
 
     def frame(self, i):
         self.wanted(i)

@@ -290,6 +290,7 @@ class Phone(Handler):
         self.reply(status=404)
 
     def picture(self):
+        self.connection.settimeout(8)       # a phone that vanished must not hold a thread and a picture for ever
         if self.server.apps and self.path in FRAMES[:3] and self.headers.get("X-Splice-Pin") == "1":
             self.server.apps.boost[int(self.path[-1])] = time.monotonic() + .5
         if "X-Splice-Viewer" in self.headers:
@@ -329,15 +330,19 @@ class Phone(Handler):
         began = time.monotonic()
         given, key, until = self.server.given, (viewer, slot), began + WAIT
         while True:
-            now = feed.latest() if feed else self.newest(slot)
+            now = feed.latest(False) if feed else self.newest(slot)
             if now is None:
                 return self.reply(status=503)
+            # A newer one may have been left as it was until somebody wants it. Then it is worth the few ms.
+            better = feed is not None and time.monotonic() < until and feed.stale()
             with self.server.given_lock:
-                if given.get(key, 0) < now[0]:
+                if given.get(key, 0) < now[0] and not better:
                     given.pop(key, None)
                     given[key] = now[0]
                     while len(given) > 64:
                         given.pop(next(iter(given)))
+                    if feed:
+                        feed.latest()       # the next one can be made
                     break
             remaining = until - time.monotonic()
             if remaining <= 0:

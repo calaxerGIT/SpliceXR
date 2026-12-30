@@ -12,9 +12,11 @@ from .relay import RelayError
 HEARTBEAT = 0.4      # the relay expires a live feed after 1.5 s
 MAX_AGE = 0.75       # the relay stamps arrival time, so never deliver an old frame as new
 IDLE_AFTER = 2.0     # seconds without a change before slowing down
+STILL_AFTER = 10.0   # and before looking only as often as it takes to stay live, unless it is the selected one
 SETTLED = .25        # seconds without a change before a moving picture is sent again, sharp
 MOVES = 5            # this many changes within MOVING_FOR seconds count as video, not typing
 MOVING_FOR = .6
+RESTING = 5.0        # seconds without a request from anybody before nothing is captured at all
 UNSEEN = .45         # seconds between pictures of a screen nobody asks for: just enough to keep it alive
 
 
@@ -49,7 +51,7 @@ class Mailbox:
 
     def __init__(self):
         self._cond = threading.Condition()
-        self._item = None
+        self._item, self._closed = None, False
 
     def put(self, item):
         """Store item and return True if it replaced an unsent one."""
@@ -62,9 +64,15 @@ class Mailbox:
         with self._cond:
             self._item = None
 
-    def take(self, timeout):
+    def close(self):
+        """Nobody waits here any more."""
         with self._cond:
-            if self._item is None:
+            self._closed = True
+            self._cond.notify_all()
+
+    def take(self, timeout=None):
+        with self._cond:
+            if self._item is None and not self._closed:
                 self._cond.wait(timeout)
             item, self._item = self._item, None
             return item
@@ -121,6 +129,7 @@ class Stream:
         asked = getattr(priority, "asked", None)
         self._wake = asked.wakeup(slot) if hasattr(asked, "wakeup") else threading.Event()
         self._confirmed = None
+        self._rests, self._asleep = hasattr(asked, "rest"), False
 
     def start(self):
         for work in (self._capture, self._encode, self._publish):
@@ -133,8 +142,12 @@ class Stream:
         self._halt.set()
         self._wake.set()
         self._drop()
+        self.shots.close()
+        self.box.close()
         for t in self._threads:
             t.join(timeout)
+        self._asleep = False
+        self._risen()
         return not any(t.is_alive() for t in self._threads)
 
     def _drop(self):
@@ -142,6 +155,30 @@ class Stream:
         self._valid += 1
         self.shots.clear()
         self.box.clear()
+
+    def _risen(self):
+        # In this order: a picture still on its way while it falls asleep does not count.
+        if self._rests and self.slot in self.priority.asked.resting and not self._asleep:
+            self.priority.asked.risen(self.slot)
+
+    def _tired(self, woke):
+        if not self._rests or time.monotonic()-woke < RESTING:
+            return False
+        self._asleep = True
+        self._asleep = self.priority.asked.rest(self.slot, RESTING)
+        return self._asleep
+
+    def _rest(self, backend):
+        """Nobody has asked for a while. Let go of everything and sleep until somebody does."""
+        self._drop()
+        self.stats.state = "nobody is looking"
+        if backend is not None:
+            backend.close()         # it opens again by itself
+        if not self._halt.is_set():
+            self._wake.wait()
+        self._asleep = False
+        if hasattr(self.relay, "look"):
+            self.relay.look()
 
     def _frame(self, backend):
         """Capture only if no monitor moved between the start and the end of the grab.
@@ -180,7 +217,13 @@ class Stream:
         asked = getattr(self.priority, "asked", None)
         budget = getattr(asked, "budget", None)
         if budget:
-            return budget.pace(self.slot, self.interval, self.background_interval)
+            pace = budget.pace(self.slot, self.interval, self.background_interval)
+            slow = getattr(self.relay, "HIDDEN", None)      # only a feed can keep a picture for longer
+            if slow:
+                hidden = pace >= budget.HIDDEN and not asked.size(self.slot)
+                self.relay.life = 2.4*slow if hidden else 1.5
+                pace = slow if hidden else pace
+            return pace
         if hasattr(asked, "selected") and asked.selected(self.slot):
             return self.interval
         if asked is None or chosen == self.slot:     # without news about viewers, assume that somebody looks
@@ -192,11 +235,18 @@ class Stream:
     def _capture(self):
         backend = last = None
         changed = offered = due = 0.0
+        woke = time.monotonic()
         moves = deque(maxlen=MOVES)
         soft = False         # the last picture was sent as video
         while not self._halt.is_set():
             self._wake.clear()
             began = time.monotonic()
+            if self._tired(woke):
+                last = None
+                self._rest(backend)
+                moves.clear()
+                woke, due, soft = time.monotonic(), 0.0, False
+                continue
             budget = getattr(getattr(self.priority, "asked", None), "budget", None)
             pinned = getattr(self.priority, "boost", {}).get(self.slot, 0) > began or \
                 bool(budget) and budget.asked.touched(self.slot)
@@ -230,18 +280,21 @@ class Stream:
                 # A quiet WGC read already waits for a change. A second idle
                 # sleep would delay the first moving picture by another 250 ms.
                 if not pinned and not getattr(backend, "event_driven", False) and began - changed > IDLE_AFTER:
-                    pause = max(pause, self.idle_interval)
+                    still = self._rests and began-changed > STILL_AFTER and not self.priority.asked.selected(self.slot)
+                    pause = max(pause, UNSEEN if still else self.idle_interval)
             except CaptureError as e:
                 # Publish nothing. The relay drops the feed 1.5 s after the last frame.
                 self._drop()
                 last = None
                 self.stats.state = str(e)
+                self._risen()
                 pause = .5
             except Exception as e:   # one failing monitor must not take down the others
                 self._drop()
                 last = None
                 self.stats.errors += 1
                 self.stats.state = f"capture error: {type(e).__name__}: {e}"
+                self._risen()
                 pause = 1
             # Counting from when this one was planned keeps the spacing even. After a late one, count afresh.
             due = (due if 0 <= began-due < pause else began)+pause
@@ -254,10 +307,15 @@ class Stream:
     def _encode(self):
         """Its own thread, so that the next picture is being taken while this one is encoded."""
         made = jpeg = None
+        wanted = getattr(self.relay, "wanted", None)
         while not self._halt.is_set():
-            item = self.shots.take(.25)
+            item = self.shots.take()
             if item is None:
                 continue
+            if wanted and not (made and made[0] is item[1] and made[1] == (item[2], self.control.quality)):
+                while not self._halt.is_set() and item[3] == self._valid and not wanted(1):
+                    pass
+                item = self.shots.take(0) or item       # a newer one may have come meanwhile
             taken, shot, soft, valid = item
             if valid != self._valid:
                 continue
@@ -289,7 +347,7 @@ class Stream:
         delay = 0
         cached, due = None, 0
         while not self._halt.is_set():
-            wait = min(.25, max(0, due-time.monotonic())) if cached else .25
+            wait = max(0, due-time.monotonic()) if cached else None
             item = self.box.take(wait)
             if self._halt.is_set():
                 return
@@ -319,6 +377,7 @@ class Stream:
                 self._halt.wait(delay*random.uniform(.8, 1.2))
                 continue
             delay = 0
+            self._risen()
             if item[2:]:
                 cached, due = item, began+HEARTBEAT
             self.control.record(time.monotonic()-began)

@@ -152,7 +152,7 @@ class Speed(unittest.TestCase):
         def take(wait):
             if not relay.publish.call_count:
                 return first
-            now[0] += wait
+            now[0] += wait or .25
             worker._confirmed = (10., 10. + int((now[0]-10)/.45)*.45)
             if now[0] > 12:
                 worker._halt.set()

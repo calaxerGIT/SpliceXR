@@ -32,10 +32,16 @@ def short(title, known=None, browser=False):
 class Feed:
     """The newest picture of one window, and when somebody last asked for it."""
 
+    HIDDEN = 1.1        # seconds between pictures while it is out of sight. A page asks once a second then
+
     def __init__(self):
         self._lock, self._now, self._count = threading.Condition(), None, 0
         self.asked = time.monotonic()
         self._closed, self._taken = False, 0
+        self.life = 1.5             # seconds that a picture counts as live
+        self.behind = False         # a newer picture is there, but nobody has wanted it as a JPEG yet
+        self._want = threading.Condition(self._lock)
+        self._waiting, self._waited, self._polled, self._made = 0, -1e9, True, -1e9
 
     def publish(self, slot, jpeg):
         with self._lock:
@@ -45,22 +51,64 @@ class Feed:
                 self._count = max(self._count + 1, int(time.time() * 1000))   # goes up, even over a restart
                 self._taken = getattr(jpeg, "taken", time.monotonic())
                 self._lock.notify_all()
-            self._now = time.monotonic() + 1.5, self._count, jpeg, self._taken
+            self.behind = False
+            self._made = time.monotonic()
+            self._now = self._made + self.life, self._count, jpeg, self._taken
 
     def wait_for_frame(self, number, timeout):
         with self._lock:
-            self._lock.wait_for(lambda: self._closed or self._count != number, timeout)
+            self._waiting += 1
+            self._want.notify_all()
+            try:
+                self._lock.wait_for(lambda: self._closed or self._count != number, timeout)
+            finally:
+                self._waiting -= 1
+                self._waited = time.monotonic()
+
+    def wanted(self, timeout):
+        """Wait until somebody could use a new JPEG. False if nobody could.
+
+        That is when a request waits for one, or the last one has been fetched by a page that comes back for
+        more. Pictures that change now and then are made at once, so that the first one after a rest is ready."""
+        with self._lock:
+            until = time.monotonic() + timeout
+            while not (self._closed or self._waiting or self._polled):
+                now = time.monotonic()
+                due = self._made + (.1 if now - self._waited < .5 else .6*self.life)     # .6: so that it stays live
+                if now >= due:
+                    break
+                self.behind = True
+                if now >= until:
+                    return False
+                self._want.wait(min(due, until) - now)
+            self._polled = False
+            return True
+
+    def stale(self):
+        """Whether waiting a few ms for a newer JPEG is better than taking this one."""
+        with self._lock:
+            return self.behind and time.monotonic() - self._taken > .1
+
+    def look(self):
+        """Somebody is here again, and has nothing yet."""
+        with self._lock:
+            self.asked, self._polled = time.monotonic(), True
+            self._want.notify_all()
 
     def close(self):
         with self._lock:
             self._closed = True
             self._now = None
             self._lock.notify_all()
+            self._want.notify_all()
 
-    def latest(self):
-        """(number, JPEG, when it was taken), or None."""
+    def latest(self, polled=True):
+        """(number, JPEG, when it was taken), or None. polled: the caller comes back later instead of waiting."""
         with self._lock:
             self.asked = time.monotonic()
+            if polled:
+                self._polled = True
+                self._want.notify_all()
             return self._now[1:] if self._now and self._now[0] > self.asked else None
 
     def fresh(self):
@@ -166,6 +214,7 @@ class Popouts:
     def __init__(self, apps, mouse, priority=None, window=OneWindow, fps=45):
         self._apps, self._mouse, self._priority, self._window, self._fps = apps, mouse, priority, window, fps
         self._lock, self._out = threading.RLock(), {}
+        self._opening = threading.RLock()       # Windows can take long over one window. The others go on meanwhile
 
     def _welcome(self, key):
         try:
@@ -178,12 +227,13 @@ class Popouts:
         """Give the window a screen. Returns its slot and short name."""
         hwnd, card = self._apps.resolve(token)
         key = self._apps.key(token)
-        with self._lock:
+        with self._opening:
             self._sweep()
-            for slot, out in self._out.items():
-                if out["key"] == key:
-                    return dict(slot=slot, label=out["label"], near=out["near"])
-            slot = next((s for s in SLOTS if s not in self._out), None)
+            with self._lock:
+                for slot, out in self._out.items():
+                    if out["key"] == key:
+                        return dict(slot=slot, label=out["label"], near=out["near"])
+                slot = next((s for s in SLOTS if s not in self._out), None)
             if slot is None:
                 raise CaptureError("full")
             label = short(card["title"], {"youtube": "YouTube", "discord": "Discord", "ableton": "Ableton",
@@ -198,43 +248,66 @@ class Popouts:
 
             stream = Stream(slot, window.id, lambda: Backend(window, feed, selected), feed,
                             fps=self._fps, background_fps=10, priority=self._priority)
-            self._out[slot] = dict(key=key, label=label, near=card["slot"], feed=feed, window=window, stream=stream)
+            out = dict(key=key, label=label, near=card["slot"], feed=feed, window=window, stream=stream)
+            with self._lock:
+                self._out[slot] = out
             self._mouse.attach(slot, window)
             window.thin(True)
             stream.start()
+            with self._lock:
+                kept = self._out.get(slot) is out
+            if not kept:            # sent back before it was ready
+                self._end(slot, out)
             return dict(slot=slot, label=label, near=card["slot"])   # near: the monitor it came from
 
-    def close(self, slot):
+    def _end(self, slot, out):
+        out["feed"].close()
+        self._mouse.detach(slot)
+        out["window"].thin(False)
+        out["stream"].stop(0)
+
+    def close(self, slot, only=None):
+        """only: this window, not one that has taken its place meanwhile."""
         with self._lock:
-            out = self._out.pop(slot, None)
-        if out:
-            out["feed"].close()
-            self._mouse.detach(slot)
-            out["window"].thin(False)
-            out["stream"].stop(0)
-        return bool(out)
+            out = self._out.get(slot)
+            if out is None or only is not None and out is not only:
+                return False
+            del self._out[slot]
+        self._end(slot, out)
+        return True
 
     def stop(self):
-        for slot in list(self._out):
-            self.close(slot)
+        ready = self._opening.acquire(timeout=3)
+        try:
+            for slot in list(self._out):
+                self.close(slot)
+        finally:
+            if ready:
+                self._opening.release()
 
     def _sweep(self):
-        for slot in [s for s, out in self._out.items() if out["window"].gone()]:
-            self.close(slot)
+        with self._lock:
+            now = list(self._out.items())
+        for slot, out in now:
+            if out["window"].gone():
+                self.close(slot, out)
 
     def feed(self, slot):
         """The feed, or None once the window has been closed or sent back."""
         with self._lock:
-            self._sweep()
-            return self._out[slot]["feed"] if slot in self._out else None
+            out = self._out.get(slot)
+        if out and out["window"].gone():
+            self.close(slot, out)
+            return None
+        return out and out["feed"]
 
     def streams(self):
         with self._lock:
             return [out["stream"] for out in self._out.values()]
 
     def listing(self):
+        self._sweep()
         with self._lock:
-            self._sweep()
             return [dict(slot=s, label=out["label"], near=out["near"]) for s, out in sorted(self._out.items())]
 
     def mark(self, cards):

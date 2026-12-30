@@ -169,6 +169,8 @@ class Halo:
         return key and ask and ask(*key)
 
     def _live(self, slot):
+        if slot in self.srv.desk.asked.resting:     # nobody asked for a while, so it waits for somebody
+            return True
         if slot < 5:
             return self.srv.desk.snapshot(slot)["live"] is not None
         if slot == 5:
@@ -183,7 +185,7 @@ class Halo:
                 made.append(dict(slot=slot, kind=kind, label=None, live=self._live(slot), selected=asked.selected(slot)))
             elif slot in out:
                 feed = self.srv.popouts.feed(slot)
-                made.append(dict(slot=slot, kind=kind, label=out[slot]["label"], live=bool(feed and feed.fresh()), selected=asked.selected(slot)))
+                made.append(dict(slot=slot, kind=kind, label=out[slot]["label"], live=bool(feed and feed.fresh()) or slot in asked.resting, selected=asked.selected(slot)))
         return dict(streams=made)
 
     def _devices(self):
