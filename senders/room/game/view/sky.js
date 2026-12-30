@@ -14,7 +14,7 @@ import {BEGIN,STEPS,effects,governor} from './effects.js'
 import {armory} from './armory.js'
 import {sound} from './sound.js'
 import {tactical} from './camera.js'
-import {display} from './hud.js'
+import {display,placeLabels} from './hud.js'
 import {recon} from './recon.js'
 
 // Every colour, word, model, effect and sound comes from the skin. Only the chosen one is loaded.
@@ -31,7 +31,7 @@ export async function mount(root, room) {
   let first=0, level=room.test ? 'friend' : 'easy', fresh=true, banked=false
   const armoury=armory(root,skin,{
     start(){
-      if (fresh && level+JSON.stringify(armoury.loadout())===packed) fresh=false      // the islands behind the armory are still unplayed
+      if (fresh && armoury.seed===null && level+JSON.stringify(armoury.loadout())===packed) fresh=false      // the islands behind the armory are still unplayed
       else renew()
       armoury.hide()
     },
@@ -42,7 +42,7 @@ export async function mount(root, room) {
   const create=()=>{
     const loadout=armoury.loadout()
     packed=level+JSON.stringify(loadout)
-    return createGame({size:4,test:!!room.test,seed:crypto.getRandomValues(new Uint32Array(1))[0],first,
+    return createGame({size:4,test:!!room.test,seed:armoury.seed ?? crypto.getRandomValues(new Uint32Array(1))[0],first,
     teams:[{name:words.teams[0],loadout},level==='friend' ? {name:words.teams[1],loadout} : {name:words.teams[1],computer:true,level}]})
   }
   let state=create()
@@ -218,7 +218,8 @@ export async function mount(root, room) {
   }
   // The joystick: push it and the operator walks that way as seen from the camera, which turns along. Let go and they stop.
   const stick=element('stick',root,'div'), knob=element('',stick,'b')
-  stick.setAttribute('aria-hidden','true')       // tapping the ground or the wrist map does the same
+  stick.setAttribute('role','img')
+  stick.setAttribute('aria-label',words.stick)
   let push=null, keys=null, thumb=null, asked=0, driven=null
   function steer(x,y) {
     if (x===null) push=null
@@ -266,6 +267,8 @@ export async function mount(root, room) {
   function lie(on) {                           // opens or closes fire control
     if (!on) return lay.close()
     if (lay.aim || !playable() || input.frozen()) return
+    system.hidden=lab.hidden=true
+    more.setAttribute('aria-pressed',false)
     rig.centre()
     lay.open(last.get(state.active) || {yaw:rig.yaw+Math.PI,pitch:.7,power:.55})
   }
@@ -275,6 +278,7 @@ export async function mount(root, room) {
   })
   function announce(team) {
     root.querySelector('.scan')?.remove()
+    if (reduced.matches) return
     const scan=element('scan',root,'div')
     scan.style.setProperty('--team',skin.teams[team].css)
     element('',scan,'b').textContent=state.teams[team].name
@@ -313,12 +317,15 @@ export async function mount(root, room) {
       const u=mine[n], id=u?.id ?? ''
       if (b.hidden!==!u) b.hidden=!u
       if (!u) return
-      if (b.dataset.id!==id) { b.dataset.id=id; name.textContent=id.toUpperCase(); b.setAttribute('aria-label',words.pick(id.toUpperCase())) }
+      if (b.dataset.id!==id) { b.dataset.id=id; name.textContent=id.toUpperCase(); bar.style.width='' }
       const off=!u.alive || busy===id || !playable(), on=String(id===state.active)
       if (b.disabled!==off) b.disabled=off
       if (b.getAttribute('aria-pressed')!==on) b.setAttribute('aria-pressed',on)
       const health=(u.alive ? Math.ceil(u.health) : 0)+'%'
-      if (bar.style.width!==health) bar.style.width=health
+      if (bar.style.width!==health) {
+        bar.style.width=health
+        b.setAttribute('aria-label',words.pick(id.toUpperCase())+' · '+words.hud.health+' '+health)
+      }
     })
   }
   const grab=element('grab',root,'button')      // take, pick up or put down a big weapon
@@ -330,6 +337,7 @@ export async function mount(root, room) {
   }
   // Research: a button beside the own base, and a small panel with the three subjects.
   const labOpen=element('labopen',root,'button'), lab=element('lab',root,'section'), subjects={}
+  lab.setAttribute('aria-label',words.lab.title)
   labOpen.textContent=words.lab.open
   labOpen.hidden=lab.hidden=true
   labOpen.onclick=()=>{ if (!input.frozen()) lab.hidden=!lab.hidden }
@@ -365,6 +373,7 @@ export async function mount(root, room) {
     subjects[name]={title,go,drops,sends}
   }
   const menu=element('',root,'nav'), system=element('system',root,'section')
+  system.setAttribute('aria-label',words.system.open)
   system.hidden=true
   function option(title,run,into=menu,name='') {
     const button=element('',into,'button')
@@ -400,6 +409,7 @@ export async function mount(root, room) {
   // The map on the wrist: a tap is a place to go to. Under a roof there are several, so the first that can be reached counts.
   const map=wrist(root,{colours:skin.map,css:skin.teams.map(t=>t.css),label:words.map,go(spots) {
     if (input.frozen() || !playable()) return
+    if (lay.aim && spots.length) return go(spots[0])
     let reason='no-route'
     for (const p of spots) {
       const result=send({type:armed ? 'jet' : 'walk',...p})
@@ -455,7 +465,7 @@ export async function mount(root, room) {
     for (const a of [...actors,...posts]) a.hurtFor=0
     rig.reset()
     last.clear()
-    scout.land()
+    scout.reset()
     smooth=null
     room.message(difficulty.textContent+" · "+state.teams[first].name+" starts")
   }
@@ -559,11 +569,11 @@ export async function mount(root, room) {
     },
     preview(value) {
       if (value) lay.close()
-      sight(value)
+      sight(value || lay.aim)
     },
     steer:(x,y)=>{ if (x!==null || thumb===null) steer(x,y) },
     away(x,y) {
-      const r=drop.getBoundingClientRect(), over=!drop.hidden && x>r.left-8 && x<r.right+8 && y>r.top-8 && y<r.bottom+8
+      const r=drop.getBoundingClientRect(), over=!drop.hidden && Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2)<=r.width/2+8
       drop.classList.toggle('over',over)
       return over
     },
@@ -603,7 +613,15 @@ export async function mount(root, room) {
     const live=picks.filter(p=>!p.b.hidden && !p.b.disabled), at=live.findIndex(p=>p.b.dataset.id===state.active)
     live[(at+way+live.length)%live.length]?.b.click()
   }
-  const choose=n=>()=>weapons.filter(b=>!b.hidden)[n]?.click()
+  const choose=n=>()=>{ if (playable()) weapons.filter(b=>!b.hidden)[n]?.click() }
+  function cancelControl() {
+    if (input.frozen()) input.cancel()
+    else if (!system.hidden) { system.hidden=true; more.setAttribute('aria-pressed',false) }
+    else if (!lab.hidden) lab.hidden=true
+    else if (lay.aim) lie(false)
+    else return false
+    return true
+  }
   let fine=false
   const typed=keyboard(window,{
     ready:()=>root.isConnected && !armoury.open && !!width,
@@ -612,16 +630,16 @@ export async function mount(root, room) {
     hold(axis,way,down) {
       if (!down) return lay.release(axis,way)
       if (!lay.aim) lie(true)
-      if (lay.aim) lay.press(axis,way)
+      if (lay.aim) { lay.nudge(axis,way*(fine ? .2 : 1)); lay.press(axis,way) }
     },
     walk(way) { keys=way },
-    sure:(code,target)=>code==='Escape' ? !!lay.aim || !system.hidden || !lab.hidden || input.frozen() : !!lay.aim && !target?.closest?.('#sky button:focus-visible'),
+    sure:(code,target)=>code==='Escape' ? !!lay.aim || !system.hidden || !lab.hidden || input.frozen() : !!lay.aim && !target?.closest?.('#sky :is(button,.wrist):focus-visible'),
     once:{
       Space:release,Enter:release,
-      Escape() { if (input.frozen()) input.cancel(); else if (lay.aim) lie(false); else { system.hidden=lab.hidden=true; more.setAttribute('aria-pressed',false) } },
+      Escape:cancelControl,
       KeyF:()=>flip('follow'),KeyV:()=>flip('lock'),KeyM:()=>flip('map'),KeyN:()=>speaker.click(),KeyR:()=>drone.click(),KeyC:()=>rig.centre(),KeyG:()=>lie(!lay.aim),
       KeyQ:()=>another(-1),KeyE:()=>another(1),
-      ...Object.fromEntries([1,2,3,4,5,6,7,8,9].map(n=>['Digit'+n,choose(n-1)]))
+      ...Object.fromEntries(Array.from({length:10},(_,i)=>['Digit'+((i+1)%10),choose(i)]))
     }
   })
   let previous, smooth, impact, cast
@@ -867,7 +885,7 @@ export async function mount(root, room) {
     ring.visible=playable()
     const end=state.phase==='aim' && (state.route?.at(-1) ?? state.target)
     way.visible=!!end && end.y!==undefined
-    if (way.visible) { way.position.copy(end).y+=.1; way.rotation.y=now*.002 }
+    if (way.visible) { way.position.copy(end).y+=.1; way.rotation.y=reduced.matches ? 0 : now*.002 }
     if (view.map) map.tick(state,now,rig.yaw,aim && guide)
     ring.position.copy(handle()).y+=.08
     for (const [name,models] of Object.entries(shots)) for (const [i,model] of models.entries()) {
@@ -894,7 +912,7 @@ export async function mount(root, room) {
     if (input.frozen()) rig.still()
     else rig.move(dt,{subject:handle(),shot:shot || state.phase!=='over' && impact,first:initial,solid:land.solid})
     const spied=scout.flying ? state.units.filter(f=>f.alive && f.team!==unit().team) : []
-    spy=scout.tick(dt,spied,land.solid,eye)
+    spy=scout.tick(dt,spied,land.solid,eye,reduced.matches)
     for (const c of [...crates]) {             // care packages come down, stand a moment and are gone
       const {y}=c.model.position
       if (y>c.ground) c.model.position.y=Math.max(c.ground,y-dt*9)
@@ -914,6 +932,13 @@ export async function mount(root, room) {
     pace++
     if (casting!==cast && (tier==='high' || pace%2)) { cast=casting; renderer.shadowMap.needsUpdate=true }
     fx.tick(dt,state.shots)
+    const labels=[]
+    function markAt(el,active=false) {
+      const x=(point.x+1)*width/2, y=(1-point.y)*height/2
+      if (x<0 || x>width || y<0 || y>height) { el.hidden=true; return }
+      if (active) labels.unshift({el,x,y})
+      else labels.push({el,x,y})
+    }
     const facts=(aim || spy) && playable() ? scout.foes(state,unit(),now) : []
     state.units.forEach((u,i)=>{
       const a=actors[i]
@@ -922,13 +947,13 @@ export async function mount(root, room) {
       point.project(camera)
       const hidden=!u.alive || Math.abs(point.z)>1
       if (a.mark.hidden!==hidden) a.mark.hidden=hidden
-      if (!hidden) a.mark.style.transform=`translate(${((point.x+1)*width/2).toFixed(1)}px,${((1-point.y)*height/2).toFixed(1)}px)`
+      if (!a.mark.hidden) markAt(a.mark,u.id===state.active)
       if (a.shown!==u.health) a.bar.style.setProperty('--health',(a.shown=u.health)+'%')
       label(a.name,u.id.toUpperCase()+(state.teams[u.team].lab?.id===u.id ? ' '+words.lab.tag : u.dug ? ' ▲' : u.ablaze ? ' ♨' : ''))
       const now_=u.id===state.active, fact=facts.find(f=>f.id===u.id)
       a.mark.classList.toggle('now',now_)
       a.mark.classList.toggle('dug',!!u.dug)
-      const fuel=now_ ? Math.round(Math.min(1,state.walkLeft/WALK.metres)*100)+'%' : '0%'
+      const fuel=room.test ? '100%' : now_ ? Math.round(Math.min(1,state.walkLeft/WALK.metres)*100)+'%' : '0%'
       if (a.fuel.style.width!==fuel) a.fuel.style.width=fuel
       const told=fact ? fact.metres.toFixed(0)+' m'+(fact.masked ? ' '+words.recon.masked : '') : ''
       if ((a.mark.dataset.far||'')!==told) a.mark.dataset.far=told
@@ -940,20 +965,20 @@ export async function mount(root, room) {
       point.project(camera)
       const hidden=!b.alive || Math.abs(point.z)>1
       if (p.mark.hidden!==hidden) p.mark.hidden=hidden
-      if (!hidden) p.mark.style.transform=`translate(${((point.x+1)*width/2).toFixed(1)}px,${((1-point.y)*height/2).toFixed(1)}px)`
+      if (!p.mark.hidden) markAt(p.mark)
       if (p.shown!==b.health) p.bar.style.setProperty('--health',(p.shown=b.health)/(BASE.health+TECH.walls.health*state.teams[b.team].tech.walls)*100+'%')
       const {nuke}=state.teams[b.team].tech
       label(p.name,nuke ? words.lab.progress(nuke,TECH.nuke.steps) : words.baseName)
       if (p.hurtFor>0 && (p.hurtFor-=dt)<=0) p.hurt.textContent=''
     })
     for (const g of guns) {
-      if (!g.root.visible && !g.plain.root.visible) continue
+      if (!g.root.visible && !g.plain.root.visible) { g.tag.hidden=true; continue }
       point.copy((g.root.visible ? g : g.plain).root.position)
       const close=point.distanceTo(camera.position)<28
       point.y+=2
       point.project(camera)
       g.tag.hidden=!close || Math.abs(point.z)>1
-      if (!g.tag.hidden) g.tag.style.transform=`translate(${((point.x+1)*width/2).toFixed(1)}px,${((1-point.y)*height/2).toFixed(1)}px)`
+      if (!g.tag.hidden) markAt(g.tag)
     }
     if (!idle || pace%2) renderer.render(scene,camera)      // half as often while nothing moves: cooler, and easier on the battery
     glimpse()
@@ -1044,6 +1069,7 @@ export async function mount(root, room) {
     if (grab.dataset.act!==act) grab.dataset.act=act
     if (grab.hidden!==!act) grab.hidden=!act
     if (act) label(grab,words[act]+' '+words.weapons[(act==='place' ? own : beside).weapon])
+    if (!armoury.open) placeLabels(root,labels,width,height)
     frame=requestAnimationFrame(render)
   }
   render(performance.now())
@@ -1071,5 +1097,5 @@ export async function mount(root, room) {
     for (const o of sheet.children) { o.geometry.dispose(); o.material.dispose() }
     renderer.dispose()
     renderer.forceContextLoss()
-  }}
+  },cancelControl}
 }

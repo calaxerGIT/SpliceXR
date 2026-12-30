@@ -15,10 +15,22 @@ window.testSky={readHands,turned,tell,setShade,openSky,closeSky,
    const k=Math.max(width/852,height/393)
    return [426+(x/852-.5)*width/k,196.5+(y/393-.5)*height/k]
  }}
-function watch(now){""")
+function watch(now){""").replace("module.mount(panel,{message:", "module.mount(panel,{test:!!window.testMode,message:")
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.getenv("CHROMIUM"),args=["--enable-unsafe-swiftshader"])
     page = browser.new_page(viewport={"width":852,"height":393},has_touch=True)
+    page.set_default_timeout(120000)  # Software WebGL can take seconds per frame.
+    # On CPU-only runners the input suite can skip pixel shading. Three still
+    # submits every draw, including shadows. Keep screenshots on the normal path.
+    if os.getenv("INPUT_ONLY") and not os.getenv("SHOT"):
+        page.add_init_script("""{
+          const get=HTMLCanvasElement.prototype.getContext
+          HTMLCanvasElement.prototype.getContext=function(type,...args) {
+            const context=get.call(this,type,...args)
+            if (type==='webgl2' && context) context.enable(context.RASTERIZER_DISCARD)
+            return context
+          }
+        }""")
     errors, requests = [], []
     page.on("pageerror",lambda e: errors.append(str(e)))
     page.on("console",lambda e: print(e.text[:180]) if e.type=="warning" else None)
@@ -34,7 +46,7 @@ with sync_playwright() as p:
             if path.endswith("/sky.js"):
                 # Stable terrain only in this fixture. Real games use fresh seeds.
                 body = body.replace("crypto.getRandomValues(new Uint32Array(1))[0]", "7")
-                body = body.replace("return {input,turn,dispose", "return {input,turn,project,renderer,scene,camera,audio,get state(){return state},get land(){return land},get yaw(){return yaw},get aim(){return aim},dispose")
+                body = body.replace("return {input,turn,dispose", "return {input,turn,rig,scout,project,renderer,scene,camera,audio,get state(){return state},get land(){return land},get yaw(){return rig.yaw},get aim(){return aim},dispose")
             r.fulfill(content_type="text/javascript",body=body)
         else:
             r.fulfill(status=404)
@@ -49,7 +61,90 @@ with sync_playwright() as p:
     if os.getenv("SHOT"):
         page.screenshot(path=os.environ["SHOT"])
     page.wait_for_function("!!testSky.sky.view")
+    page.locator("#sky .edit").tap()
+    field=page.locator("#sky .editor input")
+    field.fill("4294967296")
+    field.press("Enter")
+    assert page.locator("#sky .use").is_disabled()
+    field.press("Escape")
+    assert page.locator("#sky .start").is_visible()
     page.locator("#sky .start").tap()
+    def action(name):
+        return page.locator(f'#sky [data-do="{name}"]')
+    page.evaluate("window.v=testSky.sky.view")
+    assert not page.locator("#sky .crt").is_visible()
+    page.wait_for_function("!document.querySelector('#sky [data-do=lay]').disabled")
+    action("lay").tap()
+    page.wait_for_function("!!v.aim")
+    def layout(width,height):
+        page.set_viewport_size(dict(width=width,height=height))
+        page.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))")
+        assert page.evaluate("""()=>{
+          const visible=e=>e.offsetWidth && getComputedStyle(e).visibility==='visible'
+          const controls=[...document.querySelectorAll('#sky button,#sky .wrist')].filter(visible)
+          const instruments=[...document.querySelectorAll('#sky output,#sky .fcs,#sky .peek,#sky .mark')].filter(visible)
+          const boxes=[...controls,...instruments].map(e=>e.getBoundingClientRect())
+          return boxes.every((b,i)=>b.left>=0 && b.top>=0 && b.bottom<=innerHeight && b.right<=innerWidth &&
+            (i>=controls.length || b.width>=40 && b.height>=40) &&
+            boxes.slice(0,i).every(a=>a.right<=b.left || b.right<=a.left || a.bottom<=b.top || b.bottom<=a.top))
+        }"""), (width,height)
+    for size in [(390,844),(320,568),(320,740),(1280,800),(844,390),(852,393)]:
+        layout(*size)
+    power=page.evaluate("v.aim.power")
+    page.locator('#sky [data-lay="power+"]').tap()
+    assert page.evaluate("v.aim.power")>power
+    pitch=page.evaluate("v.aim.pitch")
+    page.locator("#sky canvas").first.dispatch_event("wheel",{"deltaY":-60})
+    assert page.evaluate("v.aim.pitch")>pitch
+    # Exercise key taps shorter than a frame and both wheel axes.
+    page.evaluate("""()=>{
+      const key=(code,shiftKey=false)=>{
+        for (const type of ['keydown','keyup']) {
+          const event=new KeyboardEvent(type,{code,shiftKey,cancelable:true})
+          window.dispatchEvent(event)
+          if (type==='keydown' && !event.defaultPrevented) throw Error(code)
+        }
+      }
+      for (const [code,axis,sign] of [['ArrowLeft','yaw',1],['ArrowRight','yaw',-1],
+          ['ArrowUp','pitch',1],['ArrowDown','pitch',-1],['Minus','power',-1],
+          ['Equal','power',1],['NumpadAdd','power',1],['NumpadSubtract','power',-1]]) {
+        const before=v.aim[axis]
+        key(code)
+        const moved=(v.aim[axis]-before)*sign
+        key(code,true)
+        const fine=(v.aim[axis]-before)*sign-moved
+        if (!(moved>fine && fine>0)) throw Error(code)
+      }
+      const power=v.aim.power
+      v.renderer.domElement.dispatchEvent(new WheelEvent('wheel',{deltaY:60,shiftKey:true}))
+      if (!(v.aim.power<power)) throw Error('charge wheel')
+      for (const code of ['KeyF','KeyV','KeyM','KeyN','KeyR']) {
+        const value=()=>code==='KeyN'?v.audio.on:code==='KeyR'?v.scout.flying:
+          JSON.parse(localStorage.getItem('splice-sky-view'))?.[({KeyF:'follow',KeyM:'map',KeyV:'lock'})[code]]
+        const initial=value()
+        key(code)
+        const changed=value()
+        key(code)
+        if (changed===value() || initial!==undefined && value()!==initial) throw Error(code)
+      }
+      for (const code of ['KeyW','KeyA','KeyS','KeyD']) key(code)
+      v.rig.slide(100,0,390)
+      key('KeyC')
+      if (v.rig.panned) throw Error('centre')
+      for (const [i,b] of [...document.querySelectorAll('#sky footer button:not([hidden])')].entries()) {
+        key('Digit'+((i+1)%10))
+        if (v.state.units[0].weapon!==b.dataset.weapon) throw Error(b.dataset.weapon)
+      }
+      key('Digit1')
+    }""")
+    page.keyboard.press("Escape")
+    assert page.evaluate("!!testSky.sky && !v.aim")
+    page.keyboard.press("g")
+    page.locator("#sky .leave").tap()
+    assert page.evaluate("!v.aim")
+    for key,unit in [("e","a2"),("q","a1")]:
+        page.keyboard.press(key)
+        page.wait_for_function("id=>v.state.active===id",arg=unit)
     requests.clear()
     page.evaluate("""()=>{
       window.v=testSky.sky.view
@@ -120,6 +215,10 @@ with sync_playwright() as p:
     page.keyboard.press("A")
     page.wait_for_timeout(300)
     assert not [x for x in requests if x.startswith(("mouse","key","typ","frame/","preview"))],requests
+    page.evaluate("""()=>{
+      for(const key of ['map','lock','follow','quieter'])
+        document.querySelector('#sky [data-do='+key+']').click()
+    }""")
     page.evaluate("pose(426,200,'exit',6)")
     assert not page.locator("#sky").count()
     page.wait_for_timeout(850)
@@ -130,6 +229,11 @@ with sync_playwright() as p:
     page.locator("#sky .start").tap()
     # Touch walk, pull, return to cancel, then fire into nearby ground.
     page.evaluate("window.v=testSky.sky.view")
+    assert page.evaluate("!v.rig.follow && v.rig.lock && v.audio.volume===.6 && document.querySelector('#sky .wrist').hidden")
+    page.evaluate("""()=>{
+      for(const key of ['map','lock','follow','louder'])
+        document.querySelector('#sky [data-do='+key+']').click()
+    }""")
     page.touchscreen.tap(355,242)
     page.wait_for_function("v.state.walkLeft<10")
     page.wait_for_timeout(1100)
@@ -209,32 +313,45 @@ with sync_playwright() as p:
     print(page.locator('#sky output').inner_text(), 'rebuilt',page.evaluate('changed.length'))
     info=page.evaluate("({calls:v.renderer.info.render.calls,triangles:v.renderer.info.render.triangles})")
     print(info)
-    assert info["calls"]<150 and info["triangles"]<165000,info
+    assert 0<info["calls"]<150,info
     # Sound is on after a tap and can be switched off. A friend can play red.
     assert page.evaluate("v.audio.on")
-    menu=page.locator("#sky nav button")
-    order=dict(jet=0,level=1,end=2,new=3,sound=4)
-    menu.nth(order["sound"]).tap()
+    action("system").tap()
+    action("sound").tap()
     assert not page.evaluate("v.audio.on")
     for name in ("Normal","Hard","2 players"):
-        menu.nth(order["level"]).tap()
-        assert menu.nth(order["level"]).inner_text()==name
+        action("level").tap()
+        assert action("level").inner_text()==name
     memory="v.renderer.info.memory.geometries"
     before=page.evaluate(memory)
-    for _ in range(4):
-        menu.nth(order["new"]).tap()
+    for trigger in ("Space","Enter","touch",None):
+        if not action("new").is_visible(): action("system").tap()
+        action("new").tap()
+        if trigger=="touch":
+            page.locator("#sky .edit").tap()
+            field.fill("42")
+            field.press("Enter")
+            page.locator("#sky .use").tap()
         page.locator("#sky .start").tap()
-        page.wait_for_timeout(120)
+        page.wait_for_function("v.state.phase==='aim' && !document.querySelector('#sky [data-do=lay]').disabled")
+        assert page.evaluate("v.state.seed")==(42 if trigger=="touch" else 7)
+        if trigger:
+            action("lay").tap()
+            if trigger=="touch":
+                page.locator("#sky .shoot").tap()
+            else:
+                page.keyboard.press(trigger)
+            page.wait_for_function("v.state.phase!=='aim' || v.state.turn>1")
     assert page.evaluate(memory)<before+40
     page.wait_for_function("v.state.phase==='aim'")
     assert page.evaluate("v.state.teams.every(t=>!t.computer)")
     # Jet pack: arm it, tap ground near the unit, and it flies there. Tapping empty sky changes nothing.
-    assert not menu.nth(order["jet"]).is_visible()      # only with a delivered jet pack
+    assert not action("jet").is_visible()      # only with a delivered jet pack
     page.evaluate("v.state.units.forEach(u=>{u.kit.jet=1;u.jets=3})")
     page.wait_for_timeout(300)
-    menu.nth(order["jet"]).tap()
+    action("jet").tap()
     page.wait_for_timeout(400)
-    assert menu.nth(order["jet"]).get_attribute("aria-pressed")=="true"
+    assert action("jet").get_attribute("aria-pressed")=="true"
     page.wait_for_timeout(1500)
     for dx,dy in ((70,30),(-70,30),(0,70),(110,0),(-110,0),(60,70),(-60,70)):
         x,y=page.evaluate("()=>{const p=v.project();return [p.x,p.y]}")
@@ -242,9 +359,9 @@ with sync_playwright() as p:
         page.wait_for_timeout(60)
         if page.evaluate("v.state.jet"): break
     page.wait_for_function("!v.state.jet && v.state.units.some(u=>u.jets===2)")
-    assert menu.nth(order["jet"]).get_attribute("aria-pressed")=="false"
+    assert action("jet").get_attribute("aria-pressed")=="false"
     side=page.evaluate("v.state.active[0]")
-    menu.nth(order["end"]).tap()
+    action("end").tap()
     page.wait_for_function("s=>v.state.phase==='aim' && v.state.active[0]!==s",arg=side)
     assert "Pass the phone" in page.locator("#sky aside").inner_text()
     drag([[0,60]])
@@ -255,8 +372,20 @@ with sync_playwright() as p:
       const r=b.getBoundingClientRect()
       return r.left>=0 && r.right<=393
     })""")
+    page.evaluate("testSky.closeSky()")
+    page.evaluate("window.testMode=true;testSky.openSky()")
+    page.wait_for_function("!!testSky.sky.view")
+    page.evaluate("window.v=testSky.sky.view")
+    assert page.evaluate("v.state.test && v.state.units.every(u=>u.kit.jet)")
+    for size in [(320,568),(390,844),(844,390)]:
+        layout(*size)
+        assert page.locator("#sky .clock").inner_text()=="∞"
+        action("lay").tap()
+        layout(*size)
+        page.keyboard.press("Escape")
     page.locator("#sky header button").last.tap()
     assert page.locator("#shade").is_visible()
     assert not page.locator("#sky").count()
     assert not errors,errors
+    assert 0<info["triangles"]<165000,info
     print("Sky Lobbers browser checks passed")

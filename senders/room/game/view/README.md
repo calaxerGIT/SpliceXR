@@ -8,12 +8,29 @@ the phone login check. Rules are maintained separately on claude/game-rules.
 ## Playing
 
 Pull farther to increase power. Hold at the desired distance for 300 ms until
-**Locked** appears. Now slide sideways to turn or vertically to change elevation
+a square appears beside the charge. Now slide sideways to turn or vertically to change elevation
 without changing power. Slide up for a downward shot. Return to the starting
-point to cancel, or release to fire. The distance beside the angle is the
+point or drag into the cancel circle to cancel. Release elsewhere to fire. The distance beside the angle is the
 horizontal range to the end of the preview.
 
+For a precise shot, tap **Fire control** or press G. Tap the arrows to adjust
+bearing and elevation, or hold to slew. Use − and + for charge. The wheel
+changes elevation and Shift-wheel changes charge. Hold Shift for smaller
+keyboard steps. Tap the terrain or wrist map to turn toward a point. Check
+the target inset, range, flight time and blast brackets before pressing
+**FIRE**, Space or Enter. **Stand down** or Escape cancels the aim.
+
+Use WASD or the left stick to walk. Q and E cycle operators. The number row
+selects the rack from left to right, with 0 for the tenth slot. R launches or
+recalls the drone. Pinch or Ctrl-wheel to zoom, pan with two fingers or the
+right mouse button, and press C to centre the view.
+
+**System** remembers Follow shot (F), Camera lock (V), Map (M), Screen filter
+and volume on this device. The filter starts off. N toggles sound.
+
 **Jet pack** arms a flight: tap where to land. A soldier gets it in a care package once it is researched: two flights, one a turn. Tap ground without it to walk there, or tap the **wrist map**. The operator finds a way, climbs walls of up to 4.8 m on it, and stops when the steps run out.
+
+**Map editor** in the armory previews a numeric seed or rolls a new one. Tap **Use map** to apply that layout to the next game. Save the number to play those islands again.
 
 **Armory** opens before each game, and the game waits for it. Rocket and mortar are always packed. Pick two more. A finished
 game pays a point for each health taken, 25 for each soldier and 50 for a win. Points unlock flak, pulse and drone, and
@@ -29,7 +46,7 @@ Each side has a **base** on the outer terrace, with its own health bar. An opera
 stay there as the researcher. It takes no more turns, but the work moves on every turn of the team: walls (more health, less damage), arms (stronger weapons) or, after both arms steps, the four steps of the nuke.
 Win by taking out all four operators or by finishing the nuke first. A destroyed base ends that team's research.
 
-**End turn** hands play to the computer. The difficulty button cycles through
+**Dig in, end turn** reduces incoming blast damage until the next turn. The difficulty button cycles through
 Easy, Normal and Hard for the next game. **New game** replaces the current
 match, changes the islands and alternates which team goes first.
 

@@ -58,7 +58,7 @@ TYPES = {"face_landmarker.task": "application/octet-stream", "vision.js": "text/
 GAME = {f"/game/{name}.js" for name in (
     "rules/index", "rules/settings", "rules/math", "rules/terrain", "rules/bodies", "rules/shots", "rules/bot", "rules/paths", "rules/stations", "rules/wood", "rules/research", "rules/ballistics",
     "input/pull", "input/lay", "view/three.module.min", "view/sky", "view/armory", "view/map", "view/terrain", "view/camera", "view/hud", "view/recon",
-    "view/shapes", "view/light", "view/effects", "view/sound", "view/skins/warfare/skin", "view/skins/warfare/horizon")}
+    "view/shapes", "view/light", "view/effects", "view/sound", "view/skins/warfare/skin", "view/skins/warfare/ui", "view/skins/warfare/horizon")}
 
 
 WAIT = .35              # seconds a request may wait for the next picture
