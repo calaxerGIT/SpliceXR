@@ -106,9 +106,18 @@ button,input{font:inherit;color:inherit}
 #halo[data-page=Wrist] article{background:none}
 #halo[data-page=Wrist] .orbit{width:82px;height:82px;border-color:#7bf2ff69;outline:none;background:radial-gradient(#17313b,#09161f 68%);font-variant-numeric:tabular-nums;box-shadow:inset 0 0 12px #45e5fb36}
 #halo[data-page=Wrist] article button:first-child{margin-right:154px}
-#halo[data-page=Assistant] article{height:158px;align-items:end;justify-content:space-evenly;padding-bottom:4px}
+#halo[data-page=Assistant] article:before{display:none}
+#halo[data-page=Assistant] article{height:176px;align-items:end;justify-content:space-evenly;padding-bottom:4px}
 #halo[data-page=Assistant] article div{padding:7px 10px;background:#06151ee6;border-radius:10px}
-#halo[data-page=Assistant] article button{display:flex;align-items:center}
+#appTree #halo[data-page=Assistant] article button{display:flex;align-items:center;transform:none;min-height:40px;padding-block:4px}
+#halo[data-page=Assistant] article button svg{width:17px;height:17px}
+#appTree #halo[data-page=Wrist] article button{transform:none}
+#halo[data-page=Assistant] article:after{content:"";position:absolute;inset:0 10% 52px;pointer-events:none;background:linear-gradient(0deg,transparent 47%,#75f2ff59 50%,transparent 51%);opacity:0}
+@media(prefers-reduced-motion:no-preference){
+ #halo.motion[data-page=Assistant] article:after{animation:terrainScan 1.65s ease-out}
+}
+@keyframes terrainScan{0%{transform:translateY(40%)}35%{opacity:1}100%{transform:translateY(-40%)}}
+@media(prefers-reduced-motion:reduce){#halo article,#halo article button{translate:none!important}.panel,#dock #apps svg{transition:none}}
 #halo .time:after{content:"";position:absolute;inset:-27px;border-radius:50%;background:conic-gradient(transparent 72%,#ffa85433 96%,#ffc685 99%,transparent 100%);mask:radial-gradient(closest-side,transparent 91%,black 93%);pointer-events:none}
 @media(prefers-reduced-motion:no-preference){
  #halo.motion .time:after{animation:haloSweep 7s linear 2}
@@ -833,18 +842,27 @@ function drawField(){
  // Project a family of height contours. The assistant exposes the full
  // terrain, while the launcher keeps it behind the margins of the controls.
  const hero=page==='Assistant',wrist=page==='Wrist'
- const lines=lite?14:32
+ const lines=lite?14:hero?48:32
  const ridge=(u,v)=>{
+  if(hero){
+   const seam=u+.09*Math.sin(v*4)
+   const summit=(x,d)=>Math.max(0,1-Math.hypot(seam-x,v*.42)/d)
+   const mass=Math.max(summit(.08,.42),.57*summit(-.27,.36),.63*summit(.37,.28))
+   const grain=Math.sin(54*u+9*v)+.4*Math.sin(95*u-12*v)+.3*Math.sin(142*u+19*v)
+   return mass*(1+.075*grain)+.06*Math.cos(19*u+v)*Math.exp(-4*u*u)
+  }
   const peak=Math.exp(-((u-.15+v*.16)**2)*13-3*v*v)
   const fold=.13*Math.sin(12*u+4*v)+.07*Math.sin(28*u-5*v)+.035*Math.sin(53*u+3*v)
   return (peak*(1+fold)+.32*Math.exp(-18*(u+.39)**2-4*(v+.24)**2))*(1-u*u)
  }
+ let topX=cx,topY=cy
  for(let j=0;j<=lines;j++){
   const v=2*j/lines-1
   g.beginPath()
   for(let k=0;k<=144;k++){
    const u=k/72-1,z=ridge(u,v)
-   const x=cx+u*w*.53,y=cy+v*24+(hero?19:10)-z*(hero?68:34)+9*Math.sin(5*u+v*3)
+   const x=cx+u*w*.53,y=cy+v*24+(hero?15:10)-z*(hero?75:34)+(hero?3:9)*Math.sin(5*u+v*3)
+   if(hero&&y<topY){topX=x;topY=y}
    g.lineTo(x,y)
   }
   g.lineWidth=j%7?.65:1.15
@@ -861,6 +879,12 @@ function drawField(){
   for(let i=0;i<4;i++)arc(69,i*tau/4+.08,i*tau/4+.94,i===3?gold:cyan,.86,1.7)
  }
  if(hero){
+  g.save();g.translate(topX-cx,topY-cy)
+  const glow=g.createRadialGradient(cx,cy,0,cx,cy,26)
+  glow.addColorStop(0,'#fff7cd');glow.addColorStop(.14,'#ffb76099');glow.addColorStop(1,'#ff902000')
+  g.globalAlpha=1;g.fillStyle=glow;g.fillRect(cx-26,cy-26,52,52)
+  arc(7,0,tau,gold,.95);arc(11,-2,.5,gold,.8)
+  g.restore()
   for(let i=0;i<5;i++){
    g.save();g.translate(0,34)
    arc(50+i*24,0,tau,cyan,.52-i*.07,.8,.11);g.restore()
@@ -872,7 +896,7 @@ function drawField(){
   g.globalAlpha=i%7?.3:.8;g.fillStyle=i%4?cyan:gold
   g.fillRect(x,y,i%7?.8:1.6,1)
  }
- if(!lite&&!reducedHalo.matches)emitDust(cx,cy,true)
+ if(!lite&&!reducedHalo.matches)emitDust(hero?topX:cx,hero?topY:cy,true)
 }
 function emitDust(x,y,opening=false){
  if(lite||reducedHalo.matches||document.hidden||!tree.classList.contains('halo'))return
@@ -911,6 +935,12 @@ halo.addEventListener('pointerover',e=>{
 halo.addEventListener('pointerdown',e=>sparkle(e.target.closest('button')))
 halo.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))sparkle(e.target)})
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDust()})
+reducedHalo.addEventListener('change',()=>{
+ if(reducedHalo.matches){
+  stopDust()
+  for(const motion of halo.getAnimations({subtree:true}))motion.cancel()
+ }
+})
 new ResizeObserver(drawField).observe(halo)
 
 function renderHalo(page){
