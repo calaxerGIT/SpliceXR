@@ -18,6 +18,7 @@ from .media import Media, MediaError
 from .monitors import CaptureError
 from .sound import SoundError
 from .store import Conflict, Full, Store, Unusable, only, text
+from .sunshine import Sunshine
 
 VERSION = 1
 PREFIX = "/halo/v1/"
@@ -93,8 +94,9 @@ class Lease:
 
 
 class Halo:
-    def __init__(self, srv, store=None, catalog=None, media=None, consent=None, machine=None):
+    def __init__(self, srv, store=None, catalog=None, media=None, consent=None, machine=None, sunshine=None):
         self.srv, self.hub = srv, Hub()
+        self.sunshine = sunshine or Sunshine()
         self.store = store or Store()
         self.consent = consent or Consent(freeze=lambda on: srv.mouse and srv.mouse.freeze(on))
         self.consent._tell = lambda state: self.hub.publish("consent", state)
@@ -213,7 +215,8 @@ class Halo:
     def _devices(self):
         """What programs and screens belong to. Only this PC has a program list; the others send pictures."""
         return dict(devices=[
-            dict(id="pc", kind="windows", online=True, slots=[0, 1, 2] + ([5] if self.srv.side else []) + [6, 7, 8, 9, 10], apps=bool(self.srv.apps)),
+            dict(id="pc", kind="windows", online=True, slots=[0, 1, 2] + ([5] if self.srv.side else []) + [6, 7, 8, 9, 10], apps=bool(self.srv.apps),
+                 sunshine=self.sunshine.read()),
             dict(id="linux", kind="linux", online=self._live(3), slots=[3], apps=False),
             dict(id="phone", kind="phone", online=self._live(4), slots=[4], apps=False)])
 

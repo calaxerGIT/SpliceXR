@@ -643,6 +643,10 @@ const detail = p && {x: p.x * innerWidth, y: p.y * innerHeight}   // the shape o
 
 `.github/workflows/halo-backend.yml` holds the checks for real Windows. See its latest run for the result; this document does not claim one.
 
+## 16b. Sunshine
+
+In the topic `devices`, the entry `pc` has `sunshine: {installed, running, name, version, protocol, busy, paired}`, so a page can offer the Moonlight panel. All are `null` until the first look, and `version` often stays so. `paired` is `true` or `null`: a host never tells this PC that nobody is paired. A host on another port than 47989 reads as not running. The PC only looks. It never installs, starts, configures or pairs one.
+
 ## 17. Known gaps
 
 - **What an approval guards.** It guards starting programs by shortcut, not against whoever already controls this PC with the phone's mouse, who can open the Start menu as well. A Moonlight or Sunshine session is outside all of this, including the freeze during a question.
