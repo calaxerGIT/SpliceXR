@@ -13,6 +13,15 @@ import { createGame, command, step, preview, snapshot, restore } from "./game/ru
 fixed list of these files, served as `text/javascript`: `index.js`, `settings.js`, `math.js`, `terrain.js`,
 `bodies.js`, `shots.js`, `bot.js`. Tests need not be served.
 
+## Theme: science fiction
+
+The owner chose a sci-fi setting on 2026-12-30. Two floating asteroids in space, small robot crews, energy
+weapons. All designs, names, art and sounds must be original, not taken from any film, series or game.
+
+`LABELS`, exported beside the functions, has the words to show: `LABELS.weapons[id]` (Ion Rocket, Pulse Grenade,
+Bore Drone), `LABELS.wind` (Solar wind) and `LABELS.causes[cause]`. Commands and events keep the plain ids.
+The theme changes no rule: gravity, damage and distances are as before.
+
 ## Units and axes
 
 - Metres, seconds, radians. Y up, right-handed, as in Three.js.

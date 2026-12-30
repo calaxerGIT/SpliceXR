@@ -6,6 +6,8 @@ import {cos, random, sin} from "./math.js"
 import {think} from "./bot.js"
 import {BODY, DT, HEALTH, ISLANDS, PAUSE, TURN_TICKS, WALK, WEAPONS, WIND} from "./settings.js"
 
+export {LABELS} from "./settings.js"
+
 const VERSION = 1, SETTLE_LIMIT = 20*60
 const say = (game, type, more) => { game.pending.push({type, tick: game.tick, ...more}) }
 const find = (game, id) => game.units.find(u => u.id === id)

@@ -9,9 +9,10 @@ const FIELDS = {turnStarted: ["id", "team", "turn", "wind", "seconds", "walk"], 
 const files = ["fake.js", "index.js"].filter(f => existsSync(new URL("../" + f, import.meta.url)))
 
 for (const file of files) test(`contract: ${file}`, async () => {
-  const {createGame, command, step, preview, snapshot, restore} = await import("../" + file)
+  const {createGame, command, step, preview, snapshot, restore, LABELS} = await import("../" + file)
   const game = createGame({seed: 7, teams: [{name: "One"}, {name: "Two"}]})
   assert.deepEqual(game.units.map(u => [u.id, u.team, u.health, u.alive]), [["a1", 0, 100, true], ["a2", 0, 100, true], ["b1", 1, 100, true], ["b2", 1, 100, true]])
+  assert.deepEqual(Object.keys(LABELS.weapons), ["rocket", "grenade", "digger"])
   const t = game.terrain
   assert.equal(t.data.length, t.nx*t.ny*t.nz)
   assert.equal(t.nx/t.chunk*t.ny/t.chunk*t.nz/t.chunk, t.cx*t.cy*t.cz)
