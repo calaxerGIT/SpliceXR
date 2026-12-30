@@ -25,7 +25,7 @@ export async function mount(root, room) {
   const renderer = new T.WebGLRenderer({antialias:false})
   const canvas = renderer.domElement
   root.prepend(canvas)
-  const scene = new T.Scene(), camera = new T.PerspectiveCamera(52,1,.1,120)
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(52,1,.1,170)
   const backdrop=skin.backdrop(scene), ground=skin.ground()
   let land=terrain(scene,state.terrain,ground)
   const style=document.createElement('style')
@@ -239,7 +239,11 @@ export async function mount(root, room) {
         happened(event)
       }
     }
-    changed.forEach(land.rebuild)
+    if (changed.size) {
+      changed.forEach(id=>land.rebuild(id))
+      land.relight(changed)
+    }
+    land.tick(2)
     if (width!==root.clientWidth || height!==root.clientHeight) {
       width=root.clientWidth
       height=root.clientHeight
@@ -295,7 +299,7 @@ export async function mount(root, room) {
       camera.position.copy(focus).add(offset)
       camera.lookAt(focus)
     }
-    backdrop(camera)
+    backdrop(camera,reduced.matches ? 0 : dt)
     fx.tick(dt,canvas.height)
     state.units.forEach((u,i)=>{
       const a=actors[i]

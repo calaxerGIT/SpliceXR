@@ -33,6 +33,50 @@ export function terrain(scene, grid, material) {
     const v=tops[Math.max(0,Math.min(nx-1,Math.round(x)))+nx*Math.max(0,Math.min(nz-1,Math.round(z)))]
     return Number.isNaN(v) ? 18 : v
   }
+  // Ambient occlusion: how much of the space in front of a surface is ground, looked up in the grid 0.6 to 4.5 m out.
+  const around=[0,1,2,3,4,5].map(i=>[Math.cos(i*Math.PI/3),Math.sin(i*Math.PI/3)]), far=[[1.2,.3],[3.2,.4],[8,.3]]
+  function light(px,py,pz,a,b,c) {
+    const flat=Math.abs(b)<.9, l=flat ? Math.hypot(a,c) : Math.hypot(b,c)      // two directions along the surface
+    const ux=flat ? c/l : 0, uy=flat ? 0 : c/l, uz=flat ? -a/l : -b/l
+    const vx=b*uz-c*uy, vy=c*ux-a*uz, vz=a*uy-b*ux
+    let filled=0
+    for (const [d,w] of far) {
+      filled+=w*.16*full(px+a*d,py+b*d,pz+c*d)
+      for (const [s,t] of around) {
+        const x=a*.62+(ux*s+vx*t)*.78, y=b*.62+(uy*s+vy*t)*.78, z=c*.62+(uz*s+vz*t)*.78
+        filled+=w*.14*full(px+x*d,py+y*d,pz+z*d)
+      }
+    }
+    return 1-Math.min(1,filled*1.5)
+  }
+  const full=(x,y,z)=>sample(Math.round(x),Math.round(y),Math.round(z))/255
+  function relight(id) {                       // new light on an unchanged shape
+    const mesh=meshes.get(id)
+    if (!mesh) return
+    const {position,normal,ao}=mesh.geometry.attributes, p=position.array, n=normal.array
+    for (let i=0;i<ao.count;i++)
+      ao.array[i]=light((p[i*3]-origin.x)/voxel,(p[i*3+1]-origin.y)/voxel,(p[i*3+2]-origin.z)/voxel,n[i*3],n[i*3+1],n[i*3+2])
+    ao.needsUpdate=true
+  }
+  const waiting=new Set()
+  function queue(ids) {                      // the chunks beside changed ones: same shape, but their light changed
+    for (const id of ids) {
+      const x=id%cx, y=Math.floor(id/cx)%cy, z=Math.floor(id/(cx*cy))
+      for (let c=Math.max(0,z-1);c<=Math.min(cz-1,z+1);c++) for (let b=Math.max(0,y-1);b<=Math.min(cy-1,y+1);b++) for (let a=Math.max(0,x-1);a<=Math.min(cx-1,x+1);a++) {
+        const near=a+cx*(b+cy*c)
+        if (!ids.has(near) && meshes.has(near)) waiting.add(near)
+      }
+    }
+    for (const id of ids) waiting.delete(id)
+  }
+  function tick(ms) {                          // spread over frames, so an explosion does not stall one
+    const end=performance.now()+ms
+    for (const id of waiting) {
+      waiting.delete(id)
+      relight(id)
+      if (performance.now()>=end) break
+    }
+  }
   function field(x,y,z) {
     const i=Math.floor(x), j=Math.floor(y), k=Math.floor(z), u=x-i, v=y-j, w=z-k
     const row=(b,c)=>sample(i,b,c)*(1-u)+sample(i+1,b,c)*u
@@ -47,7 +91,7 @@ export function terrain(scene, grid, material) {
       meshes.delete(id)
     }
     const x0=id%cx*n, y0=Math.floor(id/cx)%cy*n, z0=Math.floor(id/(cx*cy))*n
-    const vertices=[], normals=[], depths=[], indices=[], cache=new Map()
+    const vertices=[], normals=[], depths=[], lights=[], indices=[], cache=new Map()
     function vertex(x,y,z) {
       const key=x+1+(nx+2)*(y+1+(ny+2)*(z+1))
       if (cache.has(key)) return cache.get(key)
@@ -68,6 +112,7 @@ export function terrain(scene, grid, material) {
       vertices.push(origin.x+voxel*px,origin.y+voxel*py,origin.z+voxel*pz)
       normals.push(gx/l,gy/l,gz/l)
       depths.push(top(px,pz)-(origin.y+voxel*py))
+      lights.push(light(px,py,pz,gx/l,gy/l,gz/l))
       cache.set(key,index)
       return index
     }
@@ -89,6 +134,7 @@ export function terrain(scene, grid, material) {
     geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
     geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
     geometry.setAttribute('depth',new T.Float32BufferAttribute(depths,1))
+    geometry.setAttribute('ao',new T.Float32BufferAttribute(lights,1))
     geometry.setIndex(indices)
     const mesh=new T.Mesh(geometry,material)
     mesh.matrixAutoUpdate=false
@@ -102,6 +148,7 @@ export function terrain(scene, grid, material) {
       mesh.geometry.dispose()
     }
     meshes.clear()
+    waiting.clear()
   }
-  return {rebuild,meshes,dispose}
+  return {rebuild,relight:queue,tick,meshes,waiting,dispose}
 }

@@ -1,11 +1,20 @@
-// 2030 warfare: a training range drawn by a tactical simulator. Looks, words and sounds only, all original.
+// 2030 warfare: a training range on bright floating islands, seen through a tactical display. Looks, words and sounds only, all original.
 import * as T from '../../three.module.min.js'
 import {meld} from '../../shapes.js'
 
-const TEAM=[{main:0x2f7fe0,light:0x7fd0ff,css:'#7fd0ff'},{main:0xd9482b,light:0xffa06a,css:'#ff9a70'}]
+const TEAM=[{main:0x2f7fe0,light:0x7fd0ff,css:'#6cc4ff'},{main:0xd9482b,light:0xffa06a,css:'#ff8a5c'}]
 const ARMOUR=0x4a5560, DARK=0x1d252d, STEEL=0x8b98a3, AMBER=0xffb52e
 const box=(...a)=>new T.BoxGeometry(...a), tube=(...a)=>new T.CylinderGeometry(...a), ball=(r,...a)=>new T.SphereGeometry(r,...a)
-const painted=()=>new T.MeshLambertMaterial({vertexColors:true})
+// A Fresnel edge in the team colour keeps the operators readable against ground and sky.
+function painted(rim=0,strength=0) {
+  const material=new T.MeshLambertMaterial({vertexColors:true}), colour={value:new T.Color(rim).multiplyScalar(strength)}
+  material.onBeforeCompile=s=>{
+    s.uniforms.rim=colour
+    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 rim;')
+      .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=rim*pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.);')
+  }
+  return material
+}
 
 const words={
   teams:['Blue Force','Red Force'],
@@ -60,63 +69,77 @@ const css=`
 @media(max-width:410px){#sky footer button{min-width:80px;font-size:9px;padding:0 4px}#sky output{gap:5px}}
 `
 
+const SKY={high:0x2378d8,middle:0x6fbcf2,low:0xd9f1fb,under:0x8fc4e6}
 function backdrop(scene) {
-  scene.background=new T.Color(0x16303f)
-  scene.fog=new T.Fog(0x2b5263,45,120)
-  const sun=new T.DirectionalLight(0xfff0d8,2.6)
+  scene.fog=new T.Fog(0xb9dff2,40,135)
+  const sun=new T.DirectionalLight(0xfff0d0,2.6)
   sun.position.set(-7,11,6)
-  scene.add(sun,new T.HemisphereLight(0xd4ecff,0x4c4038,1.7))
-  const dome=new T.Mesh(ball(110,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
+  scene.add(sun,new T.HemisphereLight(0xcfeaff,0x8a7358,2.1))
+  const colour=c=>({value:new T.Color(c)})
+  const dome=new T.Mesh(ball(125,24,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
+    uniforms:{high:colour(SKY.high),middle:colour(SKY.middle),low:colour(SKY.low),under:colour(SKY.under),sun:{value:sun.position.clone().normalize()}},
     vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`varying vec3 d;void main(){vec3 n=normalize(d);float h=n.y;
-      vec3 c=mix(vec3(.045,.13,.18),vec3(.008,.022,.04),smoothstep(0.,.7,abs(h)));
-      vec2 g=vec2(atan(n.x,n.z)*7.639,asin(clamp(h,-1.,1.))*7.639);vec2 l=abs(fract(g-.5)-.5)/max(fwidth(g),vec2(.0001));
-      c+=vec3(.03,.10,.13)*(1.-min(min(l.x,l.y),1.))*smoothstep(.95,.3,abs(h));gl_FragColor=vec4(c,1.);
+    fragmentShader:`varying vec3 d;uniform vec3 high,middle,low,under,sun;void main(){vec3 n=normalize(d);
+      vec3 c=n.y>0.?mix(mix(low,middle,smoothstep(0.,.28,n.y)),high,smoothstep(.2,.85,n.y)):mix(low,under,smoothstep(0.,-.45,n.y));
+      float s=max(0.,dot(n,sun));c+=vec3(1.,.82,.5)*(pow(s,400.)*1.2+pow(s,14.)*.16);gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
     }`}))
   dome.renderOrder=-1
   scene.add(dome)
-  const grid=new T.GridHelper(160,40,0x49b7d6,0x2c6d84)     // the floor of the simulator: below it the signal is lost
-  grid.material.transparent=true
-  grid.material.opacity=.45
-  scene.add(grid)
-  return camera=>dome.position.copy(camera.position)
+  // Clouds: one puffy shape drawn many times in a single call, unlit, drifting round the islands.
+  const puff=meld([[0,0,0,1],[1.1,-.15,.2,.75],[-1.15,-.1,-.1,.8],[.45,.5,-.2,.7],[-.5,.4,.3,.62],[2,-.35,0,.45],[-2,-.3,.1,.5]].map(([x,y,z,r])=>
+    [new T.IcosahedronGeometry(r,2),0xffffff,[x,y*.7,z],[0,0,0],[1,.72,.85]]),null).geometry
+  const shade=puff.attributes.color, top=new T.Color(0xffffff), base=new T.Color(0xa9cfe8), mixed=new T.Color()
+  for (let i=0;i<shade.count;i++) mixed.lerpColors(base,top,T.MathUtils.smoothstep(puff.attributes.position.getY(i),-.6,.45)).toArray(shade.array,i*3)
+  const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93}),26)
+  const ring=new T.Group(), m=new T.Matrix4(), q=new T.Quaternion(), up=new T.Vector3(0,1,0)
+  for (let i=0;i<clouds.count;i++) {
+    const a=i*2.39996, below=i%3===0, r=below ? 30+i*2 : 78+(i*37%30), size=below ? 5+i%4 : 4+(i*13%6)
+    m.compose(new T.Vector3(Math.cos(a)*r,below ? -14-(i*7%9) : 4+(i*17%34),Math.sin(a)*r),q.setFromAxisAngle(up,-a+Math.PI/2),new T.Vector3(size*1.3,size,size))
+    clouds.setMatrixAt(i,m)
+  }
+  clouds.frustumCulled=false
+  ring.add(clouds)
+  scene.add(ring)
+  return (camera,dt)=>{
+    dome.position.copy(camera.position)
+    ring.rotation.y+=dt*.004
+  }
 }
 
 // Turf, soil, clay, a cast concrete slab with steel ends, then rock. Craters cut into whichever layer they reach.
 function ground() {
   const material=new T.MeshLambertMaterial()
   material.onBeforeCompile=s=>{
-    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth;varying float deep;varying vec3 at;varying vec3 up;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\ndeep=depth;at=position;up=normal;')
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth;attribute float ao;varying float deep;varying float open;varying vec3 at;varying vec3 up;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\ndeep=depth;open=ao;at=position;up=normal;')
     s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
-      varying float deep;varying vec3 at;varying vec3 up;
+      varying float deep;varying float open;varying vec3 at;varying vec3 up;
       float dots(vec3 p){return fract(sin(dot(floor(p),vec3(12.99,78.23,37.72)))*43758.55);}
       float wave(vec3 p){return sin(p.x*1.3+sin(p.z*.9)*1.4)*.5+sin(p.z*1.7+p.x*.6)*.5;}`)
       .replace('#include <color_fragment>',`
       float w=wave(at),d=deep+w*.12,grain=dots(at*7.);
-      vec3 turf=mix(vec3(.17,.24,.08),vec3(.30,.31,.13),smoothstep(-.5,.9,wave(at*.55+3.)));
-      vec3 soil=vec3(.24,.13,.065),clay=vec3(.47,.27,.12),sand=vec3(.55,.42,.23),slab=vec3(.40,.43,.44),rock=vec3(.13,.13,.15);
+      vec3 turf=mix(vec3(.13,.38,.07),vec3(.36,.56,.10),smoothstep(-.5,.9,wave(at*.55+3.)));
+      vec3 soil=vec3(.34,.17,.075),clay=vec3(.60,.33,.14),sand=vec3(.74,.55,.29),slab=vec3(.52,.56,.60),rock=vec3(.30,.29,.36);
       vec3 c=mix(soil,clay,step(.95,d));
       c=mix(c,sand,step(1.65,d));
       c=mix(c,slab,step(2.05,d));
       c=mix(c,rock,step(2.95,d));
-      c=mix(c,vec3(.20,.19,.20),step(5.,d)*step(d,5.35));
+      c=mix(c,vec3(.40,.38,.45),step(5.,d)*step(d,5.35));
       c=mix(c,turf,smoothstep(.42,.28,d)*smoothstep(.15,.5,up.y));
       if(d>2.05&&d<2.95){float along=abs(up.x)>abs(up.z)?at.z:at.x;
         c*=1.-.45*step(abs(fract(along/3.)-.5),.012);
         vec2 r=vec2(fract(along/.75)-.5,(d-2.5)/.75);if(length(r)<.075)c=vec3(.26,.11,.05);}
       c*=.93+.14*grain;
-      vec2 g=at.xz/4.;vec2 l=abs(fract(g-.5)-.5)/max(fwidth(g),vec2(.0001));
-      c+=vec3(.05,.22,.27)*(1.-min(min(l.x,l.y),1.))*step(d,.35)*step(.5,up.y);
-      diffuseColor.rgb=c;`)
+      diffuseColor.rgb=c*mix(.82,1.,open);`)
+      .replace('#include <aomap_fragment>','reflectedLight.indirectDiffuse*=open*open;')
   }
   return material
 }
 
 // A range operator: broad hood with one lamp set to the side, padded coat, field radio, shoulder launcher.
 function operator(team) {
-  const {main,light}=TEAM[team], root=new T.Group(), cloth=painted()
+  const {main,light}=TEAM[team], root=new T.Group(), cloth=painted(light,.75)
   const body=meld([
     [box(.50,.50,.34),ARMOUR,[0,.90,0]],
     [box(.56,.17,.40),main,[0,1.09,0]],
@@ -194,4 +217,4 @@ const sounds={
   gameOver:[{from:440,to:440,time:.2,gain:.25},{from:660,to:660,time:.2,gain:.25,wait:.18},{from:880,to:880,time:.5,gain:.25,wait:.36}]
 }
 
-export default {words,icons,css,teams:TEAM,backdrop,ground,operator,shots,effects,sounds,aim:{line:0x8fe6ff,active:0xffb52e}}
+export default {words,icons,css,teams:TEAM,backdrop,ground,operator,shots,effects,sounds,aim:{line:0xff5a1f,active:0xffb52e}}
