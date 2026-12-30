@@ -1,0 +1,118 @@
+"""Graphics checks. Run from senders with Playwright: python room/game/view/check.py
+CHROMIUM selects a browser, SHOTS=folder saves a picture of each quality level. Everything is served from
+memory and uses the software renderer, so it says nothing about speed on a phone."""
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+ROOM = Path(__file__).resolve().parents[2]
+html = (ROOM/"index.html").read_text().replace("function watch(now){", "window.test={openSky,closeSky,get sky(){return sky}}\nfunction watch(now){", 1)
+INSIDE = """return {input,turn,renderer,scene,fx,setLook,crater(at){
+    const ids=new Set(carve(state.terrain,at.x,at.y,at.z,at.radius)), s=performance.now()
+    land.burn(at); ids.forEach(id=>land.rebuild(id)); const built=performance.now()-s
+    land.relight(ids); return {ids:[...ids],built,near:land.waiting.size}},
+  project,get tier(){return tier},get ratio(){return ratio},get shake(){return shake},get state(){return state},get land(){return land},dispose"""
+
+def serve(route):
+    path = route.request.url.split("127.0.0.1/")[1]
+    if not path:
+        return route.fulfill(content_type="text/html", body=html)
+    file = ROOM/path
+    if not path.startswith("game/") or not file.is_file():
+        return route.fulfill(status=404)
+    body = file.read_text()
+    if path.endswith("view/sky.js"):
+        body = body.replace("crypto.getRandomValues(new Uint32Array(1))[0]", "7").replace("return {input,turn,dispose", INSIDE)
+        body = "import {carve} from '../rules/terrain.js'\n" + body
+    route.fulfill(content_type="text/javascript", body=body)
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.getenv("CHROMIUM"), args=["--enable-unsafe-swiftshader"])
+    page = browser.new_page(viewport={"width": 852, "height": 393}, has_touch=True, device_scale_factor=2)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text[:600]) if m.type == "error" and "404" not in m.text else None)
+    page.route("**/*", serve)
+    page.goto("http://127.0.0.1/")
+
+    # Automatic quality: only down, not for one slow second, and not when going down does not help.
+    assert page.evaluate("""async()=>{
+      const {governor,STEPS}=await import('/game/view/effects.js'), run=list=>{const g=governor();return list.map(f=>g.feed(f)).filter(x=>x!==null)}
+      const twice=(a,n)=>Array(n).fill(a)
+      return [run([...twice(20,2),...twice(60,30)]), run([60,60,...twice([40,60],20).flat()]),
+        run([60,60,30,30,60,60,...twice(60,40)]), run(twice(30,60)), run(twice(0,60).map((_,i)=>10*1.02**i)).length<STEPS.length]
+    }""") == [[], [], [1], [1, 2], True]
+
+    page.evaluate("localStorage.setItem('splice-sky-quality','high');test.openSky()")
+    page.wait_for_function("!!test.sky.view")
+    page.evaluate("window.v=test.sky.view")
+    page.wait_for_timeout(700)
+
+    # A crater where eight chunks meet: only those are rebuilt, and afterwards shape and light match a new build.
+    print("crater", page.evaluate("""async()=>{
+      const before=new Map(v.land.meshes), r=v.crater({x:-16,y:17,z:0,radius:3})
+      for(const [id,m] of before)if(!r.ids.includes(id)&&v.land.meshes.get(id)!==m)throw Error('rebuilt '+id)
+      if(!r.near)throw Error('no neighbours to light')
+      while(v.land.waiting.size)v.land.tick(50)
+      const {terrain}=await import('/game/view/terrain.js'), fresh=terrain(v.scene,v.state.terrain,null)
+      fresh.burn({x:-16,y:17,z:0,radius:3})
+      let burnt=0
+      for(const id of [...fresh.meshes.keys()])fresh.rebuild(id)
+      if(fresh.meshes.size!==v.land.meshes.size)throw Error('chunks')
+      for(const [id,m] of fresh.meshes)for(const name of ['position','normal','ao','burn']){
+        const a=m.geometry.attributes[name].array, b=v.land.meshes.get(id).geometry.attributes[name].array
+        if(a.length!==b.length||a.some((x,i)=>Math.abs(x-b[i])>1e-5))throw Error(name+' differs in '+id)
+        if(name==='burn')burnt+=a.filter(x=>x>.5).length
+      }
+      fresh.dispose()
+      if(!burnt)throw Error('not scorched')
+      return {rebuilt:r.ids.length,ms:+r.built.toFixed(1),neighbours:r.near,burnt}
+    }"""))
+    page.evaluate("v.crater({x:-6,y:18,z:-1,radius:2.5})")
+
+    for level, kind in (("low", "MeshLambertMaterial"), ("medium", "MeshStandardMaterial"), ("high", "MeshStandardMaterial")):
+        page.evaluate("q=>v.setLook(q)", level)
+        page.wait_for_timeout(1500)
+        assert page.evaluate("v.tier") == level and page.evaluate("[...v.land.meshes.values()][0].material.type") == kind
+        if os.getenv("SHOTS"):
+            page.screenshot(path=f"{os.environ['SHOTS']}/{level}.png")
+    assert not page.evaluate("(()=>{let n=0;v.scene.traverse(o=>{if(o.material?.isMeshPhysicalMaterial)n++});return n})()")
+
+    # Switching again and again, and new games, keep nothing.
+    memory = "(()=>{const m=v.renderer.info.memory;return [m.geometries,m.textures,v.renderer.info.programs.length]})()"
+    first = page.evaluate(memory)
+    for level in ("low", "medium", "high") * 2:
+        page.evaluate("q=>v.setLook(q)", level)
+        page.wait_for_timeout(250)
+    assert page.evaluate(memory) == first, (first, page.evaluate(memory))
+
+    # Effects, with and without Reduce Motion. The pools never grow.
+    boom = """()=>{v.fx.clear();v.fx.play('exploded',{x:-6,y:19,z:0});const n=k=>v.fx.live[k].filter(p=>p.life>0)
+      return [n('spark').some(p=>p.size>6),n('chip').length+n('smoke').length+n('spark').length,Object.values(v.fx.live).map(a=>a.length).join()]}"""
+    fire = "()=>{const i=v.input,{x,y}=v.project();i.begin(5,x,y,0);for(let k=1;k<9;k++)i.move(5,x,y-k*4,k);i.end(5,900)}"
+    lively = page.evaluate(boom)
+    page.evaluate(fire)
+    page.wait_for_function("v.shake>0", timeout=20000)
+    if os.getenv("SHOTS"):
+        page.screenshot(path=f"{os.environ['SHOTS']}/explosion.png")
+    page.emulate_media(reduced_motion="reduce")
+    calm = page.evaluate(boom)
+    assert lively[0] and not calm[0] and calm[1] < lively[1]/2 and calm[2] == lively[2], (lively, calm)
+    page.wait_for_function("v.state.turn>2&&v.state.phase==='aim'&&!v.shake", timeout=30000)
+    page.evaluate("window.shaken=0;(function look(){shaken=Math.max(shaken,v.shake);requestAnimationFrame(look)})()")
+    page.evaluate(fire)
+    page.wait_for_function("v.state.phase==='settle'", timeout=20000)
+    page.wait_for_timeout(300)
+    assert page.evaluate("shaken") == 0
+
+    # Closing gives everything back.
+    page.evaluate("window.info=v.renderer.info;window.gone=v.renderer.getContext();test.closeSky()")
+    left = page.evaluate("[info.memory.geometries,info.memory.textures,info.programs.map(p=>p.name).join()]")
+    # Three.js keeps its own shadow program until the context goes, and closing ends the context.
+    assert left[:2] == [0, 0] and left[2] in ("", "MeshDepthMaterial"), left
+    assert page.evaluate("gone.isContextLost()")
+    page.evaluate("test.openSky()")
+    page.wait_for_function("!!test.sky.view")
+    page.wait_for_timeout(300)
+    assert not errors, errors
+    print("Graphics checks passed, memory while playing", first, "after closing", left)

@@ -255,6 +255,7 @@ function operator(team) {
   }}
 }
 
+const HOT={...FINISH,[AMBER]:[.4,0,2.2],[0x6ff0ff]:[.4,0,1.8]}     // the parts of a shot that glow by themselves
 function shots() {
   const hull=paint()
   const ring=y=>new T.TorusGeometry(.19,.025,5,18)
@@ -263,26 +264,28 @@ function shots() {
       [tube(.11,.11,.52,10),0x77806a,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.11,.24,10),STEEL,[0,0,.38],[Math.PI/2,0,0]],
       [tube(.118,.118,.07,10),AMBER,[0,0,.12],[Math.PI/2,0,0]],
       [box(.44,.02,.17),DARK,[0,0,-.22]],[box(.02,.44,.17),DARK,[0,0,-.22]],[tube(.07,.10,.10,8),DARK,[0,0,-.31],[Math.PI/2,0,0]]
-    ],hull,FINISH),
-    grenade:meld([[new T.IcosahedronGeometry(.185,1),0x313b44,[0,0,0]],[ring(),0x6ff0ff,[0,0,0]],[ring(),0x6ff0ff,[0,0,0],[0,Math.PI/2,0]],[tube(.06,.06,.07,8),AMBER,[0,.19,0]]],hull,FINISH),
+    ],hull,HOT),
+    grenade:meld([[new T.IcosahedronGeometry(.185,1),0x313b44,[0,0,0]],[ring(),0x6ff0ff,[0,0,0]],[ring(),0x6ff0ff,[0,0,0],[0,Math.PI/2,0]],[tube(.06,.06,.07,8),AMBER,[0,.19,0]]],hull,HOT),
     digger:meld([
       [box(.27,.20,.34),0xe0a21c,[0,.03,-.08]],[box(.28,.05,.10),DARK,[0,.08,-.02]],[box(.09,.13,.44),DARK,[.17,-.06,-.06]],[box(.09,.13,.44),DARK,[-.17,-.06,-.06]],
       [new T.ConeGeometry(.17,.34,8),STEEL,[0,.02,.27],[Math.PI/2,0,0]],[tube(.175,.175,.05,8),DARK,[0,.02,.12],[Math.PI/2,0,0]]
-    ],hull,FINISH)
+    ],hull,HOT)
   }
 }
 
 const DUST=[0x6b4a2e,0x8a6840,0x4b3424], FIRE=[0xfff2b0,0xffc040,0xff7a20], CYAN=[0x9df2ff,0x4fd0f0]
+const SMOKE=[0xdfe7ea,0xb9c4c9,0x98a4aa], SOOT=[0x5a5654,0x7d776f,0x3f3c3b]
 const effects={
-  fired:{bursts:[{count:14,colours:FIRE,speed:3,size:.14,life:.25,drag:3},{count:12,colours:[0xb9c4c9,0x8e9aa0],speed:1.2,up:.6,size:.35,life:.8,drag:2,grow:1.5}]},
-  rocket:{bursts:[{count:2,colours:[0xffc040,0xd5dde0,0xaab6bb],speed:.35,size:.16,life:.55,drag:1,grow:2}]},
-  grenade:{bursts:[{count:1,colours:CYAN,speed:.1,size:.11,life:.4}]},
-  digger:{bursts:[{count:1,colours:DUST,speed:.3,size:.12,life:.4,fall:3}]},
-  dig:{bursts:[{count:22,colours:DUST,speed:4,up:2,size:.24,life:.8,fall:9,drag:1}]},
-  exploded:{bursts:[{count:46,colours:FIRE,speed:9,size:.55,life:.45,drag:4,grow:1},{count:60,colours:DUST,speed:7,up:5,size:.26,life:1.3,fall:11,drag:.8},{count:26,colours:[0x4a4f52,0x6d6a64],speed:2.4,up:1.4,size:1.1,life:1.6,drag:1.4,grow:1.6}],ring:{colour:0xffd27a,from:.4,life:.5}},
-  damaged:{bursts:[{count:10,colours:[0xffe08a,0xffffff],speed:3,up:1,size:.09,life:.4,fall:6}]},
-  died:{bursts:[{count:46,colours:CYAN,speed:2,up:3,size:.13,life:1.1,drag:1}],ring:{colour:0x9df2ff,from:.2,to:1.6,life:.8}},
-  turnStarted:{ring:{colour:0x9df2ff,from:.3,to:2.2,life:.7}}
+  fired:{bursts:[{kind:'spark',count:1,colours:[0xffd070],speed:0,size:2.6,life:.16,flash:true},{kind:'spark',count:16,colours:FIRE,speed:5,size:.22,life:.3,drag:3},{count:10,colours:SMOKE,speed:1.2,up:.6,size:.6,life:.9,drag:2,grow:1.6}]},
+  rocket:{glow:{colour:0xff9a30,size:1.7},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.4,size:.34,life:.3},{count:1,colours:SMOKE,speed:.3,size:.4,life:.9,drag:1,grow:2}]},
+  grenade:{glow:{colour:0x49d8ff,size:1.3},bursts:[{kind:'spark',count:1,colours:CYAN,speed:.1,size:.26,life:.4}]},
+  digger:{glow:{colour:0xffc040,size:1.1},bursts:[{kind:'chip',count:1,colours:DUST,speed:1,size:.12,life:.4,fall:5}]},
+  dig:{bursts:[{kind:'chip',count:12,colours:DUST,speed:5,up:3,size:.26,life:.8,fall:11,drag:.8},{count:6,colours:[0xb08a5c,0x8a6840],speed:1.6,up:.8,size:.8,life:.9,drag:1.5,grow:1.2}]},
+  exploded:{bursts:[{kind:'spark',count:1,colours:[0xffe2a0],speed:0,size:11,life:.2,flash:true},{kind:'spark',count:14,colours:FIRE,speed:5,size:2,life:.38,drag:4,grow:.8},{kind:'spark',count:34,colours:FIRE,speed:15,up:3,size:.3,life:.7,fall:12,drag:1.2},
+    {kind:'chip',count:42,colours:[...DUST,0x5f9a2e,0x8d8a98],speed:9,up:6,size:.34,life:1.5,fall:14,drag:.4},{count:22,colours:SOOT,speed:3,up:1.8,size:1.7,life:1.7,drag:1.4,grow:1.4}],ring:{colour:0xfff0c0,from:.4,life:.45}},
+  damaged:{bursts:[{kind:'spark',count:12,colours:[0xffe08a,0xffffff],speed:4,up:1,size:.24,life:.4,fall:6}]},
+  died:{bursts:[{kind:'spark',count:40,colours:CYAN,speed:2,up:3,size:.3,life:1.1,drag:1}],ring:{colour:0x9df2ff,from:.2,to:1.6,life:.8}},
+  turnStarted:{ring:{colour:0xffffff,from:.3,to:2.2,life:.7}}
 }
 const sounds={
   fired:[{noise:1,from:2600,to:250,time:.35,gain:.7},{tone:'triangle',from:190,to:55,time:.28,gain:.7}],

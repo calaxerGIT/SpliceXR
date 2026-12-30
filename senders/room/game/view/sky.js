@@ -2,11 +2,13 @@ import * as T from './three.module.min.js'
 import {controls} from '../input/pull.js'
 import {createGame,command,preview,step} from '../rules/index.js'
 import {terrain} from './terrain.js'
-import {effects} from './effects.js'
+import {STEPS,effects,governor} from './effects.js'
 import {sound} from './sound.js'
 
 // Every colour, word, model, effect and sound comes from the skin. Only the chosen one is loaded.
 const skins={warfare:()=>import('./skins/warfare/skin.js')}
+const share={low:.4,medium:.75,high:1}, looks=['auto','low','medium','high']
+let reached=0                                 // the step automatic quality settled on, kept until the page reloads
 const modes=['easy','normal','hard','friend'], modeNames={easy:'Easy',normal:'Normal',hard:'Hard',friend:'2 players'}
 
 export async function mount(root, room) {
@@ -126,6 +128,7 @@ export async function mount(root, room) {
     accumulator=0
     impact=null
     fx.clear()
+    warden.rest()
     actors.forEach(a=>{a.hurtFor=0})
     tilt=.31
     smooth=null
@@ -134,6 +137,10 @@ export async function mount(root, room) {
   const speaker=option('Sound on',()=>{
     audio.set(!audio.on)
     speaker.textContent=audio.on ? 'Sound on' : 'Sound off'
+  })
+  const lookButton=option('Graphics',()=>{
+    setLook(looks[(looks.indexOf(choice)+1)%looks.length])
+    try { localStorage.setItem('splice-sky-quality',choice) } catch {}
   })
   const actor=()=>actors[state.units.indexOf(state.phase==='over' && state.units.find(u=>u.alive) || unit())]
   function project() {
@@ -195,21 +202,33 @@ export async function mount(root, room) {
     }
     smooth=next
   }
-  let quality=Math.min(1.25,devicePixelRatio)
+  let shake=0, warden=governor(reached), choice='auto', ratio=1
   let accumulator=0, frame, width, height, frames=0, start=performance.now(), fps=0
   function setTier(name) {
     tier=name
     land.wear(ground.level(name))
     backdrop.level(name)
+    fx.share=share[name]
   }
-  try { if (['low','medium','high'].includes(localStorage.getItem('splice-sky-quality'))) tier=localStorage.getItem('splice-sky-quality') } catch {}
-  setTier(tier)
+  function setLook(name) {                     // auto, or one level that then stays
+    choice=name
+    const [level,most]=name==='auto' ? STEPS[warden.step] : [name,1.25]
+    ratio=Math.min(most,devicePixelRatio)
+    width=0
+    if (level!==tier || !settled) setTier(level)
+    settled=true
+    lookButton.textContent='Graphics '+name
+  }
+  let settled=false
+  try { if (looks.includes(localStorage.getItem('splice-sky-quality'))) choice=localStorage.getItem('splice-sky-quality') } catch {}
+  setLook(choice)
   function happened(event) {
     const {type}=event, i=state.units.findIndex(u=>u.id===event.id), u=state.units[i]
     if (type==='exploded') {
       impact=new T.Vector3().copy(event)
       skin.effects.exploded.ring.to=event.radius
       fx.play(type,event)
+      if (!reduced.matches) shake=.32
     }
     if (type==='fired') {
       const speed=Math.hypot(event.vx,event.vy,event.vz)||1
@@ -259,7 +278,7 @@ export async function mount(root, room) {
     if (width!==root.clientWidth || height!==root.clientHeight) {
       width=root.clientWidth
       height=root.clientHeight
-      renderer.setPixelRatio(quality)
+      renderer.setPixelRatio(ratio)
       renderer.setSize(width,height)
       camera.aspect=width/height
       camera.updateProjectionMatrix()
@@ -310,6 +329,11 @@ export async function mount(root, room) {
       offset.setFromSphericalCoords(10,Math.PI/2-tilt,yaw)
       camera.position.copy(focus).add(offset)
       camera.lookAt(focus)
+      shake=Math.max(0,shake-dt)
+      if (shake) {
+        camera.position.x+=Math.sin(now*.071)*shake*.45
+        camera.position.y+=Math.sin(now*.093)*shake*.45
+      }
     }
     backdrop.move(camera,reduced.matches ? 0 : dt)
     // Draw shadows again only when something that casts one has moved or changed.
@@ -318,7 +342,7 @@ export async function mount(root, room) {
     for (const s of state.shots) casting+=s.x*19+s.y*23+s.z*29
     casting+=aim ? aim.pitch*31 : 0
     if (casting!==cast) { cast=casting; renderer.shadowMap.needsUpdate=true }
-    fx.tick(dt,canvas.height)
+    fx.tick(dt,shot)
     state.units.forEach((u,i)=>{
       const a=actors[i]
       point.copy(a.root.position)
@@ -335,8 +359,8 @@ export async function mount(root, room) {
     frames++
     if (now-start>=1000) {
       fps=Math.round(frames*1000/(now-start))
-      const scale=fps<40 ? Math.max(.625,quality*.75) : fps>55 ? Math.min(1.25,devicePixelRatio,quality+.125) : quality
-      if (scale!==quality) { quality=scale; width=0 }
+      if (now-start>1500) warden.rest()        // the page was hidden or stalled
+      else if (choice==='auto' && warden.feed(fps)!==null) { reached=warden.step; setLook('auto') }
       frames=0
       start=now
     }
@@ -368,6 +392,7 @@ export async function mount(root, room) {
     land.dispose()
     ground.dispose()
     backdrop.dispose()
+    fx.dispose()
     audio.dispose()
     root.removeEventListener('pointerup',wake)
     root.removeEventListener('click',wake)
