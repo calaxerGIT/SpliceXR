@@ -39,6 +39,9 @@ class FakeApps:
     def listing(self):
         return [c for c in self.cards if c["id"] not in self.gone]
 
+    def everything(self):
+        return []
+
     def key(self, token):
         return next(((i + 1, 100 + i) for i, c in enumerate(self.cards) if c["id"] == token), None)
 

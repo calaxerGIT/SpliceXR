@@ -15,7 +15,7 @@ from pathlib import Path
 VERSION = 1
 MOST_WORKSPACES, MOST_PANELS, MOST_GROUPS, MOST_SHORTCUTS = 24, 32, 16, 64
 FREE = 16_384            # bytes for settings the PC does not look into
-EMPTY = dict(version=VERSION, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[])
+EMPTY = dict(version=VERSION, shortcuts=[], prefs={}, workspaces={}, active=None, approved=[], known={})
 IDENT = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 KINDS = ("monitor", "app", "window", "shortcut", "media", "widget", "stream")
 
@@ -176,11 +176,25 @@ class Store:
             return d["prefs"]
         return self._change(edit)
 
-    def approve(self, app, on):
+    def approve(self, app, on, name=None):
         def edit(d):
             d["approved"] = sorted({*d["approved"], app} if on else {*d["approved"]} - {app})
+            if on and name:
+                d["known"][app] = name
             return d["approved"]
         return self._change(edit)
+
+    def know(self, names):
+        """Keep the names of the apps that are approved or in a shortcut, for when they are uninstalled. Written only if one changed."""
+        with self._lock:
+            d = self._data
+            used = {*d["approved"], *(s["app"] for s in d["shortcuts"])}
+            made = {key: names.get(key, d["known"].get(key)) for key in sorted(used) if key in names or key in d["known"]}
+            if made != d["known"] and not self.trouble:
+                try:
+                    self._change(lambda d: d.update(known=made))
+                except OSError:          # only a label is lost
+                    pass
 
     # Workspaces
     def workspaces(self):

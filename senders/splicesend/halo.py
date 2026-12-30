@@ -14,10 +14,12 @@ from .catalog import Catalog
 from .consent import Consent
 from .events import Busy, Hub
 from .health import LEVELS, VIEWER, Health
+from .launched import NOTHING, Launches
 from .media import Media, MediaError
 from .monitors import CaptureError
 from .sound import SoundError
-from .store import Conflict, Store, only, text
+from .store import Conflict, Store, number, only, text
+from .thumbs import Thumbs
 
 VERSION = 1
 PREFIX = "/halo/v1/"
@@ -96,8 +98,12 @@ class Halo:
             self.hub.source(topic, read, every)
         if srv.apps:
             self.hub.source("windows", self._windows, 1)
+            self.hub.source("apps", self._running, 2)
+            self.hub.publish("launch", NOTHING)
+            self.launches, self.thumbs = Launches(self.catalog, srv.apps, self._launched), Thumbs(srv.apps)
         if self.media:
-            self.hub.source("media", self._media, .5)
+            self.media.on_change(lambda: self.hub.poke("media"))
+            self.hub.source("media", self._media, self.media.every)
         self.hub.publish("consent", self.consent.state)
         self.hub.publish("ai", self.assist.state())
         self.hub.publish("workspaces", self.store.workspaces())
@@ -168,6 +174,15 @@ class Halo:
         key, ask = self.srv.apps.key(card["id"]), getattr(self.srv.apps.desktop, "aumid", None)
         return key and ask and ask(*key)
 
+    def _running(self):
+        everything = self.srv.apps.everything()
+        return dict(running=sorted(self.catalog.running(everything)), approved=self.store.get("approved"))
+
+    def _launched(self, now):
+        self.hub.publish("launch", now)
+        self.hub.poke("windows")
+        self.hub.poke("apps")
+
     def _live(self, slot):
         if slot < 5:
             return self.srv.desk.snapshot(slot)["live"] is not None
@@ -198,6 +213,8 @@ class Halo:
             return self.media.read()
         except MediaError as e:
             return dict(sessions=[], error=dict(code=e.code, message=str(e)))
+        except OSError:          # also a player that does not answer in time
+            return dict(sessions=[], error=dict(code="failed", message="Windows did not say what is playing."))
 
     # For the assistant's gate
     def _alive(self, window):
@@ -249,7 +266,8 @@ class Halo:
         only(e, (), ("refresh",))
         self._need(self.srv.apps, "Control was not chosen on this PC.")
         cards = self._cards()
-        return dict(self.catalog.listing(cards, self._aumid, e.get("refresh") is True), device="pc", windows=cards)
+        everything = self.srv.apps.everything()
+        return dict(self.catalog.listing(cards, self._aumid, e.get("refresh") is True, everything), device="pc", windows=cards)
 
     def do_apps__icon(self, e):
         only(e, ("id",))
@@ -277,9 +295,11 @@ class Halo:
         self._need(self.catalog, "Control was not chosen on this PC.").approve(e["id"], False)
 
     def do_apps__launch(self, e):
-        only(e, ("id",))
+        """wait: seconds to wait for its window, 0 if not given. The launch topic tells the same without waiting."""
+        only(e, ("id",), ("wait",))
         self._control()
-        return dict(started=self.catalog.launch(e["id"]))
+        self.catalog.one(e["id"])
+        return self.launches.start(e["id"], number(e.get("wait", 0), 0, 15))
 
     def do_windows(self, e):
         only(e, ())
@@ -298,6 +318,21 @@ class Halo:
         window = self._window(e)
         self.srv.mouse.release()
         return dict(slot=self.srv.apps.focus(window))
+
+    def do_windows__restore(self, e):
+        """Only un-minimize it. Unlike focus it does not fail when Windows keeps another window in front."""
+        window = self._window(e)
+        self.srv.mouse.release()
+        card = self.srv.apps.restore(window)
+        self.hub.poke("windows")
+        return dict(window=card)
+
+    def do_windows__thumbnail(self, e):
+        """jpeg is null when tag is still the newest."""
+        only(e, ("id",), ("tag",))
+        window = self._window(dict(id=e["id"]))
+        jpeg, tag, age = self.thumbs.get(window)
+        return dict(jpeg=None if e.get("tag") == tag else base64.b64encode(jpeg).decode(), tag=tag, age=round(age, 1))
 
     def do_windows__stream(self, e):
         window = self._window(e)
