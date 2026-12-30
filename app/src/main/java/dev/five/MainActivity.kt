@@ -100,7 +100,24 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val density = LocalDensity.current.density
+            val haloOpen = androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(false)
+            }
             Subspace {
+                SpatialPanel(
+                    SubspaceModifier.offset(0.dp, (-465).dp, 48.dp)
+                        .width(if (haloOpen.value) 632.dp else 112.dp).height(76.dp)
+                ) {
+                    HaloBar(
+                        expanded = haloOpen.value,
+                        screens = names,
+                        onToggle = { haloOpen.value = !haloOpen.value },
+                        onSelect = { id ->
+                            router.promote(id)
+                            haloOpen.value = false
+                        }
+                    )
+                }
                 for (id in 0..4) {
                     val a = initial[id]
                     SpatialPanel(
