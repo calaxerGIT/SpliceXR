@@ -3,6 +3,14 @@ import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+
+def tray(page):
+    """The chevron opens or closes Halo. Its Shortcuts button leads on to the row of programs."""
+    page.locator("#apps").click()
+    if page.locator("#halo").is_visible():
+        page.locator("#halo").get_by_role("button", name="Shortcuts", exact=True).click()
+
+
 html = Path("room/index.html").read_text().replace("<style>", "<script>window.spliceApps=window.spliceFriends=true;window.spliceControl='t'</script><style>", 1)
 asked, answer = [], [200, {"new": True}]
 
@@ -27,7 +35,7 @@ with sync_playwright() as p:
     for status, body, want in ((200, {"new": True}, "Open on your PC."), (200, {"new": False}, "Already open"), (409, {"why": "No luck."}, "No luck.")):
         answer[:] = status, body
         if page.locator("#appTree").is_hidden():
-            page.locator("#apps").tap()
+            tray(page)
         page.wait_for_timeout(500)
         if page.locator("#layouts").is_visible():
             page.locator("#layouts").tap()

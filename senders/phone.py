@@ -40,6 +40,7 @@ from splicesend import cli  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
 from splicesend.friends import Friends  # noqa: E402
 from splicesend import halo  # noqa: E402
+from splicesend.page import assemble, files as page_files  # noqa: E402
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
@@ -258,16 +259,13 @@ class Phone(Handler):
         if not self.allowed():
             return self.reply(status=403)
         if self.path == "/":  # the five screens in space, with this PC's real pictures
-            page = (ROOM / "index.html").read_text(encoding="utf-8")
-            if self.server.mouse and self.server.music:
-                page = page.replace("/* wrist-player */", "\n".join(
-                    (ROOM / name).read_text(encoding="utf-8") for name in ("wrist.js", "player.js")))
+            page = assemble(ROOM, bool(self.server.mouse and self.server.music))
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
                                 f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceFriends={json.dumps(self.server.friends is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceVideo={json.dumps(self.server.video is not None)};window.spliceHalo={json.dumps(halo.VERSION if self.server.halo else None)};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
-                                f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
+                                f"{json.dumps(build_of(page_files(ROOM)))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
         if self.path == "/halo/tracking.js":
             return self.reply((ROOM / "tracking.js").read_bytes(), 200, "text/javascript")
@@ -432,7 +430,7 @@ class Phone(Handler):
                 self.server.speed.heard(state.get("net"))
             except (ValueError, TypeError):
                 return self.reply(status=400)
-            return self.reply(json.dumps({"watching": self.server.mirror.put(body), "build": build_of([ROOM / "index.html"])}).encode())
+            return self.reply(json.dumps({"watching": self.server.mirror.put(body), "build": build_of(page_files(ROOM))}).encode())
         """Mouse only, and only after 'control' was typed on this PC. The token comes from our own
         page and the origin must be ours, so another site open on the phone cannot send clicks."""
         log = self.server.log

@@ -2,6 +2,15 @@
 
 import os
 from playwright.sync_api import sync_playwright
+
+
+def tray(page):
+    """The chevron opens or closes Halo. Its Shortcuts button leads on to the row of programs."""
+    page.locator("#apps").click()
+    if page.locator("#halo").is_visible():
+        page.locator("#halo").get_by_role("button", name="Shortcuts", exact=True).click()
+
+
 from PIL import Image
 import io
 
@@ -125,7 +134,7 @@ with sync_playwright() as p:
     print(
         "Paused screen polls stopped independently, reload and all-off recovery passed"
     )
-    page.tap("#apps")
+    tray(page)
     page.wait_for_selector("#cards .pick")
     assert page.locator("#cards span").all_text_contents() == [
         "YouTube",
@@ -141,10 +150,10 @@ with sync_playwright() as p:
     page.locator(".pin").first.tap()
     page.tap("#moreApps")
     assert page.locator("#cards span").last.text_content() == "Editor <b>1"
-    page.tap("#apps")
+    tray(page)
     page.wait_for_timeout(650)
     assert boosted and set(boosted) == {2}
-    page.tap("#apps")
+    tray(page)
     page.locator(".pick").nth(1).tap()
     page.wait_for_selector("#appTree", state="hidden")
     page.locator("#go button").nth(3).tap()
@@ -155,32 +164,32 @@ with sync_playwright() as p:
     page.touchscreen.tap(400, 190)
     page.wait_for_timeout(450)
     page.tap("#lock")
-    page.tap("#apps")
+    tray(page)
     page.wait_for_selector("#cards .pick")
     baseline = desktops[2]
     page.wait_for_timeout(500)
     assert desktops[2] > baseline
-    page.tap("#apps")
+    tray(page)
     assert events == [("popout", {"id": "1"})], events
     page.touchscreen.tap(400, 200)
     page.wait_for_timeout(400)
     assert events[-1][0] == "mouse" and events[-1][1]["slot"] == 2
     page.set_viewport_size({"width": 390, "height": 844})
     page.wait_for_timeout(500)
-    page.tap("#apps")
+    tray(page)
     page.wait_for_selector("#cards .pick")
     page.locator(".pick").last.tap()
     page.wait_for_selector("#appTree", state="hidden")
     assert events[-1] == ("popout", {"id": "5"})
-    page.tap("#apps")
+    tray(page)
     page.tap('[data-slot="3"]')
     assert page.locator("#now").text_content() == "Linux"
     assert not started
-    page.tap("#apps")
+    tray(page)
     page.tap('[data-slot="4"]')
     assert page.locator("#now").text_content() == "iPhone"
     assert not started
-    page.tap("#apps")
+    tray(page)
     page.tap("#cards .launch")
     page.wait_for_selector("#appTree", state="hidden")
     assert started == [{"id": "ableton", "device": "pc"}], started

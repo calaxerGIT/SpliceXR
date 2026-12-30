@@ -3,6 +3,14 @@ import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+
+def tray(page):
+    """The chevron opens or closes Halo. Its Shortcuts button leads on to the row of programs."""
+    page.locator("#apps").click()
+    if page.locator("#halo").is_visible():
+        page.locator("#halo").get_by_role("button", name="Shortcuts", exact=True).click()
+
+
 DRIVER = """
 window.hands=()=>{handed=2;active=true;facing='user';reachSlider.value=0;reachSlider.oninput()
  Object.defineProperties($('cam'),{videoWidth:{value:852},videoHeight:{value:393}})}
@@ -52,7 +60,7 @@ with sync_playwright() as p:
 
     def opened(page):
         if page.locator("#appTree").is_hidden():
-            page.tap("#apps")
+            tray(page)
         page.wait_for_selector("#cards .pick")
         page.wait_for_timeout(250)
         return page.evaluate(ORDER)

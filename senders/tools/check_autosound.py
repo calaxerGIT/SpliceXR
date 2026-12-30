@@ -41,6 +41,8 @@ with sync_playwright() as p:
     def tap(page, what=None, ms=400):
         if what in ("#soundb", "#hideall") and not page.locator(what).is_visible():
             page.evaluate("apps.click()")  # opens the shortcuts row without a tap, as a pinch does
+            if page.locator("#halo").is_visible():
+                page.locator("#halo").get_by_role("button", name="Shortcuts", exact=True).evaluate("b => b.click()")  # not a tap either
             page.wait_for_timeout(300)
         page.locator(what).tap() if what else page.touchscreen.tap(150, 20)
         page.wait_for_timeout(ms)

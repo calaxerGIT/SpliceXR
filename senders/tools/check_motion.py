@@ -3,6 +3,14 @@ import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+
+def tray(page):
+    """The chevron opens or closes Halo. Its Shortcuts button leads on to the row of programs."""
+    page.locator("#apps").click()
+    if page.locator("#halo").is_visible():
+        page.locator("#halo").get_by_role("button", name="Shortcuts", exact=True).click()
+
+
 html = Path("room/index.html").read_text().replace(
     "<style>", '<script>window.spliceLive=true;window.spliceApps=true;window.spliceControl="test"</script><style>', 1)
 with sync_playwright() as p:
@@ -15,7 +23,7 @@ with sync_playwright() as p:
     page.goto("http://127.0.0.1/")
     seen = []
     for _ in range(2):
-        page.locator("#apps").click()
+        tray(page)
         page.locator("#layouts").click()
         tile = page.get_by_label("Motion:", exact=False)
         seen.append(tile.get_attribute("aria-label"))
