@@ -33,7 +33,7 @@ class TestLink(unittest.TestCase):
         with Fake() as server:
             client = Link()
             self.addCleanup(client.close)
-            self.addCleanup(server.out.close)
+            self.addCleanup(server.out._sock.close)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
@@ -61,7 +61,7 @@ class TestLink(unittest.TestCase):
                 thread.join()
         self.assertIsNone(client.state())
         with Fake() as restarted:
-            self.addCleanup(restarted.out.close)
+            self.addCleanup(restarted.out._sock.close)
             threading.Thread(target=restarted.serve_forever, daemon=True).start()
             try:
                 self.assertEqual(client.state()["tempo"], 120)
