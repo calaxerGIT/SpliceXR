@@ -123,7 +123,7 @@ export async function mount(root, room) {
   const goal=new T.Mesh(new T.RingGeometry(.5,.62,32).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:skin.aim.line,side:T.DoubleSide,depthTest:false,toneMapped:false}))
   goal.visible=line.visible=false
   line.frustumCulled=false
-  let range=0
+  let range=0, guide=null
   const way=new T.Mesh(new T.RingGeometry(.2,.42,4).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xffd23c,side:T.DoubleSide,depthTest:false,toneMapped:false}))
   way.visible=false                            // where the operator is walking to
   scene.add(line,ring,goal,way)
@@ -365,6 +365,7 @@ export async function mount(root, room) {
       if (last) goal.position.copy(last).y+=.08
       goal.scale.setScalar(1+stray(state,unit())*Math.hypot(last?.x-unit().x || 0,last?.z-unit().z || 0)*1.6)     // how far it may stray
       const from=gun(state,unit())
+      guide=last && {from,to:last,lands:last.y>0,colour:'#'+line.material.color.getHexString()}
       range=last ? Math.hypot(last.x-from.x,last.z-from.z) : 0
       for (let i=0;i<count;i++) points.setXYZ(i,arc[i].x,arc[i].y,arc[i].z)
       path.setDrawRange(0,count)
@@ -619,7 +620,7 @@ export async function mount(root, room) {
     const end=state.phase==='aim' && (state.route?.at(-1) ?? state.target)
     way.visible=!!end && end.y!==undefined
     if (way.visible) { way.position.copy(end).y+=.1; way.rotation.y=now*.002 }
-    map.tick(state,now,yaw)
+    map.tick(state,now,yaw,aim && guide)
     ring.position.copy(handle()).y+=.08
     for (const [name,models] of Object.entries(shots)) for (const [i,model] of models.entries()) {
       const s=state.shots[i]

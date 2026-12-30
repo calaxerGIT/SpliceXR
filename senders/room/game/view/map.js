@@ -47,8 +47,8 @@ export function wrist(root,{colours,css,label,go}) {
     }
     pen.putImageData(image,0,0)
   }
-  function tick(state,now,yaw) {
-    if (now-before<120) return
+  function tick(state,now,yaw,aim) {            // aim: {from, to, lands}, the shot that is being pulled
+    if (now-before<(aim ? 30 : 120)) return
     before=now
     const pen=marks.getContext('2d'), spot=p=>[(p.x-t.origin.x)/t.voxel*2,(p.z-t.origin.z)/t.voxel*2]
     pen.clearRect(0,0,marks.width,marks.height)
@@ -82,6 +82,24 @@ export function wrist(root,{colours,css,label,go}) {
       pen.moveTo(x-Math.sin(yaw)*10,y-Math.cos(yaw)*10)
       pen.lineTo(x-Math.sin(yaw)*24,y-Math.cos(yaw)*24)
       pen.stroke()
+    }
+    if (aim) {                                 // a dashed line to a ring with a cross where the shot comes down
+      const [ax,ay]=spot(aim.from), [x,y]=spot(aim.to), far=Math.hypot(x-ax,y-ay), rim=aim.lands ? 10 : 0
+      for (const [colour,wide] of [['#000c',8],['#fff',4]]) {
+        pen.strokeStyle=colour
+        pen.lineWidth=wide
+        pen.setLineDash([9,7])
+        pen.beginPath()
+        if (far>rim+10) { pen.moveTo(ax+(x-ax)/far*10,ay+(y-ay)/far*10); pen.lineTo(x-(x-ax)/far*rim,y-(y-ay)/far*rim) }
+        pen.stroke()
+        pen.setLineDash([])
+        if (!aim.lands) continue               // over the edge: only the line
+        if (wide<5) pen.strokeStyle=aim.colour
+        pen.beginPath()
+        pen.arc(x,y,rim,0,7)
+        for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) { pen.moveTo(x+dx*4,y+dy*4); pen.lineTo(x+dx*16,y+dy*16) }
+        pen.stroke()
+      }
     }
   }
   function tapped(x,y) {
