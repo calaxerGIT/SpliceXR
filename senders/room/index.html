@@ -55,7 +55,7 @@ button,input{font:inherit;color:inherit}
  border:1px solid #87edff75;color:#bbf7ff;backdrop-filter:none;-webkit-backdrop-filter:none;
  box-shadow:inset 0 1px #c0ffff28,0 12px 30px #0007,0 0 14px #38daff18}
 #appTree.halo{display:block;overflow:auto;max-height:100%;padding:10px 16px;border-radius:26px 26px 46px 46px}
-#appTree.halo>:not(#halo),#appTree:not(.halo) #halo{display:none}
+#appTree.halo>:not(#halo):not(.instrument),#appTree:not(.halo) #halo{display:none}
 #halo,#floatHalo{text-align:center;font:13px system-ui;color:#e4f6ff}
 #halo nav,#halo article,#floatHalo{display:flex;justify-content:center;align-items:center;gap:5px;flex-wrap:wrap}
 #halo nav{border-top:1px solid #93efff36;padding-top:5px}
@@ -90,6 +90,32 @@ button,input{font:inherit;color:inherit}
 .bare #dock:not(.open) #apps:not(:hover,:focus-visible) svg{opacity:.48}
 #halo button:active{outline:2px solid #ffbe76}
 @media(max-width:420px){#appTree.halo{padding:8px}#appTree #halo button{padding:4px 6px;font-size:12px}#halo canvas{width:76px;height:43px}}
+#appTree.halo{position:relative;isolation:isolate;padding-block:18px;background:
+ radial-gradient(ellipse at 50% 48%,#13374399,transparent 73%),
+ linear-gradient(170deg,#0d1e25f5,#060e15f5 58%,#0d1a20f5);
+ border-color:#8cdbe76e;box-shadow:inset 0 0 0 3px #051015,inset 0 0 0 4px #77dbea33,inset 0 0 24px #69def51c,0 12px 30px #0008}
+#appTree.halo .instrument{position:absolute;display:block;inset:0 auto auto 0;pointer-events:none;width:100%;z-index:-1}
+#appTree:not(.halo) .instrument{display:none}
+#halo header{letter-spacing:2.6px;color:#b0eaf4}
+#halo nav{border:0}
+#halo nav:last-child{border-top:1px solid #82eafa30}
+#appTree #halo nav button{background:#06121c99;border-color:transparent;border-radius:9px;color:#b5d1db}
+#appTree #halo nav button[aria-pressed=true]{border-color:#edb47588;color:#ffd6ac;background:linear-gradient(#422c2099,#a2643038)!important}
+#appTree #halo article button{background:linear-gradient(145deg,#1d3844ed,#081722ed);border-color:#6bc4d65c;box-shadow:inset 0 1px #d3faff26,0 5px 12px #0005}
+#appTree #halo article button:is(:hover,:focus-visible,.aim){background:#38261eee!important;border-color:#ffbf79;box-shadow:inset 0 0 18px #ffb56930,0 0 12px #ffa85427}
+#halo[data-page=Wrist] article{background:none}
+#halo[data-page=Wrist] .orbit{width:82px;height:82px;border-color:#7bf2ff69;outline:none;background:radial-gradient(#17313b,#09161f 68%);font-variant-numeric:tabular-nums;box-shadow:inset 0 0 12px #45e5fb36}
+#halo[data-page=Wrist] article button:first-child{margin-right:154px}
+#halo[data-page=Assistant] article{height:158px;align-items:end;justify-content:space-evenly;padding-bottom:4px}
+#halo[data-page=Assistant] article div{padding:7px 10px;background:#06151ee6;border-radius:10px}
+#halo[data-page=Assistant] article button{display:flex;align-items:center}
+#halo .time:after{content:"";position:absolute;inset:-27px;border-radius:50%;background:conic-gradient(transparent 72%,#ffa85433 96%,#ffc685 99%,transparent 100%);mask:radial-gradient(closest-side,transparent 91%,black 93%);pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+ #halo.motion .time:after{animation:haloSweep 7s linear 2}
+ #halo.motion article button{animation:haloSettle .42s cubic-bezier(.15,.75,.26,1.14) backwards;animation-delay:var(--delay)}
+}
+@keyframes haloSweep{to{transform:rotate(1turn)}}
+@keyframes haloSettle{from{opacity:0;translate:0 10px;scale:.92}}
 </style></head><body>
 <style>
 header{padding:14px 16px 10px;max-width:1240px;margin:auto}
@@ -755,6 +781,138 @@ function detach(kind){
 function clockHalo(){
  for(const n of document.querySelectorAll('.orbit.time'))n.textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 }
+// Decorative layers are separate from the screen canvases. Rasterize the
+// contours once per layout. Only the transparent particle layer gets cleared.
+const contours=element(tree,'canvas'),dust=element(tree,'canvas')
+for(const layer of [contours,dust]){
+ layer.className='instrument'
+ layer.setAttribute('aria-hidden','true')
+}
+const reducedHalo=matchMedia('(prefers-reduced-motion: reduce)')
+const tau=2*Math.PI
+let sparks=[],dustFrame=0,fieldWidth=0,fieldHeight=0
+function stopDust(){
+ cancelAnimationFrame(dustFrame);dustFrame=0;sparks=[]
+ dust.getContext('2d').clearRect(0,0,fieldWidth,fieldHeight)
+}
+function fieldPoint(node){
+ const a=node.getBoundingClientRect(),b=contours.getBoundingClientRect()
+ const [x,y]=local(a.left+a.width/2-b.left-b.width/2,a.top+a.height/2-b.top-b.height/2)
+ return [x+fieldWidth/2,y+fieldHeight/2]
+}
+function drawField(){
+ if(!tree.classList.contains('halo')||tree.hidden)return
+ stopDust()
+ for(const layer of [contours,dust])layer.style.height="0px"
+ const w=fieldWidth=tree.clientWidth,h=fieldHeight=tree.scrollHeight
+ const ratio=Math.min(lite?1:2,devicePixelRatio||1,Math.sqrt(1100000/(w*h)))
+ if(!w||!h)return
+ for(const layer of [contours,dust]){
+  layer.width=Math.ceil(w*ratio);layer.height=Math.ceil(h*ratio)
+  layer.style.height=h+'px'
+  layer.getContext('2d').setTransform(ratio,0,0,ratio,0,0)
+ }
+ const g=contours.getContext('2d'),page=halo.dataset.page
+ const [cx,cy]=fieldPoint(halo.querySelector('article'))
+ const cyan='#72e8fa',gold='#ffb373'
+ function arc(r,start,end,color,alpha,width=1,aspect=1){
+  g.strokeStyle=color;g.lineWidth=width;g.globalAlpha=alpha
+  g.beginPath();g.ellipse(cx,cy,r,r*aspect,0,start,end);g.stroke()
+ }
+ // The shallow instrument rail follows the same arc as the shortcut tiles.
+ for(const side of [-1,1]){
+  const y=side<0?0:h
+  g.save();g.translate(w/2,y);g.scale(1,-side)
+  for(let i=-60;i<=60;i++){
+   const x=i*w/122,t=7-6*(x*2/w)**2
+   g.fillStyle=i%15?cyan:gold;g.globalAlpha=i%5?.28:.84
+   g.fillRect(x,t,.8,i%5?2:5)
+  }
+  g.restore()
+ }
+ // Project a family of height contours. The assistant exposes the full
+ // terrain, while the launcher keeps it behind the margins of the controls.
+ const hero=page==='Assistant',wrist=page==='Wrist'
+ const lines=lite?14:32
+ const ridge=(u,v)=>{
+  const peak=Math.exp(-((u-.15+v*.16)**2)*13-3*v*v)
+  const fold=.13*Math.sin(12*u+4*v)+.07*Math.sin(28*u-5*v)+.035*Math.sin(53*u+3*v)
+  return (peak*(1+fold)+.32*Math.exp(-18*(u+.39)**2-4*(v+.24)**2))*(1-u*u)
+ }
+ for(let j=0;j<=lines;j++){
+  const v=2*j/lines-1
+  g.beginPath()
+  for(let k=0;k<=144;k++){
+   const u=k/72-1,z=ridge(u,v)
+   const x=cx+u*w*.53,y=cy+v*24+(hero?19:10)-z*(hero?68:34)+9*Math.sin(5*u+v*3)
+   g.lineTo(x,y)
+  }
+  g.lineWidth=j%7?.65:1.15
+  g.strokeStyle=j>lines*.55&&j<lines*.72?gold:cyan
+  g.globalAlpha=(hero?.66:wrist?.18:.26)*(1-.75*v*v)
+  g.stroke()
+ }
+ if(wrist){
+  for(const r of [48,53,64,71,74])arc(r,0,tau,cyan,.32,.7)
+  for(let i=0;i<120;i++){
+   const a=i*tau/120
+   arc(59,a,a+.013,i%10?cyan:gold,i%5?.45:.95,i%5?3:8)
+  }
+  for(let i=0;i<4;i++)arc(69,i*tau/4+.08,i*tau/4+.94,i===3?gold:cyan,.86,1.7)
+ }
+ if(hero){
+  for(let i=0;i<5;i++){
+   g.save();g.translate(0,34)
+   arc(50+i*24,0,tau,cyan,.52-i*.07,.8,.11);g.restore()
+  }
+ }
+ // Fixed specks remain visible at rest with no running render loop.
+ for(let i=1;i<145;i++){
+  const x=(i*.618034%1)*w,y=(i*i*.41421%1)*h
+  g.globalAlpha=i%7?.3:.8;g.fillStyle=i%4?cyan:gold
+  g.fillRect(x,y,i%7?.8:1.6,1)
+ }
+ if(!lite&&!reducedHalo.matches)emitDust(cx,cy,true)
+}
+function emitDust(x,y,opening=false){
+ if(lite||reducedHalo.matches||document.hidden||!tree.classList.contains('halo'))return
+ const born=performance.now()
+ for(let i=0;i<(opening?56:15);i++){
+  const a=Math.random()*tau
+  sparks.push({x,y,a,born,life:opening?900+Math.random()*1400:380+Math.random()*460,
+   r:opening?30+Math.random()*fieldWidth*.48:10+Math.random()*35,
+   color:opening&&i%4?'#80f7ff':'#ffc17e',opening})
+ }
+ sparks=sparks.slice(-90)
+ if(!dustFrame)dustFrame=requestAnimationFrame(moveDust)
+}
+function moveDust(now){
+ if(document.hidden||lite||reducedHalo.matches||!tree.classList.contains('halo'))return stopDust()
+ const g=dust.getContext('2d')
+ g.clearRect(0,0,fieldWidth,fieldHeight)
+ sparks=sparks.filter(p=>now-p.born<p.life)
+ for(const p of sparks){
+  const t=Math.max(0,(now-p.born)/p.life),a=p.a+t*(p.opening?.8:.24)
+  const r=p.r*(1-(1-t)**3),x=p.x+r*Math.cos(a),y=p.y+r*Math.sin(a)*(p.opening?.4:.74)-t*12
+  g.fillStyle=p.color;g.globalAlpha=Math.sin(Math.PI*t)*.17;g.fillRect(x-2,y-2,5,5)
+  g.globalAlpha*=5;g.fillRect(x,y,1.6,1.6)
+ }
+ dustFrame=sparks.length?requestAnimationFrame(moveDust):0
+}
+function sparkle(button){
+ if(!button||!halo.contains(button)||lite||reducedHalo.matches)return
+ const [x,y]=fieldPoint(button)
+ emitDust(x,y-button.offsetHeight*.43)
+}
+halo.addEventListener('pointerover',e=>{
+ const b=e.target.closest('button')
+ if(b&&!b.contains(e.relatedTarget))sparkle(b)
+})
+halo.addEventListener('pointerdown',e=>sparkle(e.target.closest('button')))
+halo.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))sparkle(e.target)})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDust()})
+new ResizeObserver(drawField).observe(halo)
+
 function renderHalo(page){
  clearInterval(previewTimer)
  tree.classList.add('halo');halo.dataset.page=page;halo.replaceChildren()
@@ -782,7 +940,7 @@ function renderHalo(page){
    if(!s.paused)previews.push([c.getContext('2d'),s,b,label])
    wares.set(b,{slot:i,screen:s})
   })
-  if(canBrowse())add('All windows',()=>{clearInterval(previewTimer);tree.classList.remove('halo');$('moreApps').focus();haloRefresh()},'layouts')
+  if(canBrowse())add('All windows',()=>{stopDust();clearInterval(previewTimer);tree.classList.remove('halo');$('moreApps').focus();haloRefresh()},'layouts')
   if(!row.children.length)element(row,'div','No open windows')
   const paintPreviews=()=>{
    if(document.hidden)return
@@ -808,7 +966,7 @@ function renderHalo(page){
   status.textContent='Wrist   /   Silent demo'
   media(row);add('Float',pin('Music'),'open')
  }else if(page==='Assistant'){
-  element(row,'div','✧').className='orbit'
+
   element(row,'div','Offline preview · '+S[cur].n)
   add('Select view',()=>{status.textContent='Selected locally · Nothing shared'},'Focus')
  }else{
@@ -824,9 +982,11 @@ function renderHalo(page){
  for(const n of ['Devices','Spaces','Wrist','Assistant','Settings']){
   action(nav,n,()=>renderHalo(n)).setAttribute('aria-pressed',n===page)
  }
+ halo.classList.toggle('motion',!lite)
  const buttons=[...row.querySelectorAll('button')]
  buttons.forEach((b,i)=>{
   const a=(i-(buttons.length-1)/2)/Math.max(1,buttons.length/2)
+  b.style.setProperty('--delay',Math.min(140,i*35)+'ms')
   b.style.setProperty('--rise',-10*a*a+'px');b.style.setProperty('--bend',-16*a+'deg')
  })
  // Sample a damped spring once. The compositor runs the transition.
@@ -836,7 +996,7 @@ function renderHalo(page){
    return {transform:'translateY('+16*r+'px) scale('+(1-.06*r)+')',opacity:Math.min(1,4*t)}
   }),{duration:420})
  }
- tree.scrollTop=0;halo.querySelector('button')?.focus({preventScroll:true})
+ tree.scrollTop=0;drawField();halo.querySelector('button')?.focus({preventScroll:true})
 }
 // Context actions live outside the stream and never receive remote clicks.
 const actions=element(stage,'div')
@@ -897,7 +1057,7 @@ addEventListener('keydown',e=>{
 
 function canBrowse(){return !!window.spliceApps}
 function dismissApps(){
- clearInterval(previewTimer);tree.classList.remove("halo")
+ stopDust();clearInterval(previewTimer);tree.classList.remove("halo")
  endLift()
  $('dock').classList.remove('open');$('appNote').textContent='';$('apps').setAttribute('aria-expanded','false')
  dockOwner=null
@@ -1654,7 +1814,7 @@ function dockHit(p){
  for(const n of $('dock').querySelectorAll('button,summary')){const b=n.getBoundingClientRect();if(!b.width)continue
   const d=Math.hypot(Math.max(b.left-p.x,0,p.x-b.right),Math.max(b.top-p.y,0,p.y-b.bottom));if(d<best){best=d;hit=n}}
  return hit}
-function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');on?.classList?.add('aim')}
+function aimDock(h){const on=h&&(h.dock?h.dock.moved?null:h.dock.hit:dockHit(h));for(const n of document.querySelectorAll('#dock .aim'))if(n!==on)n.classList.remove('aim');if(on?.classList&&!on.classList.contains('aim'))sparkle(on);on?.classList?.add('aim')}
 function press(h,now){
  if(session&&(seen.some(o=>o!==h&&o.pin&&o.dock)||(dockOwner?.pin&&now-dockOwner.at<HAND.lost))){h.pin=true;h.spent=true;return}
  if(session){dockOwner=h;const at=openAim(h,now);Object.assign(h,{pin:true,spent:false,moved:false,mouse:null,button:null,screen:-1,t0:now,x0:h.x,y0:h.y,dock:{owner:session,at,hit:dockHit(at),from:tree.scrollLeft}});return}
