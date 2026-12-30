@@ -34,7 +34,13 @@ The proposed routes do **not** exist. A GET answers 404, a POST answers **403** 
 | `splice:gaze {x, y}` or `null`, in CSS pixels | nothing on the server; `Gaze` in `tracking.js` | `Gaze.update` gives 0..1 of the screen, or `null`. Multiply by the viewport's size. It needs calibration and somebody has to measure the eyes first |
 | `POST /assistant {scope, question}` → `{answer}` | nothing answers questions | **No AI is included.** `ai/*` is only a permission gate for one window: see [AI gate](#13-ai-gate). Keep the assistant a local preview |
 
-*Planned, not done:* `senders/room/halo-bridge.js`, which is to turn the topics into the `splice:*` DOM events. Until it is there, nothing dispatches these events.
+`senders/room/halo-bridge.js`, served at `/halo/bridge.js`, does this translation. It draws nothing, and the page does not load it yet. To use it, put `<script src="/halo/bridge.js"></script>` just before `</body>` of `senders/room/index.html`:
+
+- It sends `splice:media`, `splice:devices`, `splice:gaze`, `splice:connection` (`{state, why, status}`) and `splice:<topic>` for every other topic. `SpliceHalo.get(topic)` gives the last value to a listener that came late.
+- `splice:media` also has `session`, `app`, `can` and `sessions`. Its `revision` is made in the page: compare it for equality only.
+- Commands are promises, such as `SpliceHalo.media('next', {revision})`, `.launch(id)`, `.stream(id)` and `.select(slot, hand)`. None is ever repeated by itself. For `select` to count, send `/mouse` with `X-Splice-Viewer: SpliceHalo.viewer`, and select again every few seconds.
+- For gaze call `SpliceHalo.gaze(gaze.update(eye, now))`. It stays in the page.
+- `SpliceHalo.start({topics})` listens to fewer topics, which is less work for the PC.
 
 ## 3. Start
 
