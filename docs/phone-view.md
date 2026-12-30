@@ -122,6 +122,12 @@ Without a visible pin, the selected desktop targets 30 polls/s while changing an
 
 Windows can refuse foreground changes, particularly across privilege levels. Minimized windows have a restore card. Small, protected or GPU-rendered windows may return no preview or black pixels. Background processes, hidden desktops and tool windows are excluded. Verify on Windows with two windows from the same app, a minimized window, and windows on different displays. Close a window during preview and verify its card disappears.
 
+## Fit to my hand
+
+Settings, Hands, "Fit to my hand". Hold one hand open and still, then pinch five times. It changes the pinch limits in `HAND` (`close`, `open`, `clear`, `still`) and the calmness in `STEADY` (`rest`, `behind`) only as far as that hand needs, so the standard values stay for most hands. Shake is measured as it would be on a full screen. While it runs no hand can press anything, and what was held is let go first. Stop, a lost hand, the lock or 25 seconds without success change nothing. The numbers are kept on the phone as `splice-hand-fit`, and "Use standard" removes them.
+
+**Simulation only.** From senders run `python tools/check_fit.py` with Playwright Chromium. Simulated shaking at 6 px: about 40% less pointer movement at rest, and no measurable delay on large moves. Not yet tried on a real hand or iPhone.
+
 ## Pointer tuning and verification
 
 Each hand has its own time-based filter, described under Steadier hands below. In an open PC screen a pinch takes its target from the previous 400 ms of open-hand aiming, with recent samples weighted more heavily. Only samples within 14 px of where the hand ended up count, so a pinch straight after a sweep is not pulled back along the way. Moving during the first 250 ms still clicks once on release. After that, moving beyond 60 px in 1h or 22 px in 2h starts dragging. Holding still for 750 ms right-clicks. The visible ring follows the fingertip midpoint and fills briefly when a click fires.

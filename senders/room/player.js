@@ -49,7 +49,7 @@
  let captured=false,anchor=null
  const apart=(m,a,b)=>Math.hypot(m[a].x-m[b].x,m[a].y-m[b].y)
  const pinchRatio=m=>apart(m,4,8)/Math.max(.01,apart(m,5,17))
- const shut=list=>list.some(m=>pinchRatio(m)<.5)
+ const shut=list=>list.some(m=>pinchRatio(m)<Math.min(.5,HAND.open+.02))
  const time=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
 
  // Every slider is changed here: by finger, by the other hand, and by VoiceOver or keys through the input itself.

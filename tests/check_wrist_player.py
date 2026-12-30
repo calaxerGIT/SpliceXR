@@ -13,7 +13,7 @@ with sync_playwright() as pw:
     page.add_script_tag(content="""
     const $=id=>document.getElementById(id), seen=[], calls=[], hint=()=>{},
       euro=(was,value,time)=>({time,pos:value}), face=()=>{}, hidden=()=>false, twice=()=>false,
-      far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), HAND={lost:250,glimpse:40},
+      far=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), HAND={close:.3,open:.48,clear:.55,lost:250,glimpse:40},
       handCursor=p=>p,toPage=p=>({x:p.x*844,y:p.y*390})
     let active=true,locked=false,firm=false,shade=false,session=false,WATCH=false,
       wanted=true,handed=2,spliceSound=true

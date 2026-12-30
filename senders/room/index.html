@@ -100,6 +100,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 #tools{position:absolute;right:10px;top:10px;display:flex;gap:10px}
 
 #tip{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:88%;padding:8px 14px;border-radius:12px;background:#0c1420e6;color:var(--ink);font-size:15px;text-align:center;pointer-events:none;z-index:2}#tip[hidden]{display:none}#stage:not(.bare) #tip,#stage.real #tip{bottom:68px}
+#fitBar{position:absolute;left:50%;top:54px;transform:translateX(-50%);z-index:14;width:max-content;max-width:calc(100% - 116px);display:flex;align-items:center;gap:12px;padding:6px 6px 6px 16px;border-radius:26px;background:#0c1420f0;border:1px solid #ffffff40;color:#fff;font-size:16px;line-height:1.25;font-weight:600}#fitBar[hidden]{display:none}#fitStop{flex:none;min-width:64px;min-height:44px;border:0;border-radius:22px;background:#fffffff0;color:#0c1420;font-weight:600}
 #stage.bare #tools,#stage.bare #now,#stage:not(.typing) #type{display:none}
 #solo{position:absolute;inset:0;background:#070c14;display:grid;place-items:center}#solo[hidden],#tools [hidden]{display:none}
 #room{container-type:size;-webkit-touch-callout:none;position:relative;height:min(46svh,600px);overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
@@ -132,7 +133,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <div id="modes" role="group" aria-label="Hand mode"><button id="tall" hidden aria-label="Fit the screens to an upright phone" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9h12M6 15h12"/></svg></button><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false"></button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false"></button></div>
 <div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
 <div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
-<canvas id="hands"></canvas><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
+<canvas id="hands"></canvas><div id="fitBar" hidden><span role="status"></span><button id="fitStop">Stop</button></div><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
 <button id="moreApps"></button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
@@ -1515,7 +1516,7 @@ async function moveOn(turnTo){
 // Hands. The model runs in the page. Each hand becomes one pointer that is either open or pinched.
 let finder=null,seen=[],two=null,lastRun=0,lastFrame=-1
 const ink=$('hands').getContext('2d')
-function handsOff(){stopFit('Stopped. Nothing was changed.');window.hideWrist?.();wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width;drawn=[]}
+function handsOff(){stopFit();window.hideWrist?.();wanted=false;modeUI();seen.forEach(h=>{h.spent=true;release(h)});seen=[];two=null;busy=false;active=false;flip={from:0,last:-1e9,done:false};$('handact').hidden=true;if(forHands){forHands=false;moveOff('Moving your phone turns your view, and the screens stay where they are.')};pair('handoff','handon',false);ink.canvas.width=ink.canvas.width;drawn=[]}
 $('handoff').onclick=()=>{handsOff();$('hh').textContent='Raise your middle finger to the camera to turn hand control on or off.'}
 const guide='Hand control is on. Raise your middle finger again to turn it off. Pinch a screen to open it full screen, and pinch again to go back. On an open PC screen, your hand works the mouse, and touching your left thumb to your left pinky switches programs. In the room, pinch and move to drag a screen, or pinch a corner of it to change its size. Pinch empty space and move to look around. Tap 1h to look around by moving your phone as well, or 2h to ignore the phone’s movement. In 2h, pinching with both hands zooms in on the spot between them. Touch your right thumb to your right pinky, or clap in 2h, to see all the screens. In 2h, the right pinky on an open screen only zooms it back out.'
 const paused='Hand control is off. Raise your middle finger to the camera, or tap Control, to turn it on.'
@@ -1725,67 +1726,9 @@ function pairMotion(start,m){
  if(Math.hypot(m.x-start.x,m.y-start.y)>18)return 'scroll'
 }
 /* wrist-player */
-// Fit to my hand. Everyone starts with the same pinch and steadiness. This measures one hand and changes them only as far
-// as that hand needs. While it runs, no hand can press anything. Gaps are in palm widths, shake is in px on the page.
-const FIT={still:2500,first:600,pinches:5,wait:25000,shake:2.5,usual:{close:HAND.close,open:HAND.open,clear:HAND.clear,still:HAND.still,one:STEADY.one.rest,two:STEADY.two.rest}}
-let fitting=null
-const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),middle=a=>[...a].sort((x,y)=>x-y)[a.length>>1]
-function fitFrom(shut,wide,shake){ // null when closed and open look too alike to tell apart
- const u=FIT.usual,low=[...shut].sort((a,b)=>b-a)[1],high=[...wide].sort((a,b)=>a-b)[1] // all but the one worst pinch must work
- let close=Math.max(u.close,Math.min(.42,low+.08)),open=Math.min(close+u.open-u.close,high-.08)
- close=Math.min(close,open-.12)
- if(!(close>=low+.05&&close>=.15))return null
- const r=v=>Math.round(v*1000)/1000
- return{close:r(close),open:r(open),clear:r(Math.min(open+u.clear-u.open,high-.02)),shake:r(clamp(shake/FIT.shake,1,1.8))}}
-function useFit(f){
- const u=FIT.usual,k=f?.shake||1
- Object.assign(HAND,{close:f?.close??u.close,open:f?.open??u.open,clear:f?.clear??u.clear,still:u.still*k})
- STEADY.one.rest=u.one/k;STEADY.two.rest=u.two/k;$('unfit').hidden=!f}
-const goodFit=f=>f&&f.v===1&&[f.close,f.open,f.clear,f.shake].every(Number.isFinite)&&f.close>=.15&&f.close<=.42&&f.open-f.close>=.119&&f.open<=.61&&f.clear>f.open&&f.clear<=.68&&f.shake>=1&&f.shake<=1.8
-if(!WATCH){$('fitBox').hidden=false;try{const f=JSON.parse(localStorage.getItem('splice-hand-fit'));if(goodFit(f))useFit(f)}catch{}}
-function fitSay(t,now){const f=fitting;if(f&&f.said===t&&now-f.saidAt<1500)return;if(f){f.said=t;f.saidAt=now}if($('fitNote').textContent!==t)$('fitNote').textContent=t;hint(t)}
-function stopFit(text){if(!fitting)return;fitting=null;$('fit').textContent='Fit to my hand';seen.forEach(h=>h.wait=true);$('fitNote').textContent=text;hint(text)}
-async function startFit(){
- if(fitting)return stopFit('Stopped. Nothing was changed.')
- if(firm||shade){hint('Unlock to use your hands');return}
- if(!wanted||!finder)await startHands(true)
- if(!wanted||!finder||fitting)return
- window.hideWrist?.();seen.forEach(h=>{h.spent=true;release(h);if(h.tab){tell('tabend',h.tab.at,null,h.tab.slot);h.tab=null}});seen=[];two=null;busy=false;paths=[]
- fitting={step:'open',dots:[],gaps:[],shut:[],wide:[],top:0,low:9,down:false,since:null}
- $('fit').textContent='Stop';stage.scrollIntoView({block:'center'})}
-$('fit').onclick=startFit
-$('unfit').onclick=()=>{stopFit('');useFit(null);try{localStorage.removeItem('splice-hand-fit')}catch{};$('fitNote').textContent='Back to the standard settings.'}
-function fitHand(list,now){
- const f=fitting,asp=$('cam').videoWidth/$('cam').videoHeight;f.since??=now
- if(now-f.since>FIT.wait){stopFit('That did not work. Try more light, with your whole hand in view. Nothing was changed.');show();return}
- const size=m=>{const q=m.map(p=>({x:p.x*asp,y:p.y,z:p.z*asp}));return Math.max(far(q[0],q[9])*.6,far(q[5],q[17]),.01)}
- const m=list.reduce((a,b)=>!a||size(b)>size(a)?b:a,null)
- if(!m){seen=[];if(f.step==='open'){f.dots=[];f.gaps=[];f.start=0}else{f.down=false;f.top=0;f.low=9}fitSay('Show one hand to the front camera',now);show();return}
- const tip=toPage({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2}),d=Math.hypot((m[4].x-m[8].x)*asp,m[4].y-m[8].y,((m[4].z||0)-(m[8].z||0))*asp*.6),gap=d/size(m)
- seen=[{pin:false,wait:true,...tip,physical:tip,root:toPage(m[9]),gap,m,at:now}]
- if(f.step==='open'){
-  const last=f.dots.at(-1),q=m.map(p=>({x:p.x*asp,y:p.y,z:p.z*asp}))
-  if(gap<.4||reach(q,8,5)<1.4||last&&Math.hypot(tip.x-last.x,tip.y-last.y)>40){f.dots=[];f.gaps=[];f.start=0}
-  f.start||=now;f.gaps.push(gap);if(now-f.start>FIT.first)f.dots.push({...tip,t:now});else f.dots=[]
-  if(now-f.start>FIT.still&&f.dots.length>15){
-   // Shake is how far each picture lies from the middle of its neighbours, so a slow drift does not count.
-   const off=f.dots.slice(2,-2).map((p,i)=>{const n=f.dots.slice(i,i+5);return Math.hypot(p.x-n.reduce((s,o)=>s+o.x,0)/5,p.y-n.reduce((s,o)=>s+o.y,0)/5)})
-   f.shake=Math.sqrt(off.reduce((s,v)=>s+v*v,0)/off.length)/Math.SQRT2;f.rest=middle(f.gaps);f.step='pinch';f.since=now}
-  fitSay('Hold your hand open and still…',now)}
- else{
-  if(!f.down){f.top=Math.max(f.top,gap);if(gap<f.rest*.6){f.down=true;f.low=gap}}
-  else{f.low=Math.min(f.low,gap);if(gap>f.rest*.75){f.shut.push(f.low);f.wide.push(f.top);f.down=false;f.top=gap;chirp('click')}}
-  if(f.shut.length>FIT.pinches){ // the last one only shows how wide the hand opened after the one before
-   const got=fitFrom(f.shut.slice(0,-1),f.wide.slice(1),f.shake)
-   if(!got){stopFit('Your open and closed fingers looked too alike. Try more light, or turn your hand a little. Nothing was changed.');show();return}
-   const u=FIT.usual,same=got.close===u.close&&got.open===u.open&&got.shake<1.1
-   useFit(got);let kept=true;try{localStorage.setItem('splice-hand-fit',JSON.stringify({v:1,...got}))}catch{kept=false}
-   const what=[got.close>u.close?'pinches count sooner':got.close<u.close?'pinches must close further':'',got.open<u.open?'letting go counts sooner':'',got.shake>=1.1?'your pointer is calmer':''].filter(Boolean).join(', ')
-   stopFit((same?'Done. The standard settings already fit your hand.':'Done: '+what+'.')+(kept?'':' It could not be saved, so it lasts until you reload.'));show();return}
-  fitSay('Pinch and let go, as you normally do · '+Math.min(FIT.pinches,f.shut.length+1)+' of '+FIT.pinches,now)}
- show()}
+let fitting=null // the setup under Fit to my hand, see FIT
 function readHands(list,now){
- if(fitting){if(firm||shade)stopFit('Stopped. Nothing was changed.');else return fitHand(list,now)}
+ if(fitting){fitGuard(now);if(fitting)return fitHand(list,now)}
  if(window.watchFrame?.(list,now))return
  handRuns++;if(shade)return
  if(firm){if(seen.length){seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false}flip={from:0,last:-1e9,done:false};show();return}
@@ -2044,6 +1987,86 @@ function trace(){
  }
 }
 // Local-only gaze experiment. Its only outputs are the calibration UI and a CSS outline.
+// Fit to my hand. Everyone starts with the same pinch and steadiness. This measures one hand and changes them only as far
+// as that hand needs. While it runs, no hand can press anything. Gaps are in palm widths, shake is in px on a full screen.
+const FIT={still:2500,first:600,pinches:5,after:600,wait:25000,shake:2.5,usual:{close:HAND.close,open:HAND.open,clear:HAND.clear,still:HAND.still,one:{...STEADY.one},two:{...STEADY.two}}}
+const SAME='Nothing was changed.'
+function fitFrom(shut,wide,shake){ // null when closed and open look too alike to tell apart
+ const u=FIT.usual,low=[...shut].sort((a,b)=>b-a)[1],high=[...wide].sort((a,b)=>a-b)[1] // all but the one worst pinch must work
+ let close=Math.max(u.close,Math.min(.42,low+.08)),open=Math.min(close+u.open-u.close,high-.08)
+ close=Math.min(close,open-.12)
+ if(!(close>=low+.05&&close>=.15))return null
+ const r=v=>Math.round(v*1000)/1000
+ return{close:r(close),open:r(open),clear:r(Math.min(open+u.clear-u.open,high-.02)),shake:shake<FIT.shake*1.1?1:r(Math.min(1.8,shake/FIT.shake))}}
+function dropHands(){window.hideWrist?.();const now=performance.now();seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false;paths=[]}
+function useFit(f){
+ const u=FIT.usual,k=f?.shake||1
+ Object.assign(HAND,{close:f?.close??u.close,open:f?.open??u.open,clear:f?.clear??u.clear,still:u.still*k})
+ for(const n of['one','two'])Object.assign(STEADY[n],{rest:u[n].rest/k,behind:u[n].behind/k/k}) // half the shaking, and about 45 ms later on tiny moves only
+ $('unfit').hidden=!f}
+const goodFit=f=>f?.v===1&&[f.close,f.open,f.clear,f.shake].every(Number.isFinite)&&f.close>=.15&&f.close<=.42&&f.open-f.close>=.119&&f.open<=.61&&f.clear>f.open&&f.clear<=.68&&f.shake>=1&&f.shake<=1.8
+if(!WATCH){$('fitBox').hidden=false;try{const f=JSON.parse(localStorage.getItem('splice-hand-fit'));if(goodFit(f))useFit(f)}catch{}}
+function fitSay(t){for(const e of[$('fitNote'),$('fitBar').firstChild])if(e.textContent!==t)e.textContent=t}
+function stopFit(text='Stopped. '+SAME){if(!fitting)return;fitting=null;$('fit').textContent='Fit to my hand';$('fitBar').hidden=true
+ seen.forEach(h=>h.wait=true);$('fitNote').textContent=text;hint(text)} // the hand has to open before it can press again
+async function startFit(){
+ if(fitting)return stopFit()
+ if(firm||shade){hint('Unlock to use your hands');return}
+ if(!wanted)await startHands(true)
+ if(fitting||!wanted)return
+ if(!finder){hint('Hand tracking is still loading. Try again in a moment.');return}
+ dropHands()
+ fitting={step:'open',dots:[],gaps:[],shut:[],wide:[],top:0,low:9,down:false,since:performance.now()}
+ $('fit').textContent='Stop';$('fitBar').hidden=false;fitSay('Show one hand to the camera');$('tip').hidden=true;stage.scrollIntoView({block:'nearest'})}
+$('fit').onclick=startFit;$('fitStop').onclick=()=>stopFit()
+$('unfit').onclick=()=>{stopFit('');dropHands();useFit(null);try{localStorage.removeItem('splice-hand-fit')}catch{};$('fitNote').textContent='Back to the standard settings.'}
+// The camera may stop without a word, so this does not wait for a picture.
+function fitGuard(now){if(!fitting)return
+ if(firm||shade||document.hidden)stopFit()
+ else if(now-fitting.since>FIT.wait)stopFit('That did not work. Try more light, with your whole hand in view. '+SAME)}
+setInterval(()=>fitGuard(performance.now()),500);document.addEventListener('visibilitychange',()=>fitGuard(performance.now()))
+function fitHand(list,now){
+ const f=fitting,cam=$('cam'),asp=cam.videoWidth/cam.videoHeight
+ const again=()=>{f.dots=[];f.gaps=[];f.start=0;f.down=false;f.top=0;f.low=9}
+ // The same hand all along: the one nearest to where it was, or else the biggest.
+ const hands=list.map(m=>{const q=m.map(p=>({x:p.x*asp,y:p.y,z:p.z*asp})),palm=Math.max(far(q[0],q[9])*.6,far(q[5],q[17]),.01),root=toPage(m[9])
+  return{m,q,palm,root,gap:far(q[4],q[8])/palm,off:f.root?Math.hypot(root.x-f.root.x,root.y-f.root.y):1e9}})
+ const best=hands.reduce((a,b)=>!a||(Math.min(a.off,b.off)<160?b.off<a.off:b.palm>a.palm)?b:a,null)
+ if(!best){again();f.root=null;seen=[];fitSay('Show one hand to the camera');show();return}
+ if(best.off>=160)again()
+ const{m,q,root,gap}=best,tip=toPage({x:(m[4].x+m[8].x)/2,y:(m[4].y+m[8].y)/2})
+ f.root=root;seen=[{pin:false,wait:true,...tip,physical:tip,root,gap,m,at:now}]
+ if(f.step==='open'){
+  const last=f.dots.at(-1)
+  if(gap<.35||reach(q,8,5)<1.4||last&&Math.hypot(tip.x-last.x,tip.y-last.y)>40)again()
+  else{f.start||=now;f.gaps.push(gap);if(now-f.start>FIT.first)f.dots.push(tip)}
+  if(f.start&&now-f.start>FIT.still&&f.dots.length>15){
+   // Shake is how far each picture lies from the middle of its neighbours, so a slow drift does not count.
+   const off=f.dots.slice(2,-2).map((p,i)=>{const n=f.dots.slice(i,i+5);return Math.hypot(p.x-n.reduce((s,o)=>s+o.x,0)/5,p.y-n.reduce((s,o)=>s+o.y,0)/5)})
+   // The view is small while the settings are open. What counts is how far the hand shakes across a full screen.
+   const b=room.getBoundingClientRect(),k=(w,h)=>Math.max(w/cam.videoWidth,h/cam.videoHeight)
+   f.shake=Math.sqrt(off.reduce((s,v)=>s+v*v,0)/off.length/2)*k(innerWidth,innerHeight)/k(b.width,b.height)
+   f.step='pinch';f.since=now;f.top=gap}
+  else fitSay('Hold one hand open and still…')}
+ if(f.step==='pinch'){
+  // A pinch is a clear dip in the gap, however wide this hand opens. wide: how far it opened after each one.
+  if(!f.down){
+   f.top=Math.max(f.top,gap)
+   if(gap<f.top-Math.max(.15,.3*f.top)){if(f.shut.length>f.wide.length)f.wide.push(f.top);f.down=true;f.low=gap}
+  }else{
+   f.low=Math.min(f.low,gap)
+   if(gap>f.low+.17){f.down=false;f.top=gap;if(f.low<.45){f.shut.push(f.low);f.up=now;chirp('click')}} // less is only a relaxing hand
+  }
+  if(f.shut.length>=FIT.pinches&&!f.down&&now-f.up>FIT.after)f.wide.push(f.top)
+  if(f.wide.length>=FIT.pinches){
+   const got=fitFrom(f.shut,f.wide,f.shake)
+   if(!got){stopFit('Your open and closed fingers looked too alike. Try more light, or turn your hand a little. '+SAME);show();return}
+   const u=FIT.usual,same=got.close===u.close&&got.open===u.open&&got.shake===1
+   useFit(same?null:got);let kept=true;try{same?localStorage.removeItem('splice-hand-fit'):localStorage.setItem('splice-hand-fit',JSON.stringify({v:1,...got}))}catch{kept=same}
+   const what=[got.close>u.close?'pinches count sooner':got.close<u.close?'pinches must close further':'',got.open<u.open?'letting go counts sooner':'',got.shake>1?'your pointer is calmer':''].filter(Boolean).join(', ')
+   stopFit((same?'Done. The standard settings already fit your hand.':'Done: '+what+'.')+(kept?'':' It could not be saved, so it lasts until you reload.'));show();return}
+  fitSay(f.shut.length<FIT.pinches?'Pinch and let go · '+(f.shut.length+1)+' of '+FIT.pinches:'Now hold your hand open')}
+ show()}
 const eyeButton=$('eyeToggle'),dot=$('eyeDot')
 const targets=[.14,.5,.86].flatMap(y=>[.14,.5,.86].map(x=>[x,y]))
 targets.push([.29,.29],[.71,.71],[.29,.71],[.71,.29])
