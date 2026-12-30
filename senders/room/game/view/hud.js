@@ -16,6 +16,11 @@ export function display(root,words,on) {
   const clock=make('clock',bar)
   const wind=make('wind',bar), arrow=make('dial',wind), windText=make('',wind,'b'), windFrom=make('',wind,'small')
   const score=make('score',bar)
+  bar.setAttribute('aria-live','off')
+  for (const [el,title] of [[strip,words.heading],[clock,words.timer],[wind,words.air],[score,words.teams]]) {
+    el.setAttribute('role','group')
+    el.setAttribute('aria-label',title)
+  }
   arrow.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h10V4l9 8-9 8v-5H3z" fill="currentColor"/></svg>'
   let wide=0, tall=0, drawn=''
   const watch=new ResizeObserver(([e])=>{ wide=Math.round(e.contentRect.width); tall=Math.round(e.contentRect.height); drawn='' })
@@ -63,10 +68,9 @@ export function display(root,words,on) {
     b.textContent=face
     b.setAttribute('aria-label',label)
     b.dataset.lay=axis+(way>0 ? '+' : '-')
-    let held=false
-    b.onpointerdown=e=>{ if (b.dataset.on) return; b.dataset.on=held=true; b.setPointerCapture?.(e.pointerId); on.nudge(axis,way); on.press(axis,way) }
+    b.onpointerdown=e=>{ if (b.dataset.on) return; b.dataset.on=true; b.setPointerCapture?.(e.pointerId); on.nudge(axis,way); on.press(axis,way) }
     b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{ if (b.dataset.on) { delete b.dataset.on; on.release(axis,way) } }
-    b.onclick=()=>{ if (!held) on.nudge(axis,way); held=false }
+    b.onclick=e=>{ if (!e.detail) on.nudge(axis,way) }
   }
   key(pad,'▲',words.lay.up,'pitch',1); key(pad,'◀',words.lay.left,'yaw',1); key(pad,'▶',words.lay.right,'yaw',-1); key(pad,'▼',words.lay.down,'pitch',-1)
   key(load,'−',words.lay.less,'power',-1); key(load,'+',words.lay.more,'power',1)
@@ -136,10 +140,55 @@ export function display(root,words,on) {
     find(f) {                                  // {x, y, text, masked} or null
       hide(finder,!f)
       if (!f) return
-      finder.style.transform=`translate(${Math.round(f.x)}px,${Math.round(f.y)}px)`
       put(finder,f.text)
+      const x=Math.max(4,Math.min(f.x+14,root.clientWidth-finder.offsetWidth-4))
+      const y=Math.max(4,Math.min(f.y+16,root.clientHeight-finder.offsetHeight-4))
+      finder.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px)'
       flag(finder,'masked',f.masked)
     },
     dispose() { watch.disconnect() }
+  }
+}
+
+// Reserve the measured instruments first, then place callouts nearest their
+// projected anchors. Read layout in one pass before writing any transforms.
+export function placeLabels(root,labels,width,height) {
+  const occupied=[]
+  for (const el of root.querySelectorAll('header,output,nav,.peek,.squad,.wrist,.stick,.load,.pad,.drop,.grab,.labopen,.fcs,footer,strong,aside,.system,.lab,.finder,.lock')) {
+    const r=el.getBoundingClientRect()
+    if (r.width && getComputedStyle(el).visibility!=='hidden') occupied.push(r)
+  }
+  for (const {el,x,y} of labels) {
+    const tag=el.classList.contains('tag'), base=el.classList.contains('base')
+    const half=tag ? 51 : base ? 41 : el.dataset.far ? 43 : 32
+    const h=tag ? 16 : el.dataset.far ? 48 : 35
+    const hurt=el.querySelector('em')?.textContent ? 20 : 0
+    const cx=Math.max(half+3,Math.min(width-half-3,x))
+    const cy=Math.max(4+hurt,Math.min(height-h-4,y-h))
+    let best=null, cost=Infinity
+    // Search both sides of crowded units. Limit station labels to nearby space.
+    for (let dx=0;dx<=(tag ? 24 : 192) && dx*dx<cost;dx+=16) {
+      for (const mid of dx ? [cx-dx,cx+dx] : [cx]) {
+        if (mid-half<2 || mid+half>width-2) continue
+        for (let dy=0;dy<=160 && dx*dx+dy*dy<cost;dy+=8) {
+          for (const top of dy ? [cy-dy,cy+dy] : [cy]) {
+            const box={left:mid-half,right:mid+half,top:top-hurt,bottom:top+h}
+            if (box.top<2 || box.bottom>height-2 || occupied.some(r=>box.left<r.right+2 && box.right>r.left-2 && box.top<r.bottom+2 && box.bottom>r.top-2)) continue
+            best={box,mid,top}
+            cost=dx*dx+dy*dy
+            break
+          }
+        }
+      }
+    }
+    el.hidden=!best
+    if (!best) continue
+    occupied.push(best.box)
+    el.style.transform='translate('+Math.round(best.mid)+'px,'+Math.round(best.top)+'px)'
+    if (!tag) {
+      const dx=x-best.mid, dy=y-best.top-h
+      el.style.setProperty('--line',Math.max(0,Math.hypot(dx,dy)-4)+'px')
+      el.style.setProperty('--angle',Math.atan2(dy,dx)+'rad')
+    }
   }
 }

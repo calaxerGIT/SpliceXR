@@ -324,7 +324,7 @@ async function openSky(){
  const session=sky={panel,observer,enabled:active,wasWanted:wanted,hadCamera:!!stream,wasMoving:moving}
  document.body.append(panel)
  panel.showModal()
- panel.oncancel=e=>{e.preventDefault();closeSky()}
+ panel.oncancel=e=>{e.preventDefault();if(session.view?.cancelControl())return;closeSky()}
  const [back,hands,hide]=panel.querySelectorAll('button')
  back.onclick=()=>closeSky()
  hide.onclick=()=>setShade(true)

@@ -21,6 +21,7 @@ export function places(t,x,z) {
 export function wrist(root,{colours,css,label,go}) {
   const el=document.createElement('div'), ground=document.createElement('canvas'), marks=document.createElement('canvas')
   el.className='wrist'
+  el.tabIndex=0
   el.setAttribute('role','button')
   el.setAttribute('aria-label',label)
   el.append(ground,marks)
@@ -105,6 +106,12 @@ export function wrist(root,{colours,css,label,go}) {
   function tapped(x,y) {
     const r=marks.getBoundingClientRect()
     go(places(t,t.origin.x+(x-r.left)/r.width*t.nx*t.voxel,t.origin.z+(y-r.top)/r.height*t.nz*t.voxel))
+  }
+  el.onkeydown=e=>{
+    if (e.code!=='Enter' && e.code!=='Space') return
+    e.preventDefault()
+    const r=marks.getBoundingClientRect()
+    tapped(r.left+r.width/2,r.top+r.height/2)
   }
   el.onclick=e=>tapped(e.clientX,e.clientY)
   return {el,draw,tick,tapped}

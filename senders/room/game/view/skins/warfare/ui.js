@@ -7,13 +7,14 @@ export const words={
       digger:['tunnels 13 m','stronger blast'],breaker:['a third more base damage','double crater'],thermite:['burns 3 turns','wider fire'],seeker:['sees 11 m','turns faster, hits harder'],siege:['faster, no wind','even bigger blast'],salvo:['seven rockets','stronger rockets'],rail:['through 10 m of rock','a third more damage']}},
   take:'Take',lift:'Pick up',place:'Put down',taken:(team,gun)=>team+' has the '+gun,readyBig:'Pull the big gun to aim',
   callsigns:['COBALT','RUST'],
-  hud:{speed:'m/s²',wind:'to',health:'HP',dug:'DUG IN',lock:'LOCK',own:'FRIENDLY',
+  stick:'Walk with joystick or WASD',
+  hud:{heading:'Heading',timer:'Turn seconds',air:'Wind',teams:'Team health',speed:'m/s²',wind:'to',health:'HP',dug:'DUG IN',lock:'LOCK',own:'FRIENDLY',
     fcs:{el:'ELEVATION',az:'BEARING',rng:'RANGE',tof:'FLIGHT'},
     flags:{blocked:'SHOT BLOCKED BY TERRAIN',off:'OFF THE MAP',wind:m=>'HIGH WIND DRIFT '+m+' m',masked:'NO LOS'},
     lay:{open:'Fire control',close:'Stand down',fire:'FIRE',up:'Raise the barrel',down:'Lower the barrel',left:'Turn left',right:'Turn right',more:'More charge',less:'Less charge'}},
   recon:{open:'Recon drone',spent:'The drone flies once a turn',masked:'MASKED',clear:'CLEAR',sees:(id,far,way,hidden)=>id+' '+far+' m '+way+'° '+(hidden ? 'MASKED' : 'CLEAR')},
   system:{open:'System',volume:n=>'Volume '+n+'%',quieter:'Quieter',louder:'Louder',follow:'Follow shot',lock:'Camera lock',map:'Map',crt:'Screen filter',on:'on',off:'off',
-    keys:'Arrows aim, − and + charge, Shift fine, Space fires, Esc stands down. WASD walks, 1–9 weapons, Q and E operator, G fire control, R drone, M map, F follow, V lock, C centre, N sound. Wheel or pinch zooms, right drag or two fingers pan.'},
+    keys:'Arrows aim, − and + charge, Shift fine, Space fires, Esc stands down. WASD walks, 1–9 and 0 weapons, Q and E operator, G fire control, R drone, M map, F follow, V lock, C centre, N sound. Wheel adjusts elevation, Shift-wheel charge. Pinch or Ctrl-wheel zooms, right drag or two fingers pan.'},
   ready:'Pull the operator to aim',
   waiting:'Opponent is planning',
   flight:'Tracking shot',
@@ -63,10 +64,10 @@ export const css=`
 #sky button:active{background:#1d3a42}
 #sky :is(strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:2px;color:var(--ink);font:600 12px ${MONO}}
 #sky aside:not(:empty){border-left:3px solid var(--cyan)}
-#sky header{z-index:1}
+#sky header{z-index:1;padding:0;left:var(--safeL)}
 #sky :is(i,aside){z-index:3}
 
-#sky output{left:246px;right:var(--safeR);top:var(--safeT);transform:none;height:42px;box-sizing:border-box;padding:0;gap:0;display:flex;align-items:stretch;background:var(--panel);border:1px solid var(--edge);border-radius:2px;font-size:12px}
+#sky output{left:calc(var(--safeL) + 236px);right:var(--safeR);top:var(--safeT);transform:none;height:42px;box-sizing:border-box;padding:0;gap:0;display:flex;align-items:stretch;background:var(--panel);border:1px solid var(--edge);border-radius:2px;font-size:12px}
 #sky header[hidden]~output{left:var(--safeL)}
 #sky output>div{display:flex;align-items:center;gap:6px;padding:0 10px;border-right:1px solid var(--edge)}
 #sky output>div:last-child{border:0}
@@ -85,11 +86,11 @@ export const css=`
 #sky .wind.high :is(.dial,b){color:var(--amber)}
 
 #sky nav{left:var(--safeL);top:calc(var(--safeT) + 50px);gap:4px;transform:none}
-#sky nav button{height:32px;padding:0 10px;text-align:left}
+#sky nav button{height:40px;width:116px;padding:0 6px;text-align:left}
 #sky nav button.spent{opacity:.5}
-#sky .system{position:absolute;z-index:2;left:calc(var(--safeL) + 118px);top:calc(var(--safeT) + 50px);width:300px;max-height:calc(100% - 70px);overflow:auto;touch-action:pan-y;display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:6px;box-sizing:border-box;background:#0f1519f2;border:1px solid var(--edge);border-radius:2px}
-#sky .system button{height:34px;padding:0 6px}
-#sky .system .row{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;text-align:center;font-size:11px}
+#sky .system{position:absolute;z-index:2;left:calc(var(--safeL) + 124px);top:calc(var(--safeT) + 50px);width:min(300px,32vw);max-height:calc(100% - 70px);overflow:auto;touch-action:pan-y;display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:6px;box-sizing:border-box;background:#0f1519f2;border:1px solid var(--edge);border-radius:2px}
+#sky .system button{height:40px;padding:0 6px}
+#sky .system .row{grid-column:1/-1;display:grid;grid-template-columns:40px 1fr 40px;align-items:center;text-align:center;font-size:11px}
 #sky .system .row button{padding:0;font-size:16px}
 #sky .system :is(.help,.rate){grid-column:1/3;margin:2px 2px 0;font:500 10.5px/1.5 ${MONO};color:var(--dim)}
 
@@ -111,30 +112,30 @@ export const css=`
 #sky .charge b{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;text-shadow:0 0 3px #000,0 0 3px #000}
 #sky .fcs .alert{grid-column:1/-1;margin-top:3px;text-align:center;font-size:11px;font-weight:700;color:var(--cyan)}
 #sky .fcs.bad .alert{color:var(--red)}
-#sky .pad{position:absolute;z-index:1;left:var(--safeL);bottom:var(--safeB);display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,38px);gap:2px}
-#sky .pad button{padding:0;height:38px;font-size:14px;touch-action:none}
+#sky .pad{position:absolute;z-index:1;left:var(--safeL);bottom:var(--safeB);display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,40px);gap:2px}
+#sky .pad button{padding:0;height:40px;font-size:14px;touch-action:none}
 #sky .pad button:nth-child(1){grid-area:1/2}#sky .pad button:nth-child(2){grid-area:2/1}#sky .pad button:nth-child(3){grid-area:2/3}#sky .pad button:nth-child(4){grid-area:3/2}
 #sky .load{position:absolute;z-index:1;right:var(--safeR);bottom:var(--safeB);display:grid;grid-template-columns:52px 52px;gap:4px}
 #sky .load button{height:40px;padding:0;font-size:18px;touch-action:none}
 #sky .load .shoot{grid-column:1/3;height:46px;font-size:15px;font-weight:700;background:#8d2f20;border-color:var(--red);color:#fff}
-#sky .load .leave{grid-column:1/3;height:30px;font-size:11px}
+#sky .load .leave{grid-column:1/3;height:40px;font-size:11px}
 #sky.manual :is(.stick,.grab,.labopen){display:none}
 
-#sky .lock{position:absolute;left:0;top:0;pointer-events:none;box-sizing:border-box;color:var(--amber);font:700 10px ${MONO};text-align:center;padding-top:100%;line-height:16px;white-space:nowrap;text-shadow:0 0 3px #000,0 0 3px #000;
+#sky .lock{position:absolute;left:0;top:0;pointer-events:none;box-sizing:border-box;color:var(--amber);font:700 10px ${MONO};text-align:center;display:flex;justify-content:center;align-items:flex-end;line-height:16px;white-space:nowrap;text-shadow:0 0 3px #000,0 0 3px #000;
  --c:linear-gradient(currentColor,currentColor);background:var(--c) 0 0/28% 2px,var(--c) 0 0/2px 28%,var(--c) 100% 0/28% 2px,var(--c) 100% 0/2px 28%,var(--c) 0 100%/28% 2px,var(--c) 0 100%/2px 28%,var(--c) 100% 100%/28% 2px,var(--c) 100% 100%/2px 28%;background-repeat:no-repeat}
 #sky .tick{position:absolute;left:0;top:0;margin:-17px 0 0 5px;pointer-events:none;font:600 10px ${MONO};color:#d5f4fa;text-shadow:0 0 3px #000,0 0 3px #000}
-#sky .finder{position:absolute;left:0;top:0;margin:16px 0 0 14px;padding:3px 7px;pointer-events:none;white-space:pre;background:var(--panel);border-left:2px solid var(--cyan);font:600 11px ${MONO}}
+#sky .finder{position:absolute;left:0;top:0;margin:0;padding:3px 7px;pointer-events:none;white-space:pre;background:var(--panel);border-left:2px solid var(--cyan);font:600 11px ${MONO}}
 #sky .finder.masked{border-color:var(--amber)}
 
-#sky .squad{position:absolute;right:var(--safeR);top:calc(var(--safeT) + 148px);width:150px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
-#sky .squad button{position:relative;height:34px;padding:0 0 5px;font-size:12px;border-color:var(--team);overflow:hidden}
+#sky .squad{position:absolute;right:var(--safeR);top:calc(var(--safeT) + 148px);width:169px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px}
+#sky .squad button{position:relative;height:40px;padding:0 0 5px;font-size:12px;border-color:var(--team);overflow:hidden}
 #sky .squad button[aria-pressed=true]{background:var(--team);color:#0d1114;border-color:#fff}
 #sky .squad button:disabled:not([aria-pressed=true]){opacity:.4}
 #sky .squad u{position:absolute;left:0;bottom:0;height:4px;background:var(--team);text-decoration:none}
 #sky .squad button[aria-pressed=true] u{background:#0d1114}
 #sky .wrist{position:absolute;right:var(--safeR);top:calc(var(--safeT) + 50px);width:150px;aspect-ratio:5/3;box-sizing:border-box;border:1px solid var(--edge);border-radius:2px;background:#0b1013d9;overflow:hidden;cursor:pointer}
 #sky .wrist canvas{width:100%;height:100%}
-#sky .peek{position:absolute;left:var(--safeL);top:calc(var(--safeT) + 50px);width:min(236px,38vw);height:150px;border:1px solid var(--amber);pointer-events:none}
+#sky .peek{position:absolute;left:var(--safeL);top:calc(var(--safeT) + 50px);width:min(208px,34vw);height:auto;aspect-ratio:1.56;border:1px solid var(--amber);pointer-events:none}
 #sky .peek.drone{border-color:var(--cyan)}
 #sky .peek.off{background:#0f1519d9}
 #sky .peek b{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;background:#0f1519d0;font:600 11px ${MONO};text-align:left}
@@ -147,7 +148,7 @@ export const css=`
 #sky .grab{position:absolute;right:var(--safeR);bottom:calc(var(--safeB) + 54px);height:40px;border-color:var(--amber)}
 #sky .labopen{position:absolute;right:var(--safeR);bottom:calc(var(--safeB) + 100px);height:40px;border-color:var(--cyan);color:var(--cyan)}
 
-#sky .mark{position:absolute;left:0;top:0;width:58px;margin:-32px 0 0 -29px;pointer-events:none;color:var(--team);font:700 11px ${MONO};text-align:center;text-shadow:0 0 2px #000,0 0 3px #000,0 0 3px #000}
+#sky .mark{position:absolute;left:0;top:0;width:58px;margin-left:-29px;pointer-events:none;color:var(--team);font:700 11px ${MONO};text-align:center;text-shadow:0 0 2px #000,0 0 3px #000,0 0 3px #000}
 #sky .mark u{display:block;height:6px;margin-top:2px;padding:1px;border:1px solid #0d1114;outline:1px solid var(--team);background:#0d1114cc;text-decoration:none}
 #sky .mark u::before{content:"";display:block;height:100%;width:var(--health);background:var(--team)}
 #sky .mark.dug u{outline:2px solid #dfe7ea}
@@ -157,7 +158,7 @@ export const css=`
 #sky .mark.now{color:#fff}
 #sky .mark em{position:absolute;left:-20px;right:-20px;bottom:100%;color:#ffd27a;font-size:15px;font-style:normal}
 #sky .mark.base{width:78px;margin-left:-39px}
-#sky .tag{position:absolute;left:0;top:0;width:100px;margin:-14px 0 0 -50px;pointer-events:none;color:var(--team,#fff);font:600 10px ${MONO};text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
+#sky .tag{position:absolute;left:0;top:0;width:100px;margin-left:-50px;pointer-events:none;color:var(--team,#fff);font:600 10px ${MONO};text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
 
 #sky .armory{position:absolute;inset:0;padding:calc(var(--safeT) + 52px) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:auto;touch-action:pan-y;background:#0d1114ec;font:600 12px ${MONO}}
 #sky .top{display:flex;align-items:center;gap:8px}
@@ -166,7 +167,7 @@ export const css=`
 #sky .purse{color:var(--amber);font-size:14px}
 #sky .armory .start{background:var(--amber);color:#14100a}
 #sky .card{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:8px;border:1px solid var(--edge);border-radius:2px;background:var(--panel)}
-#sky .cards{display:grid;gap:8px;flex:1;grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(122px,1fr);min-height:0;overflow-y:auto;touch-action:pan-y}
+#sky .cards{display:grid;gap:8px;flex:1;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(max-content,1fr);min-height:0;overflow-y:auto;touch-action:pan-y}
 #sky .card .perk{color:var(--amber)}
 #sky .card.locked :is(.name,p){opacity:.6}
 #sky .name{display:flex;align-items:center;gap:6px}
@@ -175,12 +176,12 @@ export const css=`
 #sky .level{color:var(--amber);letter-spacing:1px}
 #sky .card p{margin:0;font-size:11px;font-weight:400}
 #sky .row{display:grid;grid-template-columns:1fr 1.25fr;gap:6px}
-#sky .row button{height:38px;padding:0 4px;font-size:11px}
+#sky .row button{height:40px;padding:0 4px;font-size:11px}
 #sky.packing :is(nav,output,strong,footer,.wrist,.squad,.stick,.grab,.labopen,.lab,.mark,.tag,.scan,.system,.fcs,.finder){display:none!important}
 #sky .lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,calc(100vw - 16px));grid-template-columns:1fr 1fr;box-sizing:border-box;padding:8px;display:grid;gap:5px;max-height:calc(100vh - 12px);overflow:auto;background:#0f1519f2;border:1px solid var(--edge);border-radius:2px;font:600 12px ${MONO};z-index:2}
 #sky .lab .top{grid-column:1/3}
 #sky .lab .drops{grid-column:1/3;display:flex;gap:4px;align-items:center;margin-top:5px}
-#sky .lab .card .drops button{min-width:0;flex:1;height:36px;padding:0}
+#sky .lab .card .drops button{min-width:0;flex:1;height:40px;padding:0}
 #sky .lab .card{padding:5px 8px;display:grid;grid-template-columns:1fr auto;align-items:center}
 #sky .lab .card button{grid-row:1/3;grid-column:2;min-width:96px}
 
@@ -196,23 +197,98 @@ export const css=`
  #sky output .who{min-width:0}
  #sky .score{font-size:11px}
  #sky :is(nav,.wrist,.peek,.system){top:calc(var(--safeT) + 100px)}
- #sky .wrist,#sky .squad{width:136px}
- #sky .squad{top:calc(var(--safeT) + 190px)}
- #sky .peek{width:calc(50vw - 40px)}
- #sky .system{left:var(--safeL);top:calc(var(--safeT) + 290px);max-height:calc(100% - 420px)}
+ #sky .wrist,#sky .squad{width:169px}
+ #sky .squad{top:calc(var(--safeT) + 206px)}
+ #sky .peek{width:min(42vw,calc(100vw - 196px))}
+ #sky .system{left:var(--safeL);top:calc(var(--safeT) + 326px);max-height:calc(100% - 390px);width:min(300px,100% - 16px)}
 }
 @media(max-width:600px){
- #sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .armory .row button{height:34px}#sky .armory .row{grid-template-columns:1fr}#sky .name b{font-size:11px}
- #sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}
+ #sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .armory .row button{height:40px}#sky .armory .row{grid-template-columns:1fr}#sky .name b{font-size:11px}
+ #sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:calc(100% - 12px);max-width:420px}
  #sky footer button,#sky.testing footer button{width:calc(20% - 4px);min-width:0;padding:0 1px}
- #sky .fcs{grid-template-columns:70px repeat(4,auto);column-gap:9px;padding:5px 8px;font-size:11px}
  #sky .fcs .charge b{font-size:11px}
- #sky :is(strong,.fcs){bottom:calc(var(--safeB) + 102px)}
- #sky.testing :is(strong,.fcs){bottom:calc(var(--safeB) + 152px)}
- #sky :is(.stick,.drop,.pad,.load){bottom:calc(var(--safeB) + 166px)}
- #sky.testing :is(.stick,.drop,.pad,.load){bottom:calc(var(--safeB) + 216px)}
  #sky .grab{bottom:calc(var(--safeB) + 270px)}#sky.testing .grab{bottom:calc(var(--safeB) + 320px)}
  #sky .labopen{bottom:calc(var(--safeB) + 316px)}#sky.testing .labopen{bottom:calc(var(--safeB) + 366px)}
 }
 @media(max-width:430px){#sky output .strip{min-width:60px}#sky .windfrom,#sky .wind small{display:none}}
+
+#sky header button{padding:0 9px}
+#sky .mark::before{content:"";position:absolute;left:50%;top:100%;width:var(--line);height:1px;background:var(--team);opacity:.65;transform-origin:left;transform:rotate(var(--angle))}
+#sky .mark{line-height:13px}
+#sky .mark::after{font-size:9px}
+#sky .mark,#sky .tag,#sky .lock,#sky .tick{pointer-events:none}
+#sky :is(.mark,.tag,.lock,.tick){z-index:0}
+#sky :is(output,footer,strong,.wrist,.squad,.fcs,.peek,nav){z-index:1}
+#sky .armory{z-index:2}
+#sky.packing header{z-index:3}
+#sky :is(.wrist,button):focus-visible{outline:2px solid var(--cyan);outline-offset:-3px}
+#sky .fcs .alert{white-space:normal;line-height:13px}
+#sky .lab{touch-action:pan-y}
+#sky .lab .card .drops button{grid-area:auto;min-width:40px}
+#sky .card{min-width:0}
+#sky .name{flex-wrap:wrap}
+#sky .peek b{overflow-wrap:anywhere}
+#sky .system{grid-auto-rows:minmax(40px,auto);overscroll-behavior:contain}
+#sky aside:not(:empty){top:calc(var(--safeT) + 48px);width:max-content;max-width:40%;box-sizing:border-box;font-size:11px;text-align:center;padding:5px}
+#sky .scan b{top:18%;font-size:13px}
+#sky:has(.peek.drone:not([hidden])) nav{visibility:visible;top:calc(var(--safeT) + 188px)}
+#sky:has(.peek.drone:not([hidden])) nav button:not([data-do=recon]){display:none}
+@media(min-width:601px){
+ #sky footer{max-width:calc(100% - var(--safeL) - var(--safeR) - 280px);justify-content:center}
+ #sky footer button,#sky.testing footer button{min-width:40px;flex:0 1 96px;white-space:normal;line-height:1.05;font-size:10px;padding:0 3px;overflow-wrap:anywhere}
+ #sky.testing footer button{font-size:8px}
+ #sky .fcs{max-width:calc(100% - 320px);font-size:12px;column-gap:9px;grid-template-columns:70px repeat(4,auto)}
+}
+@media(max-width:719px){
+ #sky header{left:50%}
+ #sky aside:not(:empty){top:calc(var(--safeT) + 278px);max-width:88%}
+ #sky .scan b{top:34%}
+ #sky .lab{grid-template-columns:1fr}
+ #sky .lab .top{grid-column:1}
+ #sky .lab .drops{flex-wrap:wrap}
+ #sky .lab .drops small{flex-basis:100%}
+ #sky .lab .card button{padding:0 4px}
+ #sky:has(.peek.drone:not([hidden])) nav{top:calc(var(--safeT) + 220px)}
+}
+@media(max-width:600px){
+ #sky output>div{padding:0 4px;gap:3px}
+ #sky output .who b{font-size:11px}
+ #sky .wind .dial{width:16px;height:16px}
+ #sky output .score{font-size:10px}
+ #sky footer button{font-size:9px;line-height:1.1;white-space:normal;overflow-wrap:anywhere}
+ #sky .fcs{box-sizing:border-box;width:calc(100% - 16px);grid-template-columns:50px 1.6fr 1fr 1fr 1fr;gap:3px;padding:4px;font-size:10px}
+ #sky .fcs small{font-size:9px}
+ #sky .fcs b{white-space:normal}
+ #sky :is(strong,.fcs){bottom:calc(var(--safeB) + 51px)}
+ #sky.testing :is(strong,.fcs){bottom:calc(var(--safeB) + 101px)}
+ #sky :is(.stick,.drop,.pad,.load){bottom:calc(var(--safeB) + 134px)}
+ #sky.testing :is(.stick,.drop,.pad,.load){bottom:calc(var(--safeB) + 184px)}
+ #sky strong{white-space:normal;text-align:center;width:max-content;max-width:85%}
+ #sky .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #sky .top button{padding:0 6px}
+ #sky .card{padding:6px}
+}
+@media(max-width:600px) and (max-height:700px){
+ #sky .grab{bottom:calc(var(--safeB) + 60px)}
+ #sky .labopen{bottom:calc(var(--safeB) + 106px)}
+ #sky.testing .grab{bottom:calc(var(--safeB) + 110px)}
+ #sky.testing .labopen{bottom:calc(var(--safeB) + 156px)}
+ #sky:has(:is(.grab,.labopen):not([hidden])) strong{display:none}
+ #sky:has(.system:not([hidden])) :is(.stick,strong,footer,.labopen,.grab){visibility:hidden}
+ #sky .system{max-height:calc(100% - 346px)}
+ #sky.testing .stick{bottom:calc(var(--safeB) + 124px)}
+}
+@media(max-width:360px){
+ #sky.aiming .wrist{width:124px}
+ #sky.aiming .squad{top:calc(var(--safeT) + 180px);width:83px;grid-template-columns:repeat(2,40px)}
+ #sky.aiming .pad{grid-template-columns:repeat(2,40px);grid-template-rows:repeat(2,40px)}
+ #sky.aiming .pad button{grid-area:auto}
+ #sky.aiming .pad button:nth-child(1){order:2}
+ #sky.aiming .pad button:nth-child(4){order:3}
+ #sky.aiming .load{grid-template-columns:40px 40px}
+}
+@media(prefers-reduced-motion:reduce){
+ #sky *{transition:none!important}
+ #sky .scan{display:none}
+}
 `
