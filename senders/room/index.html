@@ -515,7 +515,7 @@ async function follow(s,i){
    else if(s.pop&&res.status===404){if(!s.gone)unpop(s);return}
    else{if(res.ok&&!s.side&&i>0&&!s.n0&&!s.none){s.none=true;s.syncSwitch();if(S[cur]===s)select(0);if(fit&&!solo)seeAll(true)}
     s.off=res.status===503;tag='';frame(s,null);wait=res.ok?3000:700}
-  }catch{tag='';if(vid===s.vid)anew(s);if(s.paused||shade||s.gone)continue;s.off=true;frame(s,null);wait=1500}
+  }catch{tag='';if(vid===s.vid)anew(s);if(s.paused||shade||s.gone)continue;if(front&&s.n0&&!recovering&&(!controller.signal.aborted||performance.now()-start>=6000))interrupted();s.off=true;frame(s,null);wait=1500}
   finally{clearTimeout(timeout);s.request=null}
   // Measure from request start. Slow links never build a queue of frames.
   const now=performance.now(),hot=now<(s.boost||0)||now-changed<1000
@@ -1247,6 +1247,7 @@ const held=v=>Math.max(0,Math.min(1,v))
 function spot(e,down){const b=room.getBoundingClientRect(),[x,y]=local(e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2)
  $('spot').hidden=false;$('spot').className=down?'down':'';$('spot').style.transform=`translate(${x+room.clientWidth/2}px,${y+room.clientHeight/2}px)`}
 function tell(kind,p,more,slot=S[cur].slot??cur){ // what is held on one screen is let go on that same screen, so holds bring their slot
+ if((recovering||document.hidden)&&kind!=='up'&&kind!=='tabcancel')return
  if(kind!=='move')once=null
  if(kind!=='move'||performance.now()>(S[cur].boost||0)){
   S[cur].boost=performance.now()+1200;S[cur].wake?.()
@@ -1267,19 +1268,60 @@ async function pump(){
     if(e.kind!=='move'||why==='admin'&&performance.now()-told>8000){told=performance.now()
      hint(why==='admin'?'That window runs as administrator, so Windows blocks the mouse there. Start Splice XR as administrator to use it.':'Windows did not accept that here')}}
    else if(!r.ok)throw Error((await r.json().catch(()=>({}))).why||'code '+r.status)}
-  catch(x){const lost='Mouse stopped: '+(x.name==='TimeoutError'||x.name==='TypeError'?'the PC did not answer':x.message)+'.';line.length=0;lostAt=performance.now();for(const h of seen){h.spent=true;dropMouse(h)}if(!locked)hint(lost);if(locked){lock(false);hint(lost)}}}
+  catch(x){interrupted(true);break}}
  sending=false}
 // A call or another app can stop the camera's pictures without a word, and a hidden page may never hear that a finger left.
 function letGo(gone){ // gone: the page is hidden or closing, so let go of touches as well
  if(seen.length){const now=performance.now();seen.forEach(h=>{h.spent=true;release(h,now)});seen=[];two=null;busy=false;show()}
- if(gone&&touch){if(touch.kind==='drag')tell('up',touch.at,null,touch.slot);clearTimeout(touch.timer);touch=null;fingers.clear();$('spot').hidden=true}}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)letGo(true)});addEventListener('pagehide',()=>letGo(true))
+ if(gone){if(touch?.kind==='drag')tell('up',touch.at,null,touch.slot);clearTimeout(touch?.timer);touch=null;fingers.clear();$('spot').hidden=true}}
+const reconnectNote=document.createElement('small')
+reconnectNote.textContent='Reconnecting'
+reconnectNote.style.cssText='position:fixed;top:10%;left:45%;z-index:99999;background:#222;color:white;padding:5px;pointer-events:none'
+reconnectNote.hidden=true;document.body.append(reconnectNote)
+let recovering=false,retryTimer,epoch=0
+function interrupted(lost=false){
+ if(lost)lostAt=performance.now()
+ recovering=true;epoch++;reconnectNote.hidden=false
+ // Preserve queued releases even if their gesture has already disappeared.
+ const releases=line.filter(e=>e.kind==='up'||e.kind==='tabcancel'||e.kind==='tabend')
+ line.length=0
+ for(const e of releases)line.push(e.kind==='tabend'?{...e,kind:'tabcancel'}:e)
+ once=null;again={t:-1e9};window.hideWrist?.();letGo(true)
+ if(lost)line.length=0 // no traffic to /mouse until the watchdog has expired
+ clearTimeout(retryTimer);retryTimer=setTimeout(reconnect,250)
+}
+async function reconnect(){
+ if(!recovering||document.hidden)return
+ const id=epoch
+ if(!sending&&performance.now()-lostAt>=2500){
+  try{
+   const r=await fetch('/',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)})
+   if(id!==epoch)return
+   if(r.ok&&!document.hidden){
+    letGo(true);recovering=false;reconnectNote.hidden=true
+    S.forEach(s=>s.wake?.());resumeCamera();return
+   }
+  }catch{}
+ }
+ if(id===epoch)retryTimer=setTimeout(reconnect,500)
+}
+function wakeRoom(){
+ if(document.hidden)return
+ resumeCamera()
+ if(recovering){clearTimeout(retryTimer);retryTimer=setTimeout(reconnect,0)}
+}
+document.addEventListener('visibilitychange',()=>document.hidden?interrupted():wakeRoom())
+addEventListener('pagehide',()=>interrupted())
+addEventListener('offline',()=>interrupted())
+addEventListener('online',wakeRoom)
+addEventListener('pageshow',wakeRoom)
 setInterval(()=>{
  if(document.hidden||seen.length&&performance.now()-Math.max(...seen.map(h=>h.at))>1000)letGo(document.hidden)
  if(touch?.kind==='drag')tell('move',touch.at,null,touch.slot);for(const h of seen){if(h.mouse?.kind==='drag')tell('move',h.mouse.at,null,h.mouse.slot);if(h.tab)tell('tabstep',h.tab.at,{dx:0},h.tab.slot)}},500) // so the PC knows a still finger is still down
 const mean=()=>{const a=[...fingers.values()],x=a.reduce((n,p)=>n+p.clientX,0)/a.length,y=a.reduce((n,p)=>n+p.clientY,0)/a.length
  return{clientX:x,clientY:y,x,y,d:a.length>1?Math.max(20,Math.hypot(a[0].clientX-a[1].clientX,a[0].clientY-a[1].clientY)):20}}
 function touched(e){
+ if(recovering)return
  if(!locked||!solo||e.target.closest('#apps,#lock,#flip,#modes,#fresh'))return
  e.stopImmediatePropagation();e.preventDefault()
  const p={clientX:e.clientX,clientY:e.clientY}
@@ -1463,21 +1505,41 @@ async function widest(want){
  return got
 }
 async function camOn(want){
- if(stream&&facing===want)return true
+ if(stream&&facing===want&&stream.getVideoTracks()[0]?.readyState==='live')return true
  const old=stream; // Safari runs one camera at a time, so let go of the first before asking for the other
  if(old){old.getVideoTracks()[0].onended=null;old.getTracks().forEach(t=>t.stop());stream=null}
  keep('splice-ask','camera');$('ch').textContent='Waiting for permission. If the page reloads, tap the camera button again.'
  try{
   const got=await widest(want)
   if(stream){got.getTracks().forEach(t=>t.stop());return}
-  stream=got;facing=want;$('nocam').hidden=true;got.getVideoTracks()[0].onended=camOff
+  stream=got;facing=want;$('nocam').hidden=true;got.getVideoTracks()[0].onended=()=>{letGo(true);resumeCamera()}
   $('cam').srcObject=got;camUI();await $('cam').play().catch(()=>{});keep('splice-ask',null)
   $('ch').textContent='Lens in use: '+lens2+'. The picture stays on your phone and is not saved.';return true
  }catch(e){camOff()
   if(e.name!=='NotFoundError')blocked()
   $('ch').textContent=(e.name==='NotFoundError'?'No camera was found on this device.':'The camera is not available here, or was not allowed. '+elsewhere)+' ('+(e.name||'unknown')+')'}
 }
-addEventListener('pagehide',camOff)
+let restarting=false
+let cameraTime=-1
+setInterval(()=>{
+ const time=$('cam').currentTime
+ if(stream&&!document.hidden&&wanted&&time===cameraTime&&stream.getVideoTracks?.()[0]){
+  letGo(true);resumeCamera(true)
+ }
+ cameraTime=time
+},2000)
+async function resumeCamera(stalled=false){
+ if(!stream||document.hidden||restarting)return
+ restarting=true
+ try{
+  const v=$('cam'),track=stream.getVideoTracks?.()[0]
+  if(!track)return
+  if(stalled||track.readyState==='ended'||track.muted){
+   track.stop();await camOn(facing)
+  }else if(v.paused)await v.play().catch(()=>{setTimeout(resumeCamera,1000)})
+ }finally{restarting=false}
+}
+addEventListener('pagehide',e=>{if(!e.persisted)camOff()})
 let sight=null // the view's filter, see STEADY
 function turned(e){
  if(!moving||e.alpha==null)return
@@ -2257,7 +2319,7 @@ if(location.hash==='#hand-replay'){
 function watch(now){
  const v=$('cam')
  let handFrame=false
- if(wanted&&finder&&stream&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&now-lastRun>45){
+ if(!recovering&&!document.hidden&&wanted&&finder&&stream&&v.readyState>=2&&v.videoWidth&&v.currentTime!==lastFrame&&now-lastRun>45){
   handFrame=true;lastRun=now;lastFrame=v.currentTime
   try{const r=finder.detectForVideo(v,now),side=r.handedness||r.handednesses||[]
    r.landmarks.forEach((m,i)=>{m.side=side[i]?.[0];m.world=r.worldLandmarks?.[i]});glowSaw(r.landmarks.length?1:0,now);recordHands?.(r.landmarks,now);readHands(r.landmarks,now)}catch(e){console.warn(e);handsOff();$('hh').textContent='Hand tracking stopped. Tap Use my hands to try again.'}
@@ -2283,7 +2345,7 @@ async function mirror(){
    const a=r.ok?await r.json():{};wait=a.watching?60:2000
    if(a.build&&window.spliceBuild&&a.build!==window.spliceBuild&&$('fresh').hidden){
     if(stream||moving||document.activeElement===$('text'))$('fresh').hidden=false,hint('Update ready. Tap the arrow to load it.') // a reload makes Safari ask for the camera again, so wait for a tap
-    else location.reload()}}catch{wait=3000}}}
+    else location.reload()}}catch{if(!recovering&&!document.hidden)interrupted();wait=3000}}}
 // The live view window reloads itself when this page has been updated on the PC.
 async function stayNew(){const get=()=>fetch('/',{cache:'no-store',signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.text():'').catch(()=>''),was=await get()
  for(;;){await new Promise(f=>setTimeout(f,5000));const now=await get();if(was&&now.endsWith('</html>\n')&&now!==was){location.reload();return}}}
