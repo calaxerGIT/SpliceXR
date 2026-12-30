@@ -81,6 +81,10 @@ def card(wide, high, times, ready, cancel):
     root.title("Splice XR capture test")
     root.geometry(f"{wide}x{high}+0+0")
     root.resizable(False, False)
+    # Windows does not repaint what lies beyond the screen. A bar out there keeps its old colour, and once its bit
+    # changes at picture 1024 every later number reads as an old one: 1024+k as 1023-k. That looked like stale frames.
+    if wide > root.winfo_screenwidth() or high > root.winfo_screenheight():
+        raise SystemExit(f"A {wide}x{high} card does not fit on this {root.winfo_screenwidth()}x{root.winfo_screenheight()} screen")
     canvas = tk.Canvas(root, highlightthickness=0, background="#253858")
     canvas.pack(fill="both", expand=True)
     tile = canvas.create_rectangle(0, 0, 1, 1, outline="", fill="#6195aa")

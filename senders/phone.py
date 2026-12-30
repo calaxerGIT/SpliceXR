@@ -39,6 +39,7 @@ from server import Demand, Handler, server  # noqa: E402
 from splicesend import cli  # noqa: E402
 from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E402
 from splicesend.friends import Friends  # noqa: E402
+from splicesend import halo  # noqa: E402
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
@@ -264,10 +265,12 @@ class Phone(Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceFriends={json.dumps(self.server.friends is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceVideo={json.dumps(self.server.video is not None)};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceFriends={json.dumps(self.server.friends is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceVideo={json.dumps(self.server.video is not None)};window.spliceHalo={json.dumps(halo.VERSION if self.server.halo else None)};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
+        if self.path == "/halo/tracking.js":
+            return self.reply((ROOM / "tracking.js").read_bytes(), 200, "text/javascript")
         if self.path == "/speed":
             return self.reply(json.dumps(self.server.speed.now()).encode())
         if self.path.startswith("/hands/") and self.path[7:] in TYPES:
@@ -318,7 +321,7 @@ class Phone(Handler):
         """For a page that asks for several pictures at once, so that the way there and back does not
         limit how many arrive. Each picture is handed out once, and a request waits a moment for one."""
         viewer, tier = self.headers["X-Splice-Viewer"], self.headers.get("X-Five-Quality")
-        if not re.fullmatch(r"[a-z0-9]{6,20}", viewer) or tier not in ("full", "swift"):
+        if not re.fullmatch(r"[a-z0-9]{6,20}", viewer) or tier not in ("full", "swift", "mobile", "economy"):
             return self.reply(status=400)
         self.wanted(slot)
         with self.server.desk.lock:
@@ -440,7 +443,7 @@ class Phone(Handler):
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
                 (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip") or
                 (self.server.friends and self.path == "/friends") or (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer") or
-                (self.server.video and self.path == "/video")):
+                (self.server.video and self.path == "/video") or (self.server.halo and self.path.startswith(halo.PREFIX))):
             why = "this was not allowed on the PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -450,7 +453,11 @@ class Phone(Handler):
             why = "the page is from before the last restart, so reload it"
         if why:
             log and log.note("refused", why, 5)
+            if self.path.startswith(halo.PREFIX):
+                return self.reply(json.dumps(halo.problem("forbidden", why)[1]).encode(), 403)
             return self.reply(json.dumps({"why": why}).encode(), 403)
+        if self.path.startswith(halo.PREFIX):
+            return halo.handle(self, self.path)
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size <= {"/clip": 6 * LONGEST + 64, "/video": 20000}.get(self.path, 512):
@@ -558,6 +565,11 @@ class Phone(Handler):
             slot = e["slot"]
             if type(slot) is not int:
                 raise ValueError
+            viewer = self.headers.get("X-Splice-Viewer")
+            if viewer and self.server.halo and (why := self.server.halo.lease.refuses(viewer, slot, self.headers.get("X-Splice-Hand"))):
+                return self.reply(json.dumps({"why": "That panel is not selected.", "code": why}).encode(), 409)
+            if self.server.halo:
+                self.server.halo.assist.owner_moved()
             if e["kind"] in SWITCH:
                 done = self.server.mouse.switch(e["kind"], e.get("dx", 0))
             else:
@@ -620,7 +632,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = srv.video = None
+    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = srv.video = srv.halo = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -697,6 +709,8 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
             except OSError as e:
                 print(f"No sound: {e}")
     srv.video = video_for(srv, status, sources) if video and mouse else None     # the page's token comes with control
+    if mouse:
+        srv.halo = halo.Halo(srv)
     srv.speed._path, srv.speed.sources = HERE / "speed-log.txt", list(sources)
     srv.speed.start()
     threading.Thread(target=srv.serve_forever, daemon=True).start()

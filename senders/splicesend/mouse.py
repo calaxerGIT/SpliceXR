@@ -148,7 +148,7 @@ class Mouse:
         self._screens, self._monitors, self._pointer = dict(screens), monitors, pointer
         self._lock, self._windows = threading.Lock(), dict(windows or {})
         self.admin = getattr(pointer, "admin", False)
-        self._sent, self._alt = None, False
+        self._sent, self._alt, self._frozen = None, False, False
         self._held, self._news, self._found, self._at = False, 0, {}, -1e9
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -164,6 +164,14 @@ class Mouse:
     def nudge(self):
         with self._lock:
             return self._pointer.nudge()
+
+    def freeze(self, on):
+        """While a question to the person at the PC is open, nothing from the phone moves, clicks or switches."""
+        with self._lock:
+            if on:
+                self._let_go()
+                self._release_alt(True)
+            self._frozen = bool(on)
 
     def _place(self, slot, x, y):
         if slot in self._windows:
@@ -184,6 +192,8 @@ class Mouse:
         if not all(type(v) is int and abs(v) <= 2400 for v in (dx, dy)):
             raise ValueError
         with self._lock:
+            if self._frozen:
+                return False
             spot = self._place(slot, x, y)
             if spot is None:
                 self._let_go()
@@ -216,6 +226,8 @@ class Mouse:
             raise ValueError
         tab = [(_TAB, True), (_TAB, False)]
         with self._lock:
+            if self._frozen:
+                return False
             self._news, self._sent = time.monotonic(), None
             if kind == "tabstart":
                 self._let_go()

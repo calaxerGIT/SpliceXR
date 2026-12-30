@@ -63,6 +63,11 @@ class Feed:
             self.asked = time.monotonic()
             return self._now[1:] if self._now and self._now[0] > self.asked else None
 
+    def fresh(self):
+        """Whether there is a picture now. Unlike latest() this does not count as somebody watching."""
+        with self._lock:
+            return bool(self._now and self._now[0] > time.monotonic())
+
     def watched(self):
         return not self._closed and time.monotonic() - self.asked < LOOKING
 

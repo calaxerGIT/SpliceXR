@@ -63,6 +63,22 @@ class Desktop(ProgramWindow):
         self.paths[code(text.value)] = text.value
         return code(text.value)
 
+    def aumid(self, hwnd, pid):
+        """Windows' id for the app behind a window, if it has one. Only for matching on this PC."""
+        inner, own = self._u.FindWindowExW(hwnd, None, "Windows.UI.Core.CoreWindow", None), wintypes.DWORD(pid)
+        if inner:        # a Store app sits inside a frame that belongs to Windows
+            self._u.GetWindowThreadProcessId(inner, ctypes.byref(own))
+        ask = self._k.GetApplicationUserModelId
+        ask.argtypes, ask.restype = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_uint32), wintypes.LPWSTR], wintypes.LONG
+        process = self._k.OpenProcess(0x1000, False, own.value)
+        if not process:
+            return None
+        text, size = ctypes.create_unicode_buffer(256), ctypes.c_uint32(256)
+        try:
+            return text.value if ask(process, ctypes.byref(size), text) == 0 else None
+        finally:
+            self._k.CloseHandle(process)
+
     def _all(self):
         handles = []
         self._u.EnumWindows(self._u._each(lambda h, _: handles.append(h) or True), 0)

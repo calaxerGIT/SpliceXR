@@ -42,6 +42,15 @@ class CaptureTest(unittest.TestCase):
         self.assertIsNone(marker(bytes([255])*900*300*4, 900, 300))
         self.assertIsNone(marker(b"", 900, 300))
 
+    def test_a_bar_that_is_not_repainted_reads_as_an_old_picture(self):
+        """Why the card has to fit on the screen."""
+        def shown(n, stuck=0):
+            code = (((n ^ (n >> 1)) & ~stuck) << 1) | 1
+            row = b"".join((b"\xff" if code & (1 << (x*(BITS+2)//720)) else b"\0")*4 for x in range(720))
+            return marker(row*300, 720, 300)
+        self.assertEqual([shown(n) for n in (1023, 1024, 1188)], [1023, 1024, 1188])
+        self.assertEqual([shown(n, 1 << 10) for n in (1023, 1024, 1029, 1188)], [1023, 1023, 1018, 859])
+
     def test_metrics(self):
         result = report([0, 1, 1.25, 1.5, 1.75, 2],
                         [(0, .9), (1, 1.01), (1, 1.02), (None, 1.3), (3, 1.52), (5, 2)], 1, 2)
