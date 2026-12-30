@@ -4,6 +4,9 @@ name: halo backend
 on:
   push:
     branches: [claude/halo-backend]
+concurrency:
+  group: halo-backend
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -23,6 +26,7 @@ jobs:
         env:
           PYTHONPATH: .;tests
       - run: node tests/check_tracking.cjs --bench
+      - run: node tests/check_bridge.cjs
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
