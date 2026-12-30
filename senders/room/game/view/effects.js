@@ -133,7 +133,8 @@ export function effects(scene, table, calm) {
 }
 
 // Quality steps, best first: [level, pixel ratio]. It only ever goes down, so it cannot swing back and forth.
-export const STEPS=[['high',1.5],['high',1.25],['medium',1.25],['medium',1],['low',1],['low',.75]]
+// Automatic quality begins at medium. High is there for whoever picks it.
+export const STEPS=[['high',1.5],['high',1.25],['medium',1.25],['medium',1],['low',1],['low',.75]], BEGIN=2
 /** Fed once a second with the frame rate. Returns the new step when it lowers the quality, or null. */
 export function governor(step=0) {
   let slow=0, wait=2, before=0, useless=0

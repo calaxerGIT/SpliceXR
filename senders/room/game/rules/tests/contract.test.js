@@ -6,7 +6,7 @@ import {createGame, command, step, preview, snapshot, restore} from "../index.js
 const FIELDS = {baseHit: ["team", "amount", "health", "x", "y", "z"], station: ["what", "station", "weapon", "id", "x", "y", "z", "rounds"], wood: ["id", "kind", "state", "x", "y", "z"],
   turnStarted: ["id", "team", "turn", "wind", "seconds", "walk"], fired: ["id", "shot", "weapon", "x", "y", "z", "vx", "vy", "vz"],
   exploded: ["shot", "weapon", "x", "y", "z", "radius"], terrainChanged: ["chunks", "carve"], damaged: ["id", "amount", "health", "cause"],
-  died: ["id", "cause"], jet: ["id", "x", "y", "z", "left"], gameOver: ["winner", "nuke"], lab: ["team", "id", "name"], researched: ["id", "team", "name", "step", "of"]}
+  died: ["id", "cause"], jet: ["id", "x", "y", "z", "left"], gameOver: ["winner", "nuke"], lab: ["team", "id", "name"], package: ["id", "name", "x", "y", "z"], researched: ["id", "team", "name", "step", "of"]}
 test("the contract", () => {
   const game = createGame({seed: 7, teams: [{name: "One"}, {name: "Two"}]})
   assert.deepEqual(game.units.map(u => [u.id, u.team, u.health, u.alive]), [["a1", 0, 100, true], ["a2", 0, 100, true], ["b1", 1, 100, true], ["b2", 1, 100, true]])
@@ -27,6 +27,7 @@ test("the contract", () => {
   run(60)
   assert.ok(seen.get("moved"))
   const {x, y, z} = game.units[0], places = [2, -2, 3, -3].flatMap(a => [{x: x+a, y, z}, {x, y, z: z+a}])
+  game.units[0].jets = 2
   assert.ok(places.some(p => command(game, {type: "jet", id: "a1", ...p}).ok))
   run(120)
   assert.equal(seen.get("jet"), 1)

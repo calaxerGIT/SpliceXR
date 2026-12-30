@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import {createGame, command, step, preview, snapshot, restore} from "../index.js"
 import {carve, groundBelow, inside} from "../terrain.js"
 import {atan2, cos, sin} from "../math.js"
+import {JET} from "../settings.js"
 import {act, flat, lab, nextTurn, only, TEAMS, unit, until} from "./helpers.js"
 
 const text = game => JSON.stringify(snapshot(game))
@@ -62,13 +63,27 @@ test("walking stops before a deep drop, at a wall and at other units, but climbs
   const go = (solid, places = {}) => { const g = lab(solid, places); act(g, "walk", {x: 0, z: 0}); until(g, h => !h.target && !h.climb && !unit(h, "a1").hop); return unit(g, "a1") }
   const cliff = go((x, y) => Math.min(10-y, -17-x))
   assert.ok(cliff.x > -18 && cliff.x < -16.8 && cliff.y > 9.8, "cliff")
-  const wall = go((x, y) => Math.max(10-y, Math.min(14-y, x+17)))
+  const wall = go((x, y) => Math.max(10-y, Math.min(16-y, x+17)))
   assert.ok(wall.x < -16.9 && wall.y < 10.3, `wall ${wall.x} ${wall.y}`)
   assert.ok(go(flat(10), {a2: [-17, 0]}).x < -17.7, "unit")
   const ledge = go((x, y) => Math.max(10-y, Math.min(11-y, x+17)))
   assert.ok(ledge.x > -15 && Math.abs(ledge.y-11) < .1, `ledge ${ledge.x} ${ledge.y}`)
   const hop = go((x, y) => Math.max(10-y, Math.min(12-y, -17-x)))
   assert.ok(hop.x > -15 && Math.abs(hop.y-10) < .1 && hop.health === 100, `hop ${hop.x} ${hop.y}`)
+})
+
+test("operators climb walls of up to 4.8 m, which costs steps, and a route goes over them", () => {
+  const cliff = (x, y) => Math.max(10-y, Math.min(14-y, x+17)), game = lab(cliff), u = unit(game, "a1")
+  assert.ok(act(game, "walk", {x: -14, y: 14, z: 0}).ok)
+  let slow = 0
+  until(game, g => { slow += g.climb ? 1 : 0; return !g.target && !g.climb && !u.hop })
+  assert.ok(Math.abs(u.y-14) < .1 && u.x > -16 && u.health === 100, `${u.x} ${u.y}`)
+  assert.ok(slow > 120 && game.walkLeft < .1, `${slow} steps, ${game.walkLeft} m left`)
+  const tired = lab(cliff), v = unit(tired, "a1")
+  tired.walkLeft = 5
+  act(tired, "walk", {x: -14, y: 14, z: 0})
+  until(tired, g => !g.target && !g.climb)
+  assert.ok(v.y < 10.3, "too tired to climb")
 })
 
 test("a rocket leaves a round crater and names exactly the chunks to redraw", () => {
@@ -264,6 +279,8 @@ test("a tapped place on another level is reached along the ramps", () => {
 
 test("the jet pack flies to a high ledge, once a turn and twice a game, and never through a roof", () => {
   const game = lab((x, y) => Math.max(10-y, Math.min(17-y, y-15, x+16))), u = unit(game, "a1")
+  assert.equal(act(game, "jet", {x: -13, y: 17, z: 0}).reason, "no-jet")
+  Object.assign(u, {jets: JET.flights, kit: {arms: 0, jet: 1}})
   assert.equal(act(game, "jet", {x: -12, y: NaN, z: 0}).reason, "bad-command")
   assert.equal(act(game, "jet", {x: 20, y: 10, z: 5}).reason, "too-far")
   assert.equal(act(game, "jet", {x: -12, y: 25, z: 0}).reason, "no-footing")
@@ -286,6 +303,7 @@ test("the jet pack flies to a high ledge, once a turn and twice a game, and neve
 
 test("a turn that ends in the air drops the unit from there, and restore works in flight", () => {
   const game = lab(flat(10)), u = unit(game, "a1")
+  u.jets = JET.flights
   u.peak = 30                                  // an old height must not count
   assert.ok(act(game, "jet", {x: -12, y: 10, z: 0}).ok)
   for (let n = 0; n < 40; n++) step(game)

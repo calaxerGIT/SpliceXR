@@ -1,9 +1,37 @@
 // Finding a way on foot, and a clear line for the jet pack. Both only read the ground.
 import {groundBelow, inside, outward} from "./terrain.js"
-import {BODY, JET, WALK} from "./settings.js"
+import {BODY, CLIMB, JET, WALK} from "./settings.js"
 
 const R = BODY.radius, STEP = .25, LIFT = .6, MOST = 6000
 const clear = (t, x, y, z) => inside(t, x, y+.9, z) <= 0 && inside(t, x, y+1.4, z) <= 0
+
+/** The edge a unit can pull itself up to from here in the direction (ax, az): {x, y, z, cost}, or null. */
+export function edge(t, x, y, z, ax, az) {
+  for (const far of [.6, .9, 1.2]) {
+    const cx = x+ax*far, cz = z+az*far, top = groundBelow(t, cx, cz, y+CLIMB.reach+.1, CLIMB.reach)
+    if (top === null || top <= y+.1 || !clear(t, cx, top, cz)) continue
+    if (top-y > CLIMB.step && outward(t, cx, top, cz).y < .55) continue               // nothing to stand on up there
+    let free = true
+    for (let up = y; free && up < top+.4; up += .4) free = clear(t, x, Math.min(up, top), z)
+    if (free) return {x: cx, y: top, z: cz, cost: Math.max(.6, (top-y > CLIMB.step ? CLIMB.cost : 0)*(top-y))}
+  }
+  return null
+}
+
+/** Like line, but climbs what is in the way. Returns {y, cost}, or null. */
+function scramble(t, x, y, z, tx, tz, others) {
+  const dx = tx-x, dz = tz-z, far = Math.sqrt(dx*dx + dz*dz), ax = dx/far, az = dz/far
+  for (let gone = 0; gone < far-.6; gone += STEP) {                // walk up to the wall, then pull up
+    const px = x+ax*gone, pz = z+az*gone, at = gone ? line(t, x, y, z, px, pz, others) : y
+    if (at === null) return null
+    if (gone+STEP < far && line(t, px, at, pz, px+ax*STEP, pz+az*STEP) !== null) continue
+    const e = edge(t, px, at, pz, ax, az)
+    if (!e || Math.sqrt((e.x-x)**2 + (e.z-z)**2) > far) return null
+    const end = Math.sqrt((e.x-tx)**2 + (e.z-tz)**2) < .01 ? e.y : line(t, e.x, e.y, e.z, tx, tz, others)
+    return end === null ? null : {y: end, cost: far+e.cost}
+  }
+  return null
+}
 
 /** Walks a straight line in the mind. Returns the height at its end, or null where legs cannot go. */
 function line(t, x, y, z, tx, tz, others = []) {
@@ -59,6 +87,13 @@ function search(t, u, goal, others) {
     return top
   }
   best.set(key(start), 0)
+  const offer = next => {
+    const id = key(next)
+    if (best.has(id) && best.get(id) <= next.cost) return
+    best.set(id, next.cost)
+    next.sum = next.cost+guess(next.x, next.z)
+    push(next)
+  }
   for (let seen = 0; heap.length && seen < MOST; seen++) {
     const p = pop()
     if (best.get(key(p)) < p.cost) continue
@@ -70,11 +105,11 @@ function search(t, u, goal, others) {
       if (!a && !c) continue
       const i = p.i+a, k = p.k+c, x = u.x+i, z = u.z+k
       const y = line(t, p.x, p.y, p.z, x, z, others)
-      if (y === null) continue
-      const cost = p.cost+Math.sqrt(a*a + c*c), next = {i, k, x, y, z, cost, sum: cost+guess(x, z), back: p}, id = key(next)
-      if (best.has(id) && best.get(id) <= cost) continue
-      best.set(id, cost)
-      push(next)
+      if (y !== null) { offer({i, k, x, y, z, cost: p.cost+Math.sqrt(a*a + c*c), back: p}); continue }
+      for (const n of a && c ? [1] : [1, 2]) {                 // a wall in the way: over it, if it can be climbed
+        const q = {i: p.i+a*n, k: p.k+c*n, x: u.x+p.i+a*n, z: u.z+p.k+c*n, back: p}, up = scramble(t, p.x, p.y, p.z, q.x, q.z, others)
+        if (up) { offer({...q, y: up.y, cost: p.cost+up.cost}); break }
+      }
     }
   }
   return null

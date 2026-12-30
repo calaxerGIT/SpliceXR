@@ -13,7 +13,7 @@ without changing power. Slide up for a downward shot. Return to the starting
 point to cancel, or release to fire. The distance beside the angle is the
 horizontal range to the end of the preview.
 
-**Jet pack** arms a flight: tap where to land. Each soldier has two a game, one a turn. Tap ground without it to walk there.
+**Jet pack** arms a flight: tap where to land. A soldier gets it in a care package once it is researched: two flights, one a turn. Tap ground without it to walk there, or tap the **wrist map**. The operator finds a way, climbs walls of up to 4.8 m on it, and stops when the steps run out.
 
 **Armory** opens before each game, and the game waits for it. Rocket and mortar are always packed. Pick two more. A finished
 game pays a point for each health taken, 25 for each soldier and 50 for a win. Points unlock flak, pulse and drone, and

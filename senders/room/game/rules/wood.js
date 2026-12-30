@@ -3,10 +3,10 @@ import {groundBelow} from "./terrain.js"
 import {random} from "./math.js"
 import {FIRE} from "./settings.js"
 
-/** Six trees and up to 26 bushes, clear of paths, blocks, arches, the road and each other. */
+/** Six trees and up to 26 bushes, clear of paths, blocks, outcrops, the road and each other. */
 export function plant(t, seed, keep) {
   const p = t.plan, r = {rng: seed | 0}, wood = [], flat = (a, b) => Math.sqrt((a[0]-b[0])**2 + (a[1]-b[1])**2)
-  const taken = [...p.blocks, ...p.posts, ...p.bases, ...p.bases.map(b => ({x: b.x, z: b.z+2})), ...p.bases.map(b => ({x: b.x, z: b.z-2})), ...keep, ...p.arches.flatMap(a => [{x: a.x, z: a.z-3.5}, {x: a.x, z: a.z+3.5}])].map(o => [o.x, o.z])
+  const taken = [...p.blocks, ...p.posts, ...p.bases, ...p.bases.map(b => ({x: b.x, z: b.z+2})), ...p.bases.map(b => ({x: b.x, z: b.z-2})), ...keep, ...p.outcrops.flatMap(a => [{x: a.x, z: a.z-3.5}, {x: a.x, z: a.z+3.5}])].map(o => [o.x, o.z])
   let trees = 0
   for (let n = 0; n < 3000 && wood.length < 32; n++) {
     const x = (random(r)*2-1)*38, z = (random(r)*2-1)*23, tree = trees < 6 && n < 1600, room = tree ? 1.7 : .8, y = groundBelow(t, x, z, 31, 31)

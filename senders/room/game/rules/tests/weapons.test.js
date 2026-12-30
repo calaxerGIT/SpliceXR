@@ -1,9 +1,9 @@
 // The big weapons, the newer hand weapons, collapse and fire.
 import test from "node:test"
 import assert from "node:assert/strict"
-import {createGame, preview, restore, snapshot, step} from "../index.js"
+import {createGame, preview, restore, snapshot, step, stray} from "../index.js"
 import {inside} from "../terrain.js"
-import {BASE, TECH, WEAPONS} from "../settings.js"
+import {BASE, CALM, JET, TECH, WEAPONS, spec} from "../settings.js"
 import {strength} from "../shots.js"
 import {TEAMS, act, flat, lab, nextTurn, only, unit, until} from "./helpers.js"
 
@@ -80,7 +80,7 @@ test("loadouts: what is packed, how strong it is, and what a team earns", () => 
   assert.deepEqual(game.teams[0].loadout, {rocket: 3, mortar: 1, pulse: 2})
   assert.equal(act(game, "weapon", {name: "digger"}).reason, "not-packed")
   assert.ok(act(game, "weapon", {name: "pulse"}).ok && act(game, "weapon", {name: "mortar"}).ok)
-  for (const loadout of [{siege: 1}, {flak: 4}, {flak: 0}, {flak: 1.5}, {toString: 1}, {flak: 1, pulse: 1, digger: 1}, null, 3]) assert.throws(() => createGame({seed: 1, teams: [{name: "One", loadout}, {name: "Two"}]}))
+  for (const loadout of [{flak: 4}, {flak: 0}, {flak: 1.5}, {toString: 1}, {flak: 1, pulse: 1, digger: 1}, null, 3]) assert.throws(() => createGame({seed: 1, teams: [{name: "One", loadout}, {name: "Two"}]}))
   const harm = loadout => {
     const g = lab(flat(10), {b1: [-14, 0], b2: [20, -10]}, {teams: [{name: "One", loadout}, {name: "Two"}]})
     g.wood = []
@@ -140,10 +140,27 @@ test("one operator stays at the base to research while the others play, and the 
   for (let n = 1; n < TECH.walls.turns; n++) { seen.add(game.active); round() }
   assert.equal(b.health, BASE.health+TECH.walls.health)
   assert.ok(work("arms").ok && game.phase === "aim", "a new subject costs nothing")
-  const before = strength(game.teams[0], "siege").damage
+  const before = strength(game, unit(game, "a2"), "siege").damage
+  // Finished work reaches one operator at a time, in a care package sent from the base.
+  const send = (to, name) => act(game, "package", {to, name}).reason
+  assert.deepEqual([send("a2", "arms"), send("a2", "walls"), send("b1", "arms")], ["not-researched", "bad-command", "unknown-unit"])
+  while (game.teams[0].tech.arms < 2) { seen.add(game.active); round() }
+  assert.equal(strength(game, unit(game, "a2"), "siege").damage, before)
+  assert.deepEqual([send("a2", "arms"), send("a2", "arms"), send("a3", "arms"), game.phase], ["", "one-a-round", "", "aim"])
+  assert.deepEqual([unit(game, "a2").kit.arms, unit(game, "a3").kit.arms, unit(game, "a1").kit.arms], [1, 1, 0])
+  round()
+  assert.deepEqual([send("a2", "arms"), send("a2", "arms")], ["", "has-it"])
+  assert.ok(work("jet").ok)
+  while (!game.teams[0].tech.jet) { seen.add(game.active); round() }
+  assert.equal(unit(game, "a3").jets, 0)
+  assert.deepEqual([send("a3", "jet"), unit(game, "a3").jets], ["", JET.flights])
+  const away = {x: me.x, z: me.z}
+  Object.assign(me, {x: 6, y: 14, z: 0})
+  assert.equal(send("a2", "jet"), "not-at-base")
+  Object.assign(me, {...away, y: b.y})
   while (game.phase !== "over") { seen.add(game.active); round(); assert.ok(game.turn < 80) }
   assert.ok(!seen.has("a1") && seen.has("a2") && seen.has("a3"), "the researcher takes no turns")
-  assert.ok(strength(game.teams[0], "siege").damage > before)
+  assert.ok(strength(game, unit(game, "a2"), "siege").damage > before)
   assert.deepEqual([game.winner, game.teams[0].tech.nuke], [0, TECH.nuke.steps])
 
   const other = createGame({seed: 4, teams: TEAMS, size: 2}), home = other.bases[0]
@@ -208,4 +225,70 @@ test("maps come with big weapons and wood, the same after a snapshot", () => {
     const again = restore(JSON.parse(JSON.stringify(snapshot(game))))
     assert.deepEqual([again.stations, again.wood], [game.stations, game.wood])
   }
+})
+
+test("twelve weapons, each with three tiers that change what it does", () => {
+  assert.equal(Object.keys(WEAPONS).length, 12)
+  const kinds = new Set()
+  for (const name of Object.keys(WEAPONS)) for (const tier of [1, 2, 3]) kinds.add(JSON.stringify(spec(name, tier)))
+  assert.equal(kinds.size, 36)
+  const {siege, ...rest} = createGame({seed: 1, teams: [{name: "One", loadout: {seeker: 3, siege: 2}}, {name: "Two"}]}).teams[0].loadout
+  assert.deepEqual([siege, rest], [2, {rocket: 1, mortar: 1, seeker: 3}])
+  const shoot = (weapon, tier, places, fire, set = () => {}) => {
+    const g = lab(flat(10), places, {teams: [{name: "One", loadout: {[weapon]: tier}}, {name: "Two"}]})
+    set(g)
+    assert.ok(act(g, "weapon", {name: weapon}).ok)
+    assert.ok(act(g, "fire", {yaw: Math.PI/2, pitch: .8, power: .7, ...fire}).ok)
+    const events = [...step(g), ...until(g, h => h.phase === "aim" || h.phase === "over")]
+    return {g, events, boom: only(events, "exploded")}
+  }
+  const away = {b1: [15, 15], b2: [20, -15]}
+  assert.equal(shoot("flak", 1, away).boom.length, 1)
+  assert.equal(shoot("flak", 3, away).boom.length, 3)
+  assert.equal(shoot("mortar", 3, away).boom.length, 2)
+  const plain = shoot("rocket", 1, away).boom[0], land = shoot("seeker", 1, away).boom[0], foe = {b1: [land.x+1, 5], b2: [20, -15]}
+  assert.ok(Math.abs(plain.z) < 1)
+  const past = shoot("seeker", 1, foe).boom[0], sharp = shoot("seeker", 3, foe).boom[0]
+  assert.ok(past.z > land.z+.5 && sharp.z >= past.z, `a seeker turns to an enemy: ${land.z} ${past.z} ${sharp.z}`)
+  const hot = shoot("thermite", 1, {b1: [shoot("thermite", 1, away).boom[0].x, 1], b2: [20, -15]})
+  assert.ok(only(hot.events, "damaged").some(e => e.id === "b1" && e.cause === "fire") && unit(hot.g, "b1").ablaze === 1)
+})
+
+test("taking time pays: a steady shot follows the aim line, a rushed one strays, and a dug-in operator suffers less", () => {
+  const fire = {yaw: Math.PI/2, pitch: .8, power: .7}
+  const off = set => {
+    const g = lab(flat(10)), u = unit(g, "a1")
+    set(g, u)
+    const line = preview(g, {id: "a1", ...fire}).at(-1)
+    act(g, "fire", fire)
+    const [boom] = only(until(g, h => h.phase === "aim"), "exploded")
+    return [stray(g, u), Math.hypot(boom.x-line.x, boom.z-line.z)]
+  }
+  const steady = off(() => {}), rushed = off(g => { g.walkLeft = 5 })
+  assert.ok(steady[1] < .01 && rushed[1] > .05 && rushed[1] < 1.5, `${steady} ${rushed}`)
+  const g = lab(flat(10), {b1: [-14, 0], b2: [20, -10]}), u = unit(g, "a1")
+  assert.equal(stray(g, u), 0)
+  g.walkLeft = 5
+  assert.equal(stray(g, u), CALM.stray)
+  u.waited = true
+  assert.equal(stray(g, u), CALM.stray/2)
+  const harm = dug => {
+    const g = lab(flat(10), {b1: [-14, 0], b2: [20, -10]}), at = unit(g, "b1")
+    at.dug = dug
+    act(g, "fire", {yaw: Math.PI/2, pitch: 0, power: .6})
+    until(g, h => h.phase === "settle")
+    return 100-at.health
+  }
+  assert.ok(harm(true) < harm(false)*.75, "dug in")
+  const quiet = lab(flat(10))
+  act(quiet, "endTurn"); nextTurn(quiet)
+  assert.ok(unit(quiet, "a1").dug)
+  while (quiet.active !== "a1") { act(quiet, "endTurn"); nextTurn(quiet) }
+  assert.ok(!unit(quiet, "a1").dug && unit(quiet, "a1").waited)
+})
+
+test("a test game has everything unlocked for both teams", () => {
+  const game = createGame({seed: 2, size: 1, test: true})
+  assert.ok(game.teams.every(t => Object.keys(WEAPONS).every(n => t.loadout[n] === 3) && !t.computer))
+  assert.ok(game.units.every(u => u.jets === JET.flights && u.kit.arms === 2 && u.kit.jet))
 })

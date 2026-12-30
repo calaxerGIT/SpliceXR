@@ -61,7 +61,7 @@ with sync_playwright() as p:
       if(kept().picks.join()!=='grenade,digger')throw Error(kept().picks)
       $('[data-pick=pulse]').click();$('.start').click();await wait()
       const packed=Object.keys(v.state.teams[0].loadout).join(), shown=[...document.querySelectorAll('#sky footer button:not([hidden])')].map(b=>b.dataset.weapon).join()
-      if(packed!=='rocket,mortar,pulse,digger'||shown!==packed||!v.state.tick)throw Error(packed+' '+shown)
+      if(packed!=='rocket,mortar,pulse,digger,siege,salvo,rail'||shown!=='rocket,mortar,pulse,digger'||!v.state.tick)throw Error(packed+' '+shown)
       return packed
     }"""))
     page.wait_for_timeout(700)
@@ -91,15 +91,15 @@ with sync_playwright() as p:
     # The base: all kinds of pieces on both islands, and one breaks off when the ground that holds it goes, only once.
     print("base", page.evaluate("""()=>{
       const all=v.fort.spots, kinds=new Set(all.map(s=>s.kind)), wall=all.find(s=>s.kind==='wall'&&s.at.x>0)
-      if(kinds.size!==12||all.filter(s=>s.at.x<0).length<30||all.filter(s=>s.at.x>0).length<30)throw Error([...kinds]+' '+all.length)
+      if(kinds.size!==9||all.filter(s=>s.at.x<0).length<18||all.filter(s=>s.at.x>0).length<18)throw Error([...kinds]+' '+all.length)
       const [x,y,z]=wall.hold, first=v.crater({x,y,z,radius:2}), again=v.crater({x,y,z,radius:2})
       if(!first.lost.includes('wall')||!wall.lost||again.lost.length)throw Error(JSON.stringify([first.lost,again.lost]))
       // Nothing may look like cover that is not there: whatever a shot can meet above the paths has ground behind it.
-      for(const s of all)if(['stone','barrier'].includes(s.kind)&&!s.lost&&!v.land.solid(...s.hold))throw Error(s.kind+' without ground')
+      for(const s of all)if(s.kind==='barrier'&&!s.lost&&!v.land.solid(...s.hold))throw Error(s.kind+' without ground')
       return {pieces:all.length,lost:first.lost,calls:v.renderer.info.render.calls,triangles:v.renderer.info.render.triangles}
     }"""))
 
-    for level, kind in (("low", "MeshLambertMaterial"), ("medium", "MeshStandardMaterial"), ("high", "MeshStandardMaterial")):
+    for level, kind in (("low", "MeshLambertMaterial"), ("medium", "MeshLambertMaterial"), ("high", "MeshStandardMaterial")):
         page.evaluate("q=>v.setLook(q)", level)
         page.wait_for_timeout(1500)
         assert page.evaluate("v.tier") == level and page.evaluate("[...v.land.meshes.values()][0].material.type") == kind

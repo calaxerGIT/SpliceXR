@@ -23,5 +23,6 @@ export function ready(game, u, name) {
 /** Where a unit's shots start: itself, or its big weapon wherever that stands. */
 export function gun(game, u, weapon = u.weapon) {
   const s = WEAPONS[weapon].station && stationOf(game, u)
-  return s ? {...u, weapon, x: s.x, y: s.y+.25, z: s.z} : {...u, weapon}
+  const tier = game.teams[u.team].loadout[weapon] ?? 1
+  return s ? {...u, weapon, tier, x: s.x, y: s.y+.25, z: s.z} : {...u, weapon, tier}
 }

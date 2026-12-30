@@ -27,7 +27,7 @@ const blend = p => { p = clamp(p, 0, 1); return p*p*(3-2*p) }
 const luck = (seed, k) => clamp(noise(seed | 0)(k*7+.5, 400, .5)*1.4, -1, 1)
 
 /** Where everything on a map stands, from its seed alone. One side is described with u away from the middle, and the other
-    is its mirror image. Lists are in world metres, for the page: {paths: [[x, y, z], …], road, arches, blocks, rocks}. */
+    is its mirror image. Lists are in world metres, for the page: {paths: [[x, y, z], …], road, outcrops, blocks, rocks}. */
 export function layout(seed) {
   const at = k => luck(seed, k), flip = at(1) < 0 ? -1 : 1, g = MAP.ground+.3*at(2), m = MAP.middle+.4*at(3), top = MAP.upper+.4*at(4), far = MAP.outer+.3*at(14), low = MAP.valley+.2*at(5)
   const pipe = 17+1.4*at(6), arch = {u: 12+at(7), v: 1.5, y: g, radius: 3.1, turn: .12*at(8)}
@@ -50,7 +50,7 @@ export function layout(seed) {
   return {seed, flip, low, decks, ways, pipe, arch, bridge: [7.5, g, 2.2],
     paths: [...[-1, 1].flatMap(side => [...ways, ...flat].map(p => p.map(world(side)))), [[-7.5, g, 2.2*flip], [0, g+.2, 0], [7.5, g, 2.2*flip]]],
     road: {u: pipe, y: low, half: 1.9, z: 7.6, open: flip > 0 ? [-5.9, 4.5] : [-4.5, 5.9]},
-    arches: [-1, 1].map(side => ({x: side*arch.u, y: g, z: arch.v*flip, radius: arch.radius})),
+    outcrops: [-1, 1].map(side => ({x: side*arch.u, y: g, z: arch.v*flip, radius: arch.radius})),
     blocks: [-1, 1].flatMap(side => blocks.map(([u, y, v, turn]) => ({x: side*u, y, z: v*flip, turn: side*flip*turn}))),
     bases: [-1, 1].map((side, team) => ({team, x: side*36.3, y: far, z: 0})),
     posts: [...[-1, 1].flatMap(side => posts.map(([weapon, u, y, v]) => ({weapon, x: side*u, y, z: v*flip}))), {weapon: "rail", x: 0, y: g+.2, z: -1.1*flip}, {weapon: "salvo", x: 0, y: g, z: 20*flip}, {weapon: "siege", x: 0, y: g, z: -20*flip}],
@@ -58,7 +58,7 @@ export function layout(seed) {
       .map(([x, y, z], n) => ({x, y, z, radius: rocks[n%2][3]})), centre: {x: 0, y: g+.2, z: 0, radius: 2.3}}
 }
 
-/** One map: two mirrored islands of open terraces joined by winding paths, a sunken road through the main terrace, open to the sky but for a short arch at each end, a stone arch,
+/** One map: two mirrored islands of open terraces joined by winding paths, a sunken road through the main terrace, open to the sky but for a short cave at each end, a rock outcrop,
     a thin bridge over the middle, low blocks that hide nobody, and floating rocks that only a jet pack reaches. */
 export function buildMap(seed) {
   const t = emptyTerrain(), n = noise(seed | 0), plan = t.plan = layout(seed), {flip, decks, ways, pipe, low} = plan
@@ -66,7 +66,7 @@ export function buildMap(seed) {
     const du = b[0]-a[0], dv = b[2]-a[2], s = clamp(((u-a[0])*du + (v-a[2])*dv)/(du*du + dv*dv || 1), 0, 1)
     return [Math.sqrt((u-a[0]-du*s)**2 + (v-a[2]-dv*s)**2), s]
   }
-  const arch = plan.arches[1], slab = (y, top, thick, side) => Math.min(top-y, y-top+thick, side)
+  const arch = plan.outcrops[1], slab = (y, top, thick, side) => Math.min(top-y, y-top+thick, side)
   const [bu, by, bv] = plan.bridge
   for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) {
     const x = OX+i*V, z = OZ+k*V, u = Math.abs(x), v = z*flip, hill = .16*n(x/4, 90, z/4)
@@ -101,14 +101,15 @@ export function buildMap(seed) {
       for (const [h, far] of slopes) d = Math.max(d, Math.min(h-y, 1.9-far+edge*.5+crag))
       for (const [h, far] of slopes) if (y > h-.6) d = Math.min(d, Math.max(h-y, far-1.6, y-h-9))      // nothing overhangs a path
       d = Math.min(d, y-under)
-      if (tunnel < 3.4 && Math.abs(v) < 10.5) {                   // a round roof over a flat road
+      if (tunnel < 3.4 && Math.abs(v) < 10.5) {                   // an uneven cave roof over a flat road
         const rise = Math.max(0, y-low-1.7)
-        d = Math.min(d, Math.max(Math.sqrt(tunnel*tunnel + rise*rise)-1.95, low+.15-y))
-        d = Math.min(d, Math.max(tunnel-2-.2*(y-low), v-4.5, -5.9-v, low+.15-y))      // open to the sky between two short arches
+        d = Math.min(d, Math.max(Math.sqrt(tunnel*tunnel + rise*rise)-2.05-.4*n(x*.7, y*.7, z*.7), low+.15-y))
+        d = Math.min(d, Math.max(tunnel-2-.2*(y-low), v-4.5, -5.9-v, low+.15-y))      // open to the sky between two short caves
       }
       if (Math.abs(hu) < 2.5) {
-        const up = Math.max(-1.5, y-by+.3), ring = Math.sqrt(hv*hv + up*up)
-        if (up > -1) d = Math.max(d, Math.min(.75-Math.abs(ring-arch.radius-.55), .85-Math.abs(hu)))
+        // Where a stone arch once stood: a low outcrop of weathered rock, never higher than a chest.
+        const top = by+1.35-.5*Math.abs(n(x*.9+40, 3, z*.9))-(hv/3.4)**2, side = 2.1+.5*n(x*.6, 9, z*.6)-Math.sqrt((hu/1.15)**2 + (hv/1.9)**2)
+        d = Math.max(d, Math.min(top-y, y-by+2, side))
       }
       d = Math.max(d, slab(y, deck+hill*.5, 1.05, 1-across+edge*.25))
       for (const [o, far] of rocks) {

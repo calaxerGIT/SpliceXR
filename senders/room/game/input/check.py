@@ -181,7 +181,11 @@ with sync_playwright() as p:
     page.wait_for_function("v.state.phase==='aim'")
     assert page.evaluate("v.state.teams.every(t=>!t.computer)")
     # Jet pack: arm it, tap ground near the unit, and it flies there. Tapping empty sky changes nothing.
+    assert not menu.nth(order["jet"]).is_visible()      # only with a delivered jet pack
+    page.evaluate("v.state.units.forEach(u=>{u.kit.jet=1;u.jets=3})")
+    page.wait_for_timeout(300)
     menu.nth(order["jet"]).tap()
+    page.wait_for_timeout(400)
     assert menu.nth(order["jet"]).get_attribute("aria-pressed")=="true"
     page.wait_for_timeout(1500)
     for dx,dy in ((70,30),(-70,30),(0,70),(110,0),(-110,0),(60,70),(-60,70)):

@@ -1,22 +1,24 @@
 // 2030 warfare: a training range on bright floating islands, seen through a tactical display. Looks, words and sounds only, all original.
 import * as T from '../../three.module.min.js'
-import {bumps,detail,loft,meld,paint,soft} from '../../shapes.js'
+import {detail,loft,meld,paint,soft} from '../../shapes.js'
 
-const TEAM=[{main:0x2450e6,light:0x38dcff,css:'#6cc4ff'},{main:0xf04e23,light:0xffb52e,css:'#ff8a5c'}]
+const TEAM=[{main:0x2c5590,light:0x5cc4e0,css:'#7fc0ea'},{main:0xa8401f,light:0xf0a040,css:'#f08a60'}]
 const ARMOUR=0x4a5560, DARK=0x1d252d, STEEL=0x8b98a3, AMBER=0xffb52e
 const box=(...a)=>new T.BoxGeometry(...a), tube=(...a)=>new T.CylinderGeometry(...a), ball=(r,...a)=>new T.SphereGeometry(r,...a)
 // Roughness, metalness and glow by colour. Everything else is matt cloth and plastic.
-const PLATE=0x7b7f86, BLACK=0x24272b, VEST=0x5d5746, STRAP=0x3b392f, CAMO=0x4a4d3a, WOOL=0x202226, GLOVE=0x1a1c1f, LEAF=0x5f9a2a, LEAF2=0x7db63a, BARK=0x5a4330
-const CONCRETE=0xa2a5a3, WORN=0x858a8a, HAZARD=0xf2a81d, LAMP=0x5fe6ff
+const PLATE=0x62656a, BLACK=0x24272b, VEST=0x5d5746, STRAP=0x3b392f, CAMO=0x4a4d3a, WOOL=0x202226, GLOVE=0x1a1c1f, LEAF=0x474d36, LEAF2=0x5d5a42, BARK=0x3a332d
+const CONCRETE=0x7f8385, WORN=0x606467, HAZARD=0xb8862a, LAMP=0xffd9a0
 const FINISH={[CONCRETE]:[.88,0,0],[WORN]:[.92,0,0],[HAZARD]:[.6,0,0],[LAMP]:[.4,0,1.8],[STEEL]:[.32,1,0],[AMBER]:[.5,0,.9],[TEAM[0].light]:[.5,0,1.5],[PLATE]:[.4,1,0],
   [ARMOUR]:[.55,0,0],[DARK]:[.7,0,0],[CAMO]:[.7,0,-1],[VEST]:[.7,0,-2],[STRAP]:[.7,0,-2],[WOOL]:[.7,0,-2],[BLACK]:[.55,0,0],[GLOVE]:[.6,0,0],[LEAF]:[.7,0,0],[LEAF2]:[.7,0,0],[BARK]:[.7,0,0],
   [TEAM[0].main]:[.5,0,0],[TEAM[1].main]:[.5,0,0]}
 
 const words={
   teams:['Blue Force','Red Force'],
-  weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',mortar:'Field Mortar',flak:'Flak Burst',pulse:'Pulse Charge',digger:'Breach Drone',siege:'Siege Mortar',salvo:'Salvo Rack',rail:'Rail Lance'},
+  weapons:{rocket:'Strike Rocket',grenade:'Bounce Grenade',mortar:'Field Mortar',flak:'Flak Burst',pulse:'Pulse Charge',digger:'Breach Drone',breaker:'Wall Breaker',thermite:'Thermite Shell',seeker:'Seeker Drone',siege:'Siege Mortar',salvo:'Salvo Rack',rail:'Rail Lance'},
   armory:{title:'Armory',hint:n=>'Pick '+n+'. Win by taking out all operators or finishing the nuke',points:n=>n+' points',earned:n=>'+'+n+' points',start:'Start game',rival:name=>'vs '+name,back:'Back',always:'Always',locked:'Locked',pack:'Equip',packed:'Equipped',
-    unlock:'Unlock',upgrade:'Upgrade',top:'Max level',level:(n,top)=>'Level '+n+' of '+top,about:{rocket:'Explodes on contact',grenade:'Bounces, then explodes after 3 s',mortar:'Lobs over walls and cliffs',flak:'Explodes above the ground',pulse:'Throws people far, little damage',digger:'Tunnels 8 m, then explodes'}},
+    unlock:'Unlock',upgrade:'Upgrade',top:'Max level',map:'On the map',next:(n,text)=>'Tier '+'I'.repeat(n)+': '+text,level:(n,top)=>'Tier '+n+' of '+top,about:{rocket:'Explodes on contact',grenade:'Bounces, then explodes after 3 s',mortar:'Lobs over walls and cliffs',flak:'Explodes above the ground',pulse:'Throws people far, little damage',digger:'Tunnels 8 m, then explodes',breaker:'Wrecks bases, weak on people',thermite:'Sets people on fire for 2 turns',seeker:'Turns to an enemy within 7 m',siege:'Big gun, largest crater',salvo:'Big gun, five rockets at once',rail:'Big gun, straight through 5 m of rock'},
+    tiers:{rocket:['faster, half the wind','bigger, stronger blast'],grenade:['stops rolling away','bigger blast and crater'],mortar:['heavy shell, hardly any wind','two shells'],flak:['wider burst','three shells'],pulse:['throws much farther','wider and it hurts'],
+      digger:['tunnels 13 m','stronger blast'],breaker:['a third more base damage','double crater'],thermite:['burns 3 turns','wider fire'],seeker:['sees 11 m','turns faster, hits harder'],siege:['faster, no wind','even bigger blast'],salvo:['seven rockets','stronger rockets'],rail:['through 10 m of rock','a third more damage']}},
   take:'Take',lift:'Pick up',place:'Put down',taken:(team,gun)=>team+' has the '+gun,readyBig:'Pull the big gun to aim',
   wind:'Wind',
   ready:'Pull the operator to aim',
@@ -27,12 +29,13 @@ const words={
   wins:name=>name+' wins the exercise',
   draw:'Exercise drawn',
   pass:name=>'Pass the phone to '+name,
-  jet:'Jet pack',
+  dig:'Dig in, end turn',steady:'Steady',rushed:'Rushed',
+  jet:'Jet pack',map:'Wrist map. Tap where to go',
   jetReady:'Tap where to fly',
-  refused:{'no-route':'Out of reach on foot. Try the jet pack','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','flown':'One flight a turn','not-at-base':'Go back to your base first','base-lost':'Your base is gone','needs-arms':'Finish the weapons lab first','researched':'Already done','no-researcher':'Nobody is working there','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
+  refused:{'no-route':'Out of reach on foot','no-walk-left':'No steps left this turn','no-fuel':'Jet pack is empty','no-jet':'No jet pack yet','not-researched':'Research it first','has-it':'Has it already','one-a-round':'One package a round for each operator','flown':'One flight a turn','not-at-base':'Go back to your base first','base-lost':'Your base is gone','needs-arms':'Finish the weapons lab first','researched':'Already done','no-researcher':'Nobody is working there','too-far':'Too far for one flight','blocked':'Something is in the way','no-footing':'No footing there','too-soon':'Put it down on your next turn','empty':'No rounds left','carried':'Put it down first'},
   baseName:'BASE',nukeWon:name=>name+' finished the nuke',
-  lab:{open:'Research',title:'Research',hint:'This operator stays and works while the others fight',busy:id=>id+' is working. Changing the subject is free',recall:'Recall',start:'Start',change:'Switch',left:n=>n+(n===1 ? ' turn' : ' turns')+' left',tag:'LAB',back:'Back',done:'Done',progress:(n,of)=>'NUKE '+n+'/'+of,
-    names:{walls:'Base walls',arms:'Weapons lab',nuke:'Nuke'},about:{walls:'+150 base health, takes 20% less damage',arms:'All weapons +12% damage this game',nuke:'Finish it first and you win. Needs the full weapons lab'},
+  lab:{open:'Research',title:'Research',hint:'This operator stays and works while the others fight',busy:id=>id+' is working. Changing the subject is free',recall:'Recall',start:'Start',change:'Switch',left:n=>n+(n===1 ? ' turn' : ' turns')+' left',tag:'LAB',drop:'Drop to',dropped:(id,name)=>'Care package for '+id+': '+name,back:'Back',done:'Done',progress:(n,of)=>'NUKE '+n+'/'+of,
+    names:{walls:'Base walls',arms:'Weapons lab',jet:'Jet pack',nuke:'Nuke'},about:{walls:'+150 base health, takes 20% less damage',arms:'+12% damage for whoever gets the package',jet:'2 flights for whoever gets the package',nuke:'Finish it first and you win. Needs the full weapons lab'},
     materials:['Concrete','Steel','Composite'],began:(team,name)=>team+' is researching: '+name,told:(team,name,n,of)=>team+': '+name+' '+n+'/'+of},
   baseLost:team=>team+' base destroyed',
   causes:{blast:'Hit',fall:'Hard landing',lost:'Signal lost',fire:'Burnt'}
@@ -45,6 +48,9 @@ const icons={
   mortar:icon('<path d="M4 21h16M6 21l5-9M9.500 11l4 2-3 8M4 9c2-6 10-8 14-1M18 8l1-4M18 8l-4-1"/>'),
   flak:icon('<circle cx="12" cy="8" r="2.500"/><path d="M12 1v2M5 8h2M17 8h2M7 3l1.500 1.500M17 3l-1.500 1.500M8 13l-3 7M12 13v8M16 13l3 7"/>'),
   pulse:icon('<circle cx="12" cy="12" r="2.500"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="10" stroke-dasharray="5 4"/>'),
+  breaker:icon('<path d="M3 5h9v14H3zM3 12h9M7 5v7M9 12v7M14 12h7M17 8l4 4-4 4"/>'),
+  thermite:icon('<path d="M12 2c1 5 6 7 6 13a6 6 0 0 1-12 0c0-3 2-4 3-7 1 2 2 2 2 4 1-3 1-6 1-10z"/>'),
+  seeker:icon('<path d="M12 9v6M9 12h6M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="5"/>'),
   siege:icon('<path d="M4 20h16M7 20l3-6M10 15L15 4l4 2-5 11z"/>'),
   salvo:icon('<path d="M5 5h14v10H5zM9.700 5v10M14.300 5v10M5 10h14M12 15v5M7 20h10"/>'),
   rail:icon('<path d="M2 9h20M2 13h20M6 9v4M11 9v4M16 9v4M9 13l-3 7M12 13l3 7"/>'),
@@ -52,83 +58,99 @@ const icons={
 }
 
 const css=`
-#sky{background:#0c1a26;--cyan:#8fe6ff;--panel:#0b1a26d9;--edge:#8fe6ff66}
-#sky :is(header,footer,output,strong){background:none;border-radius:0;font-family:ui-monospace,Menlo,monospace}
-#sky button{border-radius:4px;background:var(--panel);border:1px solid var(--edge);color:#e8f8ff;font:600 12px ui-monospace,Menlo,monospace;letter-spacing:.02em}
-#sky button[aria-pressed=true]{background:#ffb52e;border-color:#ffe0a0;color:#101820}
+#sky{background:#101316;--cyan:#ff9a3c;--panel:#101316cc;--edge:#ffffff2e}
+#sky :is(header,footer,output,strong){background:none;border-radius:0;font-family:-apple-system,'Helvetica Neue',Arial,sans-serif}
+#sky button{border-radius:1px;background:var(--panel);border:1px solid var(--edge);color:#eef1f3;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em}
+#sky button[aria-pressed=true]{background:#ff8a1f;border-color:#ffc58a;color:#101316}
 #sky footer button{height:47px;min-width:82px;display:grid;justify-items:center;align-content:center;gap:0;padding:0 4px;font-size:9px}
 #sky footer button[hidden],#sky .grab[hidden]{display:none}
-#sky footer button[data-big]{border-color:#ffb52e}
-#sky .grab{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ffb52e}
-#sky .armory{position:absolute;inset:0;padding:calc(max(6px,env(safe-area-inset-top)) + 52px) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:auto;touch-action:pan-y;background:#0b1a26e8;font:600 12px ui-monospace,Menlo,monospace;color:#e8f8ff}
+#sky footer button[data-big]{border-color:#ff8a1f}
+#sky .grab{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px);height:44px;padding:0 12px;border-color:#ff8a1f}
+#sky .armory{position:absolute;inset:0;padding:calc(max(6px,env(safe-area-inset-top)) + 52px) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;overflow:auto;touch-action:pan-y;background:#101316e8;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;color:#eef1f3}
 #sky .armory[hidden],#sky .armory button[hidden]{display:none}
 #sky .top{display:flex;align-items:center;gap:8px}
 #sky .top>b{flex:1;font-size:16px}
 #sky .top small{display:block;font-size:11px;font-weight:400;opacity:.8}
-#sky .purse{color:#ffb52e;font-size:14px}
-#sky .armory .start{background:#ffb52e;color:#101820}
+#sky .purse{color:#ff8a1f;font-size:14px}
+#sky .armory .start{background:#ff8a1f;color:#101820}
 #sky .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1;max-height:320px}
-#sky .card{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:8px;border:1px solid var(--edge);border-radius:4px;background:var(--panel)}
+#sky .card{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:8px;border:1px solid var(--edge);border-radius:1px;background:var(--panel)}
+#sky .cards{grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(122px,1fr);max-height:none;min-height:0;overflow-y:auto;touch-action:pan-y}
+#sky .card .perk{color:#ff9a3c}
+#sky.testing footer{gap:3px}
+#sky.testing footer button{min-width:0;width:68px;padding:0 1px;font-size:8px;white-space:normal;line-height:1}
 #sky .card.locked :is(.name,p){opacity:.6}
 #sky .name{display:flex;align-items:center;gap:6px}
 #sky .name svg{width:22px;height:22px;flex:none}
 #sky .name b{flex:1}
-#sky .level{color:#ffb52e;letter-spacing:1px}
+#sky .level{color:#ff8a1f;letter-spacing:1px}
 #sky .card p{margin:0;font-size:11px;font-weight:400}
 #sky .row{display:grid;grid-template-columns:1fr 1.25fr;gap:6px}
 #sky .row button{height:38px;padding:0 4px;font-size:11px}
 #sky header{z-index:1}
 #sky :is(i,aside){z-index:2}
-#sky.packing :is(nav,output,strong,footer,.grab,.labopen,.lab,.clock,.mark,.tag,.scan){display:none}
-#sky .labopen{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 116px);height:44px;padding:0 12px;background:#ffb52e;color:#101820}
-#sky .labopen[hidden],#sky .lab[hidden],#sky .lab button[hidden]{display:none}
-#sky .lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 16px));box-sizing:border-box;padding:10px;display:grid;gap:8px;background:#0b1a26f2;border:1px solid var(--edge);border-radius:4px;font:600 12px ui-monospace,Menlo,monospace;z-index:1}
-#sky .lab .card{display:grid;grid-template-columns:1fr auto;align-items:center}
+#sky.packing :is(nav,output,strong,footer,.wrist,.grab,.labopen,.lab,.clock,.mark,.tag,.scan){display:none}
+#sky .labopen{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(max(6px,env(safe-area-inset-bottom)) + 116px);height:44px;padding:0 12px;background:#ff8a1f;color:#101820}
+#sky .labopen[hidden],#sky .lab[hidden],#sky .lab button[hidden],#sky .lab .drops[hidden]{display:none}
+#sky .lab{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(720px,calc(100vw - 16px));grid-template-columns:1fr 1fr;box-sizing:border-box;padding:8px;display:grid;gap:5px;max-height:calc(100vh - 12px);overflow:auto;background:#101316f2;border:1px solid var(--edge);border-radius:1px;font:600 12px -apple-system,'Helvetica Neue',Arial,sans-serif;z-index:1}
+#sky .lab .top{grid-column:1/3}
+#sky .lab .drops{grid-column:1/3;display:flex;gap:4px;align-items:center;margin-top:5px}
+#sky .lab .card .drops button{min-width:0;flex:1;height:36px;padding:0}
+#sky .lab .card{padding:5px 8px;display:grid;grid-template-columns:1fr auto;align-items:center}
 #sky .lab .card button{grid-row:1/3;grid-column:2;min-width:96px}
+#sky .wrist{position:absolute;right:max(8px,env(safe-area-inset-right));top:62px;width:150px;aspect-ratio:5/3;box-sizing:border-box;border:solid #1b1f23;border-width:4px 7px;border-radius:9px;outline:1px solid #ff8a1f99;background:#0a0d10d9;box-shadow:0 -9px 0 -3px #2a2d2c,0 9px 0 -3px #2a2d2c;overflow:hidden;cursor:pointer}
+#sky .wrist canvas{width:100%;height:100%}
 #sky .mark.base{width:74px;margin-left:-37px}
-#sky .tag{position:absolute;left:0;top:0;width:90px;margin:-14px 0 0 -45px;pointer-events:none;color:var(--team,#fff);font:600 10px ui-monospace,Menlo,monospace;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
+#sky .tag{position:absolute;left:0;top:0;width:90px;margin:-14px 0 0 -45px;pointer-events:none;color:var(--team,#fff);font:600 10px -apple-system,'Helvetica Neue',Arial,sans-serif;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
 #sky footer svg{width:22px;height:22px;display:block}
-#sky :is(output,strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:4px;color:#e8f8ff}
-#sky aside:not(:empty){font-family:ui-monospace,Menlo,monospace}
+#sky :is(output,strong,aside:not(:empty)){background:var(--panel);border:1px solid var(--edge);border-radius:1px;color:#eef1f3}
+#sky aside:not(:empty){font-family:-apple-system,'Helvetica Neue',Arial,sans-serif}
 #sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 66px)}
 #sky output{gap:8px}
 #sky output span:nth-child(2){color:inherit;font-size:inherit;line-height:inherit}
-#sky .dial{display:inline-grid;place-items:center;width:24px;height:24px;border:1px solid var(--cyan);border-radius:50%;color:#ffb52e;font-size:16px;line-height:1}
-#sky .clock{position:absolute;pointer-events:none;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 19px ui-monospace,Menlo,monospace;
- background:radial-gradient(#0b1a26 60%,transparent 62%),conic-gradient(var(--now,#8fe6ff) var(--left,100%),#8fe6ff30 0)}
+#sky .dial{display:inline-grid;place-items:center;width:24px;height:24px;border:1px solid var(--cyan);border-radius:50%;color:#ff8a1f;font-size:16px;line-height:1}
+#sky .clock{position:absolute;pointer-events:none;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 19px -apple-system,'Helvetica Neue',Arial,sans-serif;
+ background:radial-gradient(#101316 60%,transparent 62%),conic-gradient(var(--now,#ff9a3c) var(--left,100%),#ff9a3c30 0)}
 #sky .clock.late{--now:#ff7a50;color:#ffb39a}
-#sky .mark{position:absolute;left:0;top:0;width:54px;margin:-30px 0 0 -27px;pointer-events:none;color:var(--team);font:700 11px ui-monospace,Menlo,monospace;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
-#sky .mark u{display:block;height:7px;margin-top:2px;padding:1px;border:1px solid var(--team);border-width:1px 2px;background:#0b1a26b0;text-decoration:none}
+#sky .mark{position:absolute;left:0;top:0;width:54px;margin:-30px 0 0 -27px;pointer-events:none;color:var(--team);font:700 11px -apple-system,'Helvetica Neue',Arial,sans-serif;text-align:center;text-shadow:0 0 3px #000,0 0 3px #000}
+#sky .mark u{display:block;height:7px;margin-top:2px;padding:1px;border:1px solid var(--team);border-width:1px 2px;background:#101316b0;text-decoration:none}
 #sky .mark u::before{content:"";display:block;height:100%;width:var(--health);background:var(--team)}
 #sky .mark.now{color:#fff}
 #sky .mark em{position:absolute;left:-20px;right:-20px;bottom:100%;color:#ffd27a;font-size:15px;font-style:normal}
+#sky::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 50%,#080c1080)}
 #sky .scan{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-#sky .scan b{position:absolute;top:27%;left:50%;transform:translateX(-50%);padding:8px 22px;white-space:nowrap;border:solid var(--team);border-width:1px 0;background:#0b1a26e6;color:var(--team);font:700 19px ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;animation:show 1.5s both}
+#sky .scan b{position:absolute;top:27%;left:50%;transform:translateX(-50%);padding:8px 22px;white-space:nowrap;border:solid var(--team);border-width:1px 0;background:#101316e6;color:var(--team);font:700 19px -apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase;animation:show 1.5s both}
 #sky .scan::before{content:"";position:absolute;inset:0 auto 0 0;width:26%;background:linear-gradient(90deg,transparent,var(--team));opacity:.3;animation:sweep .8s ease-in both}
 @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(500%)}}
 @keyframes show{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#sky .scan::before{display:none}}
-@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}}
-@media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr;max-height:480px}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(25% - 5px);min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
+@media(max-width:719px){#sky .clock{top:calc(max(6px,env(safe-area-inset-top)) + 102px)}#sky .wrist{top:calc(max(6px,env(safe-area-inset-top)) + 108px);width:130px}}
+@media(max-width:600px){#sky .cards{grid-template-columns:1fr 1fr}#sky .top{flex-wrap:wrap}#sky .top>b{flex-basis:100%}#sky .top .purse{flex:1}#sky .row button{height:34px}#sky .row{grid-template-columns:1fr}#sky .name b{font-size:11px}#sky footer{flex-wrap:wrap;justify-content:center;box-sizing:border-box;width:min(100vw - 8px,372px)}#sky footer button{width:calc(25% - 5px);min-width:0;padding:0 2px;font-size:9px}#sky strong{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 124px)}#sky .grab{bottom:calc(max(6px,env(safe-area-inset-bottom)) + 166px)}}
 @media(max-width:410px){#sky output{gap:5px}}
 `
 
-const SKY={high:0x2378d8,middle:0x6fbcf2,low:0xd9f1fb,under:0x8fc4e6}
+const SKY={high:0x6b7780,middle:0xa8a493,low:0xd6c5a3,under:0xa1937b}     // a hazy, dusty afternoon
 // How the light is shared out. The environment map and the hemisphere light are both sky light, so when one is up the
 // other is down: Lambert ground (low) cannot use the map, and standard ground (medium, high) takes most of it from there.
 const LIGHT={low:{sky:2.6,map:.12},medium:{sky:.35,map:.8},high:{sky:.35,map:.8}}
 function backdrop(scene, renderer) {
   renderer.toneMapping=T.ACESFilmicToneMapping
-  renderer.toneMappingExposure=1.15
+  renderer.toneMappingExposure=1.05
   renderer.shadowMap.enabled=true
+  // Shadow edges: 5 samples turned a little differently for every pixel instead of the 17 of the built-in filter. Grainy and cheap.
+  T.ShaderChunk.shadowmap_pars_fragment=T.ShaderChunk.shadowmap_pars_fragment.replace(/#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif/,`#if defined( SHADOWMAP_TYPE_PCF )
+    float turn=6.2832*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))));vec2 a=vec2(cos(turn),sin(turn))*1.3/shadowMapSize,b=vec2(-a.y,a.x);
+    shadow=.2*(texture2DCompare(shadowMap,shadowCoord.xy,shadowCoord.z)+texture2DCompare(shadowMap,shadowCoord.xy+a,shadowCoord.z)+texture2DCompare(shadowMap,shadowCoord.xy-a,shadowCoord.z)
+      +texture2DCompare(shadowMap,shadowCoord.xy+b*.6,shadowCoord.z)+texture2DCompare(shadowMap,shadowCoord.xy-b*.6,shadowCoord.z));
+  #elif`)
   renderer.shadowMap.type=T.PCFShadowMap
   renderer.shadowMap.autoUpdate=false
-  scene.fog=new T.Fog(0xb9dff2,45,145)
-  const sun=new T.DirectionalLight(0xfff0d0,2.6)
+  scene.fog=new T.Fog(0xc0b08f,18,120)
+  const sun=new T.DirectionalLight(0xffdcae,3.1)
   const middle=new T.Vector3(0,15,0), box=new T.Vector3()
   sun.position.set(-4,11,8).normalize().multiplyScalar(60).add(middle)
   sun.target.position.copy(middle)
-  const hemisphere=new T.HemisphereLight(0xcfeaff,0x8a7358,1)
+  const hemisphere=new T.HemisphereLight(0xcfd0c8,0x6b5a44,1)
   scene.add(sun,sun.target,hemisphere)
   // The shadow camera is fitted to the islands once and never moves, so shadows do not crawl.
   const cast=sun.shadow.camera
@@ -153,10 +175,10 @@ function backdrop(scene, renderer) {
     vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:`varying vec3 d;uniform vec3 high,middle,low,under,sun;void main(){vec3 n=normalize(d);
       vec3 c=n.y>0.?mix(mix(low,middle,smoothstep(0.,.28,n.y)),high,smoothstep(.2,.85,n.y)):mix(low,under,smoothstep(0.,-.45,n.y));
-      float s=max(0.,dot(n,sun));c+=vec3(1.,.82,.5)*(pow(s,400.)*1.2+pow(s,14.)*.16);gl_FragColor=vec4(c,1.);
+      float s=max(0.,dot(n,sun));c+=vec3(1.,.8,.55)*(pow(s,60.)*.3+pow(s,8.)*.14);gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
     }`}))
-  dome.renderOrder=-1
+  dome.renderOrder=1                           // after the ground, so only the sky that shows is painted
   const copy=new T.Scene()                     // the same sky once more, small and blurred, for reflections and soft light
   copy.add(dome)
   const maker=new T.PMREMGenerator(renderer), map=maker.fromScene(copy,.02,1,200)
@@ -166,7 +188,7 @@ function backdrop(scene, renderer) {
   // Clouds: one puffy shape drawn many times in a single call, unlit, drifting round the islands.
   const puff=meld([[0,0,0,1],[1.1,-.15,.2,.75],[-1.15,-.1,-.1,.8],[.45,.5,-.2,.7],[-.5,.4,.3,.62],[2,-.35,0,.45],[-2,-.3,.1,.5]].map(([x,y,z,r])=>
     [new T.IcosahedronGeometry(r,1),0xffffff,[x,y*.7,z],[0,0,0],[1,.72,.85]]),null).geometry
-  const shade=puff.attributes.color, top=new T.Color(0xffffff), base=new T.Color(0xa9cfe8), mixed=new T.Color()
+  const shade=puff.attributes.color, top=new T.Color(0xd3c8b2), base=new T.Color(0x978b78), mixed=new T.Color()
   for (let i=0;i<shade.count;i++) mixed.lerpColors(base,top,T.MathUtils.smoothstep(puff.attributes.position.getY(i),-.6,.45)).toArray(shade.array,i*3)
   const clouds=new T.InstancedMesh(puff,new T.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:.93,toneMapped:false}),20)
   const ring=new T.Group(), m=new T.Matrix4(), q=new T.Quaternion(), up=new T.Vector3(0,1,0)
@@ -186,6 +208,7 @@ function backdrop(scene, renderer) {
     level(name) {
       sun.castShadow=name!=='low'
       hemisphere.intensity=LIGHT[name].sky
+      scene.environment=name==='low' ? null : map.texture
       scene.traverse(o=>{if (o.material?.isMeshStandardMaterial) o.material.envMapIntensity=LIGHT[name].map})
       renderer.shadowMap.needsUpdate=true
     },
@@ -199,46 +222,49 @@ function backdrop(scene, renderer) {
 }
 
 // Grass, soil, clay, a cast concrete slab with steel ends, then rock. Craters cut into whichever layer they reach.
-// Low: Lambert, no textures. Medium: standard material with a triplanar detail texture. High: normal maps as well.
+// Low: no textures. Medium: relief and shade from the textures in shapes.js. High: reflected sky light as well.
 function ground() {
   const made={}, textures={}
   function build(level) {
-    const pbr=level!=='low', material=pbr ? new T.MeshStandardMaterial({metalness:0,envMapIntensity:LIGHT[level].map}) : new T.MeshLambertMaterial()
-    if (pbr) textures.detail??=detail()
-    if (level==='high') textures.bumps??=bumps()
+    const fine=level!=='low', pbr=level==='high', material=pbr ? new T.MeshStandardMaterial({metalness:0,envMapIntensity:LIGHT[level].map}) : new T.MeshLambertMaterial()
+    if (fine) textures.detail??=detail()
     material.customProgramCacheKey=()=>'ground '+level
     material.onBeforeCompile=s=>{
-      if (pbr) s.uniforms.detail={value:textures.detail}
-      if (level==='high') s.uniforms.bumps={value:textures.bumps}
+      if (fine) s.uniforms.detail={value:textures.detail}
       s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float depth,ao,burn;attribute vec3 way;varying vec3 baked;varying vec3 trod;varying vec3 at;varying vec3 up;')
         .replace('#include <begin_vertex>','#include <begin_vertex>\nbaked=vec3(depth,ao,burn);trod=way;at=position;up=normal;')
       s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
-        ${pbr ? '#define PBR\nuniform sampler2DArray detail;' : ''}
-        ${level==='high' ? '#define BUMPS\nuniform sampler2DArray bumps;' : ''}
+        ${fine ? '#define FINE\nuniform sampler2DArray detail;' : ''}
+        ${pbr ? '#define SHINE' : ''}
         varying vec3 baked;varying vec3 trod;varying vec3 at;varying vec3 up;float open,worn,layer,paved;vec3 side;
         float dots(vec3 p){return fract(sin(dot(floor(p),vec3(12.99,78.23,37.72)))*43758.55);}
         float wave(vec3 p){return sin(p.x*1.3+sin(p.z*.9)*1.4)*.5+sin(p.z*1.7+p.x*.6)*.5;}
-        vec4 three(sampler2DArray t,float n,float s){return texture(t,vec3(at.zy*s,n))*side.x+texture(t,vec3(at.xz*s,n))*side.y+texture(t,vec3(at.xy*s,n))*side.z;}`)
+        ${fine ? `vec3 lean;vec4 three(sampler2DArray t,float n,float s){        // only the sides that count are read
+          vec3 u=dFdx(at)*s,w=dFdy(at)*s,k=max(side-.12,0.);k/=k.x+k.y+k.z;vec4 o=vec4(0.),r;lean=vec3(0.);
+          if(k.x>0.){r=textureGrad(t,vec3(at.zy*s,n),u.zy,w.zy);o+=r*k.x;lean+=vec3(0.,r.y-.5,r.x-.5)*k.x;}
+          if(k.y>0.){r=textureGrad(t,vec3(at.xz*s,n),u.xz,w.xz);o+=r*k.y;lean+=vec3(r.x-.5,0.,r.y-.5)*k.y;}
+          if(k.z>0.){r=textureGrad(t,vec3(at.xy*s,n),u.xy,w.xy);o+=r*k.z;lean+=vec3(r.x-.5,r.y-.5,0.)*k.z;}return o;}` : ''}`)
         .replace('#include <color_fragment>',`
         float w=wave(at),d=baked.x+w*.12,b=trod.x+w*.16+.1*wave(at*3.1);
-        vec3 turf=mix(vec3(.12,.36,.06),vec3(.34,.55,.09),smoothstep(-.5,.9,wave(at*.55+3.)));
-        vec3 soil=vec3(.34,.17,.075),clay=vec3(.60,.33,.14),sand=vec3(.74,.55,.29),slab=vec3(.52,.56,.60),rock=vec3(.36,.35,.43);
+        vec3 turf=mix(vec3(.085,.095,.058),vec3(.175,.165,.105),smoothstep(-.5,.9,wave(at*.55+3.)));
+        vec3 soil=vec3(.095,.078,.064),clay=vec3(.165,.135,.11),sand=vec3(.235,.21,.175),slab=vec3(.27,.28,.285),rock=vec3(.165,.172,.18);
         vec3 c=mix(soil,clay,step(.95,b));
         c=mix(c,sand,step(1.65,b));
         c=mix(c,slab,step(2.05,b));
         c=mix(c,rock,step(2.95,b));
-        c=mix(c,vec3(.47,.45,.53),step(5.,b)*step(b,5.35)+step(7.,b)*step(b,7.2));
+        c=mix(c,vec3(.215,.22,.225),step(5.,b)*step(b,5.35)+step(7.,b)*step(b,7.2));
         float grass=smoothstep(.42,.28,d)*smoothstep(.15,.5,up.y);
+        turf=mix(turf,vec3(.095,.083,.068),smoothstep(.25,.7,wave(at*.9+7.)+.3*wave(at*4.)));      // bare mud between the grass
         c=mix(c,turf,grass);
         // Paths: broken flagstones that grass creeps over. Tunnels: a cast lining and a marked road.
         float even=step(d,.6)*smoothstep(.45,.75,up.y),trail=smoothstep(1.02,.78,trod.y+.2*wave(at*2.1)+.1*wave(at*6.3))*even;
         vec2 f=at.xz*.95+vec2(wave(at*.8),wave(at.zyx*.9))*.35;vec2 cell=floor(f+vec2(0.,.5*mod(floor(f.x),2.)));vec2 e2=abs(fract(f+vec2(0.,.5*mod(floor(f.x),2.)))-.5);
-        vec3 flag=vec3(.60,.54,.42)*(.82+.3*fract(sin(dot(cell,vec2(12.9,78.2)))*437.5))*(1.-.38*smoothstep(.43,.48,max(e2.x,e2.y)));
+        vec3 flag=vec3(.225,.23,.235)*(.82+.3*fract(sin(dot(cell,vec2(12.9,78.2)))*437.5))*(1.-.38*smoothstep(.43,.48,max(e2.x,e2.y)));
         c=mix(c,flag,trail);grass*=1.-trail;
         float side2=abs(trod.z),lined=step(side2,2.75)*step(abs(at.z),8.2),drive=step(side2,1.55)*step(abs(at.z),10.)*even;
-        if(lined>0.&&d>.35&&grass<.5&&trod.y>1.2){c=vec3(.40,.42,.42)*(1.-.35*step(.47,abs(fract(at.z/1.2)-.5)));}
-        if(drive>0.){c=vec3(.33,.345,.35)*(1.-.3*step(.475,abs(fract(at.z/1.6)-.5)));
-          c=mix(c,vec3(.95,.60,.07),step(abs(side2-1.22),.06)*step(.28,fract(at.z*.55)));grass=0.;}
+        if(lined>0.&&d>.35&&grass<.5&&trod.y>1.2){c=vec3(.25,.25,.24)*(1.-.35*step(.47,abs(fract(at.z/1.2)-.5)));}
+        if(drive>0.){c=vec3(.17,.17,.168)*(1.-.3*step(.475,abs(fract(at.z/1.6)-.5)));
+          c=mix(c,vec3(.55,.37,.08),step(abs(side2-1.22),.06)*step(.28,fract(at.z*.55)));grass=0.;}
         float slabs=max(trail*.75,max(drive,lined*step(.35,d)));
         paved=slabs;
         if(b>2.05&&b<2.95&&lined<.5){float along=abs(up.x)>abs(up.z)?at.z:at.x;
@@ -247,22 +273,28 @@ function ground() {
         layer=grass>.5?0.:b<2.05?1.:2.;open=baked.y;
         side=pow(abs(up),vec3(4.));side/=side.x+side.y+side.z;
         float burnt=baked.z;
-        #ifdef PBR
-          vec4 fine=three(detail,layer,layer<.5?.42:.3);
-          open*=mix(1.,fine.r,.6);worn=fine.g;c*=mix(.62+.72*fine.a,.9+.14*fine.a,paved);burnt=clamp(burnt*1.25-(1.-burnt)*fine.a*.9,0.,1.);
+        // Sand drifts lie on flat, open ground, thinner on paths and gone where something burnt.
+        float drift=smoothstep(.62,.9,up.y)*smoothstep(.45,.85,baked.y)*smoothstep(.15+.3*paved,.6+.3*paved,wave(at*.7+11.)+.45*wave(at*2.7)+.15*wave(at*9.))*step(d,.6)*(1.-smoothstep(0.,.25,burnt));
+        vec3 sandy=vec3(.40,.30,.185)*(.92+.12*wave(at*.4));
+        #ifdef FINE
+          if(drift>.5)layer=3.;
+          float size=layer<.5?.4:layer<1.5?.34:layer<2.5?.2:.28;vec4 fine=three(detail,layer,size);float h=fine.b;
+          drift=smoothstep(.3,.62,drift+(.5-h)*(layer>2.5?.1:.5));                    // sand settles in the hollows first
+          open*=mix(1.,fine.a,.85);worn=.95-.25*h*step(layer,2.5)*step(1.5,layer);
+          c*=mix(.38+1.2*h,.7+.55*h,paved);
+          c*=1.-.3*smoothstep(.1,.8,wave(vec3(at.x*2.6,at.y*.35,at.z*2.6)))*(1.-smoothstep(.2,.6,abs(up.y)));      // water stains down the cliffs
+          if(layer>.5&&layer<1.5)c=mix(c,vec3(.24,.225,.2)*(.6+.8*h),smoothstep(.5,.75,h)*(1.-paved));                // pebbles
+          lean*=1.-.6*paved;burnt=clamp(burnt*1.25-(1.-burnt)*h*.9,0.,1.);
         #else
           c*=.93+.14*dots(at*7.);
         #endif
+        c=mix(c,sandy,drift);worn=mix(worn,.98,drift);
         c=mix(c,vec3(.045,.036,.032),burnt*.9);worn=mix(worn,1.,burnt);
         diffuseColor.rgb=c*mix(.82,1.,baked.y);`)
         .replace('#include <roughnessmap_fragment>','float roughnessFactor=worn;')
-        .replace('#include <normal_fragment_maps>',level!=='high' ? '' : `
-        {float s=layer<.5?.42:.3;vec2 a=texture(bumps,vec3(at.zy*s,layer)).xy*2.-1.,b=texture(bumps,vec3(at.xz*s,layer)).xy*2.-1.,e=texture(bumps,vec3(at.xy*s,layer)).xy*2.-1.;
-        side*=1.-.88*paved;
-        vec3 n=normalize(up)+vec3(0.,a.y,a.x)*side.x+vec3(b.x,0.,b.y)*side.y+vec3(e,0.)*side.z;
-        normal=normalize((viewMatrix*vec4(n,0.)).xyz);}`)
-        .replace('#include <aomap_fragment>',`reflectedLight.indirectDiffuse*=open*open;
-        #ifdef PBR
+        .replace('#include <normal_fragment_maps>',!fine ? '' : 'normal=normalize((viewMatrix*vec4(normalize(up)+lean*(1.2-.5*drift),0.)).xyz);')
+        .replace('#include <aomap_fragment>',`reflectedLight.indirectDiffuse*=open*open${level==='medium' ? '*vec3(4.6,4.7,4.8)' : ''};     // medium: stands in for the light of the sky picture
+        #ifdef SHINE
           reflectedLight.indirectSpecular*=open*open;
         #endif`)
     }
@@ -312,13 +344,7 @@ function pieces() {
       ...[-1.2,0,1.2].flatMap(x=>[-1.4,-2.8].map(y=>[box(.06,.06,1.6),STEEL,[x,y,.1]])),
       [box(.05,1.85,.05),STEEL,[-.6,-2.2,1.27],[0,0,.7]],[box(.05,1.85,.05),STEEL,[.6,-3.6,1.27],[0,0,-.7]],[soft(.4,.34,.4,.04),HAZARD,[-.8,-2.68,.75]]],
     column:[[tube(.62,.8,1.4,12),CONCRETE,[0,.2,0]],[tube(.5,.62,2.2,12),CONCRETE,[0,-1.4,0]],[tube(.68,.68,.22,12),STEEL,[0,-.55,0]],[tube(.36,.5,.5,12),DARK,[0,-2.7,0]],[tube(.24,.3,.14,12),LAMP,[0,-3,0]]],
-    // the stone arch, block by block, round the real arch in the ground
-    stone:[[soft(1.95,1.72,1.4,.13),CONCRETE,[0,0,0]],[soft(1.5,1.2,1.44,.1),WORN,[.12,.1,0]]],
     barrier:[[soft(1.95,1,1.3,.09,.82),CONCRETE,[0,.44,0]],[box(1.2,.05,.012),WORN,[0,.62,.535],[-.12,0,0]],[box(1.2,.05,.012),WORN,[0,.62,-.535],[.12,0,0]]],
-    portal:[...half(11,2.35,(x,y,a)=>[[box(.8,.62,1),CONCRETE,[x,y+1.7,-.2],[0,0,a]]]),...[-1,1].map(s=>[soft(.8,1.9,1,.05),CONCRETE,[s*2.35,.8,-.2]]),
-      ...half(16,1.99,(x,y,a)=>[[box(.05,.4,.3),DARK,[x,y+1.7,-.6],[0,0,a]]]),...[-1,1].map(s=>[box(.12,.34,.05),AMBER,[s*2.35,1.3,.32]])],
-    brace:[...half(12,1.92,(x,y,a)=>[[box(.12,.52,.22),STEEL,[x,y+1.7,0],[0,0,a]]]),...[-1,1].map(s=>[box(.12,1.6,.22),STEEL,[s*1.92,.9,0]]),
-      ...[.9,2.24].map(a=>[box(.06,.16,.8),AMBER,[Math.cos(a)*1.84,1.7+Math.sin(a)*1.84,.5],[0,0,a]])],
     tree:[[loft([[1.15,.05,.05,.08],[.8,.07,.07,.02],[.4,.09,.09,-.03],[0,.15,.15],[-.2,.2,.2]],.04,8),BARK,[0,0,0]],[loft([[.4,.03,.03,.34],[.2,.04,.04,.16],[0,.06,.06]],0,6),BARK,[0,.72,0]],
       crown(1,.1,1.55,.5),crown(2,-.3,1.35,.4),crown(3,.45,1.3,.38,1),crown(4,.05,1.9,.36,1),crown(5,-.15,1.4,.42,1),crown(6,.28,1.65,.36,1)],
     // what fire leaves of a tree or a bush
@@ -337,23 +363,7 @@ function base(scene, solid, plan, wood) {
   let n=plan?.seed|0
   const luck=()=>{n=Math.imul(n^n>>>15,1|n)+0x6d2b79f5|0;return ((n^n>>>14)>>>0)/4294967296}
   if (plan) {
-    const {road}=plan
     for (const {x,y,z,turn} of plan.blocks) add('barrier',x,y,z,[0,turn,0],[x,y+.3,z])
-    for (const {x,y,z,radius} of plan.arches) for (let i=0;i<9;i++) {
-      const a=(i+.5)/9*Math.PI, r=radius+.55, dy=y-.3+Math.sin(a)*r, dz=z+Math.cos(a)*r
-      add('stone',x,dy,dz,[Math.PI/2-a+(luck()-.5)*.08,(luck()-.5)*.07,0],[x,dy,dz])
-    }
-    for (const side of [-1,1]) {
-      const x=side*road.u, face=[]
-      for (const way of [-1,1]) {            // the mouth is where the cliff beside the road begins
-        let z=11
-        while (z>4 && !(solid(x-2.6,road.y+2,way*z) && solid(x+2.6,road.y+2,way*z) && solid(x,road.y+4.3,way*z))) z-=.1
-        face.push(way*z)
-        add('portal',x,road.y+.1,way*z,[0,way>0 ? 0 : Math.PI,0],[x,road.y+4.3,way*(z-.6)])
-      }
-      for (const [way,z] of [[1,road.open[0]],[-1,road.open[1]]]) add('portal',x,road.y+.1,z-way*.1,[0,way>0 ? 0 : Math.PI,0],[x,road.y+4.3,z-way*.7])
-      for (const z of [(face[0]+road.open[0])/2,(face[1]+road.open[1])/2]) add('brace',x,road.y+.1,z,[0,0,0],[x,road.y+4.2,z])
-    }
   }
   if (plan) for (const side of [-1,1]) for (const way of [-1,1]) {      // the base shows in the long cliffs beside the tunnel
     for (const [off,kind] of way*plan.flip>0 ? [[-8.2,'lamp'],[-5.6,'cable'],[4.4,'wall'],[7.2,'rib']] : [[-6.4,'rib'],[-4.2,'vent'],[4.2,'door'],[6.6,'cable']]) {
@@ -508,11 +518,11 @@ function operator(team) {
   launcher.position.set(-.24,1.235,-.005)
   root.add(body,launcher)
   root.traverse(o=>{o.castShadow=o.receiveShadow=!!o.isMesh})
-  return {root,pose(stride,pitch) {
+  return {root,pose(stride,pitch,up=0) {
     legs[0].rotation.x=Math.sin(stride)*.6
     legs[1].rotation.x=-Math.sin(stride)*.6
     body.position.y=Math.abs(Math.sin(stride))*.02
-    launcher.rotation.x=-pitch*.8
+    launcher.rotation.x=up ? -1.5+Math.sin(stride)*.35 : -pitch*.8
   }}
 }
 
@@ -530,6 +540,9 @@ function shots() {
     mortar:meld([[new T.SphereGeometry(.14,10,8),0x59614f,[0,0,.08],[0,0,0],[1,1,1.35]],[tube(.05,.1,.24,8),0x59614f,[0,0,-.14],[-Math.PI/2,0,0]],[tube(.143,.143,.05,10),AMBER,[0,0,.08],[Math.PI/2,0,0]],[box(.3,.02,.12),DARK,[0,0,-.25]],[box(.02,.3,.12),DARK,[0,0,-.25]]],hull,HOT),
     flak:meld([[tube(.1,.1,.3,8),0x5c6470,[0,0,0],[Math.PI/2,0,0]],[new T.SphereGeometry(.1,8,5),0xff5a3c,[0,0,.15]],[tube(.112,.112,.05,8),0xff5a3c,[0,0,-.05],[Math.PI/2,0,0]]],hull,{...HOT,[0xff5a3c]:[.4,0,1.8]}),
     pulse:meld([[new T.IcosahedronGeometry(.13,1),0xb48cff,[0,0,0]],[ring(),STEEL,[0,0,0],[.6,0,0]],[ring(),STEEL,[0,0,0],[-.6,.8,0]]],hull,{...HOT,[0xb48cff]:[.4,0,2]}),
+    breaker:meld([[tube(.13,.13,.5,10),0x5a5f58,[0,0,0],[Math.PI/2,0,0]],[tube(.05,.13,.2,10),STEEL,[0,0,.35],[Math.PI/2,0,0]],[tube(.14,.14,.06,10),HAZARD,[0,0,.1],[Math.PI/2,0,0]],[box(.4,.03,.14),DARK,[0,0,-.22]],[box(.03,.4,.14),DARK,[0,0,-.22]]],hull,HOT),
+    thermite:meld([[tube(.11,.11,.36,10),0x6d2f22,[0,0,0],[Math.PI/2,0,0]],[new T.SphereGeometry(.11,10,6),AMBER,[0,0,.18]],[tube(.12,.12,.04,10),DARK,[0,0,-.08],[Math.PI/2,0,0]]],hull,HOT),
+    seeker:meld([[soft(.2,.12,.34,.04),ARMOUR,[0,0,0]],[new T.SphereGeometry(.06,8,6),0xff5a3c,[0,0,.18]],[box(.62,.02,.1),DARK,[0,.05,-.02]],...[-.3,.3].map(x=>[tube(.09,.09,.02,10),DARK,[x,.07,-.02]])],hull,{...HOT,[0xff5a3c]:[.4,0,1.8]}),
     siege:meld([[tube(.2,.2,.5,12),0x4e5648,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.2,.4,12),STEEL,[0,0,.45],[Math.PI/2,0,0]],[tube(.21,.21,.08,12),AMBER,[0,0,.14],[Math.PI/2,0,0]],[box(.6,.03,.2),DARK,[0,0,-.24]],[box(.03,.6,.2),DARK,[0,0,-.24]]],hull,HOT),
     salvo:meld([[tube(.07,.07,.4,8),0xc9ced2,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.07,.16,8),0xf04e23,[0,0,.28],[Math.PI/2,0,0]],[box(.26,.02,.1),DARK,[0,0,-.18]]],hull,HOT),
     rail:meld([[tube(.035,.05,.9,6),0x6ff0ff,[0,0,0],[Math.PI/2,0,0]],[new T.ConeGeometry(.05,.2,6),STEEL,[0,0,.54],[Math.PI/2,0,0]]],hull,HOT),
@@ -560,6 +573,13 @@ function station(kind) {
 }
 
 // A command post round the solid block that shots hit: 3.2 by 4 m and 2.6 m high. The door faces the middle of the map.
+/** A care package under a parachute. It comes down beside the operator it is for. */
+function crate(team) {
+  const {main,light}=TEAM[team], up=new T.SphereGeometry(1.1,10,4,0,Math.PI*2,0,Math.PI*.42)
+  return meld([[soft(.7,.55,.7,.04),PLATE,[0,.28,0]],[box(.74,.1,.74),main,[0,.3,0]],[box(.2,.02,.2),light,[0,.57,0]],[up,main,[0,1.3,0]],
+    ...[[1,1],[1,-1],[-1,1],[-1,-1]].map(([x,z])=>[box(.02,1.45,.02),DARK,[x*.5,1.25,z*.5],[z*.3,0,-x*.3]])],paint())
+}
+
 function hq(team, walls=0) {                // concrete, then steel plates, then dark composite with light strips
   const shell=[CONCRETE,STEEL,ARMOUR][walls], trim=[WORN,PLATE,DARK][walls], hull=paint(), {main,light}=TEAM[team], way=team ? -1 : 1, side=[0,way*Math.PI/2,0]
   return meld([
@@ -574,8 +594,8 @@ function hq(team, walls=0) {                // concrete, then steel plates, then
   ],hull,FINISH)
 }
 
-const DUST=[0x6b4a2e,0x8a6840,0x4b3424], FIRE=[0xfff2b0,0xffc040,0xff7a20], CYAN=[0x9df2ff,0x4fd0f0]
-const SMOKE=[0xdfe7ea,0xb9c4c9,0x98a4aa], SOOT=[0x5a5654,0x7d776f,0x3f3c3b]
+const DUST=[0x4f4132,0x6b5b48,0x352b22], FIRE=[0xfff2b0,0xffc040,0xff7a20], CYAN=[0x9df2ff,0x4fd0f0]
+const SMOKE=[0xb5b2aa,0x918f89,0x74736f], SOOT=[0x3a3735,0x56524d,0x272524]
 const effects={
   jet:{bursts:[{kind:'spark',count:3,colours:[0xfff2b0,0x8fe6ff],speed:.5,up:-3,size:.17,life:.35,drag:2},{count:1,colours:[0xb9c4c9],speed:.4,up:-2,size:.25,life:.5,drag:2,grow:1.5}]},
   fired:{bursts:[{kind:'spark',count:1,colours:[0xffd070],speed:0,size:2.6,life:.16,flash:true},{kind:'spark',count:16,colours:FIRE,speed:5,size:.22,life:.3,drag:3},{count:10,colours:SMOKE,speed:1.2,up:.6,size:.6,life:.9,drag:2,grow:1.6}]},
@@ -585,6 +605,9 @@ const effects={
   mortar:{glow:{colour:0xffb040,size:1.4},bursts:[{count:1,colours:SMOKE,speed:.2,size:.32,life:.8,drag:1,grow:1.6}]},
   flak:{glow:{colour:0xff5a3c,size:1.3},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.2,size:.24,life:.3}]},
   pulse:{glow:{colour:0xb48cff,size:1.7},bursts:[{kind:'spark',count:1,colours:[0xd0b4ff,0x8c64ff],speed:.3,size:.3,life:.4}]},
+  breaker:{glow:{colour:0xffa040,size:1.3},bursts:[{count:1,colours:SMOKE,speed:.3,size:.4,life:.8,drag:1,grow:1.6}]},
+  thermite:{glow:{colour:0xff7a20,size:1.7},bursts:[{kind:'spark',count:3,colours:FIRE,speed:.7,size:.24,life:.5,fall:3}]},
+  seeker:{glow:{colour:0xff5a3c,size:1.1},bursts:[{kind:'spark',count:1,colours:[0xff8a5c],speed:.1,size:.18,life:.3}]},
   siege:{glow:{colour:0xffa040,size:1.6},bursts:[{count:1,colours:SOOT,speed:.3,size:.4,life:.8,drag:1,grow:1.4}]},
   salvo:{glow:{colour:0xff9a30,size:1.3},bursts:[{kind:'spark',count:1,colours:FIRE,speed:.3,size:.3,life:.3}]},
   rail:{glow:{colour:0x6ff0ff,size:1.6},bursts:[{kind:'spark',count:2,colours:CYAN,speed:.2,size:.4,life:.5}]},
@@ -594,7 +617,7 @@ const effects={
   nuke:{bursts:[{kind:'spark',count:1,colours:[0xfff4d0],speed:0,size:26,life:.6,flash:true},{kind:'spark',count:50,colours:FIRE,speed:20,up:9,size:1.2,life:1.4,fall:4,drag:1},{count:50,colours:SOOT,speed:7,up:9,size:4.5,life:3.2,drag:.9,grow:1.5}],ring:{colour:0xfff0c0,from:1,to:22,life:1.4}},
   dig:{bursts:[{kind:'chip',count:12,colours:DUST,speed:5,up:3,size:.26,life:.8,fall:11,drag:.8},{count:6,colours:[0xb08a5c,0x8a6840],speed:1.6,up:.8,size:.8,life:.9,drag:1.5,grow:1.2}]},
   exploded:{bursts:[{kind:'spark',count:1,colours:[0xffe2a0],speed:0,size:11,life:.2,flash:true},{kind:'spark',count:14,colours:FIRE,speed:5,size:2,life:.38,drag:4,grow:.8},{kind:'spark',count:34,colours:FIRE,speed:15,up:3,size:.3,life:.7,fall:12,drag:1.2},
-    {kind:'chip',count:42,colours:[...DUST,0x5f9a2e,0x8d8a98],speed:9,up:6,size:.34,life:1.5,fall:14,drag:.4},{count:22,colours:SOOT,speed:3,up:1.8,size:1.7,life:1.7,drag:1.4,grow:1.4}],ring:{colour:0xfff0c0,from:.4,life:.45}},
+    {kind:'chip',count:42,colours:[...DUST,0x4c5230,0x6d6a66],speed:9,up:6,size:.34,life:1.5,fall:14,drag:.4},{count:22,colours:SOOT,speed:3,up:1.8,size:1.7,life:1.7,drag:1.4,grow:1.4}],ring:{colour:0xfff0c0,from:.4,life:.45}},
   broken:{bursts:[{kind:'chip',count:16,colours:[CONCRETE,WORN,STEEL],speed:4,up:2,size:.5,life:1.6,fall:13,drag:.4},{count:6,colours:SMOKE,speed:1.5,size:1.2,life:1.1,drag:1.5,grow:1}]},
   damaged:{bursts:[{kind:'spark',count:12,colours:[0xffe08a,0xffffff],speed:4,up:1,size:.24,life:.4,fall:6}]},
   died:{bursts:[{kind:'spark',count:40,colours:CYAN,speed:2,up:3,size:.3,life:1.1,drag:1}],ring:{colour:0x9df2ff,from:.2,to:1.6,life:.8}},
@@ -608,6 +631,7 @@ const sounds={
   fell:[{noise:1,from:420,to:60,time:1.2,gain:.8}],
   wood:[{noise:1,from:3200,to:900,time:.6,gain:.3}],
   station:[{noise:1,from:1500,to:400,time:.12,gain:.5},{tone:'square',from:180,to:120,time:.12,gain:.15}],
+  package:[{from:700,to:300,time:.5,gain:.15},{noise:1,from:300,to:80,time:.3,gain:.35,wait:.9}],
   researched:[{from:520,to:780,time:.16,gain:.25},{from:780,to:1040,time:.2,gain:.25,wait:.15}],
   nuke:[{noise:1,from:900,to:30,time:3,gain:1},{from:70,to:22,time:2.6,gain:1}],
   dig:[{noise:1,from:700,to:160,time:.22,gain:.5},{tone:'sawtooth',from:95,to:62,time:.2,gain:.22}],
@@ -617,4 +641,4 @@ const sounds={
   gameOver:[{from:440,to:440,time:.2,gain:.25},{from:660,to:660,time:.2,gain:.25,wait:.18},{from:880,to:880,time:.5,gain:.25,wait:.36}]
 }
 
-export default {words,icons,css,teams:TEAM,backdrop,ground,base,operator,station,hq,shots,effects,sounds,aim:{line:0xff5a1f,active:0xffb52e}}
+export default {words,icons,css,teams:TEAM,backdrop,ground,base,operator,station,hq,crate,shots,effects,sounds,map:[176,158,126],aim:{line:0xff5a1f,active:0xff8a1f}}

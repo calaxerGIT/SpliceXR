@@ -182,6 +182,8 @@ export function terrain(scene, grid, material) {
     geometry.setIndex(indices)
     const mesh=new T.Mesh(geometry,material)
     mesh.matrixAutoUpdate=false
+    geometry.computeBoundingSphere()
+    mesh.userData.middle=geometry.boundingSphere.center
     mesh.castShadow=mesh.receiveShadow=true
     scene.add(mesh)
     meshes.set(id,mesh)

@@ -5,13 +5,15 @@ import * as T from './three.module.min.js'
 // finishes: colour -> [roughness, metalness, glow]. A glow of -1 is camouflage cloth, -2 plain woven cloth. Colours without
 // an entry are plastic.
 export function meld(parts, material, finishes={}) {
-  const position=[], normal=[], colour=[], finish=[], c=new T.Color(), m=new T.Matrix4(), q=new T.Quaternion()
+  const position=[], normal=[], colour=[], finish=[], index=[], c=new T.Color(), m=new T.Matrix4(), q=new T.Quaternion()
   for (const [shape,paint,at,turn=[0,0,0],size=[1,1,1]] of parts) {
-    const g=shape.index ? shape.toNonIndexed() : shape.clone(), look=finishes[paint]||[.6,0,0]
+    const g=shape.clone(), first=position.length/3, look=finishes[paint]||[.6,0,0]
     m.compose(new T.Vector3(...at),q.setFromEuler(new T.Euler(...turn)),new T.Vector3(...size))
     g.applyMatrix4(m)
     for (const v of g.attributes.position.array) position.push(v)
     for (const v of g.attributes.normal.array) normal.push(v)
+    if (g.index) for (const i of g.index.array) index.push(first+i)      // corners that triangles share are worked out once
+    else for (let i=0;i<g.attributes.position.count;i++) index.push(first+i)
     c.set(paint)
     for (let i=0;i<g.attributes.position.count;i++) { colour.push(c.r,c.g,c.b); finish.push(...look) }
     g.dispose()
@@ -22,6 +24,7 @@ export function meld(parts, material, finishes={}) {
   out.setAttribute('normal',new T.Float32BufferAttribute(normal,3))
   out.setAttribute('color',new T.Float32BufferAttribute(colour,3))
   out.setAttribute('finish',new T.Float32BufferAttribute(finish,3))
+  out.setIndex(index)
   return new T.Mesh(out,material)
 }
 
@@ -86,58 +89,100 @@ export function paint(rim=0, strength=0) {
   const material=new T.MeshStandardMaterial({vertexColors:true}), colour={value:new T.Color(rim).multiplyScalar(strength)}
   material.onBeforeCompile=s=>{
     s.uniforms.rim=colour
-    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 finish;varying vec3 look;varying vec3 spot;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nlook=finish;spot=position;')
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 finish;varying vec3 look;varying vec3 spot;varying float sky;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nlook=finish;spot=position;{vec3 o=normal;\n#ifdef USE_INSTANCING\no=mat3(instanceMatrix)*o;\n#endif\nsky=normalize(mat3(modelMatrix)*o).y;}')
     s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
-      uniform vec3 rim;varying vec3 look;varying vec3 spot;
-      float shard(vec3 p){vec3 a=abs(fract(p)-.5),b=abs(fract(p.zxy*1.31+.37)-.5);return dot(a,vec3(1.,.8,.6))-dot(b,vec3(.9,.7,.8));}`)
+      uniform vec3 rim;varying vec3 look;varying vec3 spot;varying float sky;float grime,relief;
+      float shard(vec3 p){vec3 a=abs(fract(p)-.5),b=abs(fract(p.zxy*1.31+.37)-.5);return dot(a,vec3(1.,.8,.6))-dot(b,vec3(.9,.7,.8));}
+      float speck(vec3 p){return fract(sin(dot(p,vec3(12.99,78.23,37.72)))*43758.55);}
+      float dirt(vec3 p){vec3 i=floor(p),f=fract(p);f*=f*(3.-2.*f);vec2 e=vec2(0.,1.);
+        return mix(mix(mix(speck(i),speck(i+e.yxx),f.x),mix(speck(i+e.xyx),speck(i+e.yyx),f.x),f.y),mix(mix(speck(i+e.xxy),speck(i+e.yxy),f.x),mix(speck(i+e.xyy),speck(i+e.yyy),f.x),f.y),f.z);}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
       if(look.x>.86){float e=sin(spot.x*3.1+sin(spot.y*2.3)*1.7)*sin(spot.z*2.7+spot.y*1.9);diffuseColor.rgb*=.9+.1*e-.12*smoothstep(.55,.9,abs(sin(spot.x*7.+e*2.)))*smoothstep(.2,-1.5,spot.y);}
       if(look.z<-.5){
         if(look.z>-1.5){float a=shard(spot*vec3(5.,4.2,5.)+.2),b=shard(spot.yzx*vec3(6.5,7.,6.)+.6);
           diffuseColor.rgb=a>.16?vec3(.017,.019,.016):b>.2?vec3(.145,.13,.085):b<-.2?vec3(.05,.062,.034):vec3(.085,.09,.055);}
-        diffuseColor.rgb*=.86+.14*sin(spot.y*900.)*sin((spot.x+spot.z)*900.);}`)
-      .replace('#include <roughnessmap_fragment>','float roughnessFactor=look.x;')
-      .replace('#include <metalnessmap_fragment>','float metalnessFactor=look.y;')
+        diffuseColor.rgb*=.86+.14*sin(spot.y*900.)*sin((spot.x+spot.z)*900.);}
+      // Dirt in patches, streaks that run down, and small chips. Parts that glow stay clean.
+      grime=0.;relief=.5;
+      if(look.z<.5){grime=smoothstep(.35,.85,dirt(spot*vec3(3.3,1.4,3.3))*.65+dirt(spot*11.)*.35);
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.42,.37,.31)+vec3(.009,.009,.009),grime*.8);
+        if(look.z>-.5){float sand=smoothstep(.72,.95,sky)*smoothstep(.38,.62,dirt(spot*vec3(2.1,1.,2.1)+5.)*.7+dirt(spot*8.)*.3);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.335,.225)*(.85+.3*dirt(spot*31.)),sand*.8);grime=max(grime,sand);}
+        // Small pits and scratches, close up only.
+        relief=look.z>-.5&&look.z<.5&&vViewPosition.z<22.?dirt(spot*13.)*.55+dirt(spot*41.)*.45:.5;diffuseColor.rgb*=.8+.4*relief;}`)
+      .replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(look.x,.95,grime*.7);')
+      .replace('#include <metalnessmap_fragment>','float metalnessFactor=look.y*(1.-.6*grime);')
+      .replace('#include <normal_fragment_maps>',`{vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition),r1=cross(py,normal),r2=cross(normal,px);float k=dot(px,r1);
+        vec3 lean=sign(k)*(dFdx(relief)*r1+dFdy(relief)*r2)*.016;normal=normalize(abs(k)*normal-lean);}`)
       .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=rim*pow(1.-saturate(dot(normal,normalize(vViewPosition))),3.)+vColor*max(0.,look.z);')
   }
   return material
 }
 
 // Ground textures, computed once from noise when a game opens: nothing to download and nothing to license.
-// Three layers each: grass, dirt, rock. `detail` packs ambient occlusion, roughness, metalness and shade (RGBA).
-const SIZE=256
-let heights=null
-function height() {
-  if (heights) return heights
-  heights=[0,1,2].map(()=>new Float32Array(SIZE*SIZE))
+// Four layers: dry grass, dirt with pebbles, broken rock, wind-blown sand. Each point holds the slope of the surface
+// (red and green), its height (blue) and how open it lies (alpha), so one read gives relief, shade and roughness.
+const SIZE=512
+let packed=null
+function pack() {
+  if (packed) return packed
   const at=(x,y,s)=>{let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,69069)|0;h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296}
-  const lattice=(px,py,s)=>{                  // smooth noise that repeats every texture, as a whole table
-    const out=new Float32Array(SIZE*SIZE)
-    for (let y=0;y<SIZE;y++) for (let x=0;x<SIZE;x++) {
-      const u=x*px/SIZE, v=y*py/SIZE, i=Math.floor(u), j=Math.floor(v), a=u-i, b=v-j, e=a*a*(3-2*a), f=b*b*(3-2*b), k=(i+1)%px, l=(j+1)%py
-      out[x+y*SIZE]=(at(i,j,s)*(1-e)+at(k,j,s)*e)*(1-f)+(at(i,l,s)*(1-e)+at(k,l,s)*e)*f
+  const all=SIZE*SIZE, wrap=n=>n&SIZE-1
+  const lattice=(px,py,s,out=new Float32Array(all),k=1)=>{         // smooth noise that repeats every texture, added to a table
+    const grid=new Float32Array(px*py), us=new Float32Array(SIZE), is=new Uint16Array(SIZE)
+    for (let j=0;j<py;j++) for (let i=0;i<px;i++) grid[i+j*px]=at(i,j,s)*k
+    for (let x=0;x<SIZE;x++) { const u=x*px/SIZE, a=u-(is[x]=Math.floor(u)); us[x]=a*a*(3-2*a) }
+    for (let y=0;y<SIZE;y++) {
+      const v=y*py/SIZE, j=Math.floor(v), b=v-j, f=b*b*(3-2*b), p=j*px, q=(j+1)%py*px
+      for (let x=0;x<SIZE;x++) {
+        const i=is[x], n=(i+1)%px, e=us[x]
+        out[x+y*SIZE]+=(grid[p+i]*(1-e)+grid[p+n]*e)*(1-f)+(grid[q+i]*(1-e)+grid[q+n]*e)*f
+      }
     }
     return out
   }
-  const blades=lattice(64,14,1), tufts=lattice(10,10,2), cross=lattice(16,56,3), soft=lattice(8,8,4), grit=lattice(60,60,5), stones=lattice(22,22,6),
-    cracks=lattice(7,7,7), split=lattice(15,15,8), fine=lattice(40,40,9)
-  for (let i=0;i<SIZE*SIZE;i++) {
-    heights[0][i]=.45*Math.max(blades[i],cross[i])+.3*tufts[i]+.25*grit[i]
-    heights[1][i]=.4*soft[i]+.25*grit[i]+.35*Math.max(0,Math.min(1,(stones[i]-.55)*4))
-    heights[2][i]=.55*Math.min(1,Math.abs(cracks[i]-.5)*5)+.25*Math.min(1,Math.abs(split[i]-.5)*5)+.2*fine[i]
+  const cloud=(p,s,octaves)=>{                 // several sizes of noise on top of each other
+    const out=new Float32Array(all)
+    let k=.5, sum=0
+    for (let o=0;o<octaves;o++,k/=2) { lattice(p<<o,p<<o,s+o,out,k); sum+=k }
+    for (let i=0;i<all;i++) out[i]/=sum
+    return out
   }
-  return heights
-}
-function stack(fill) {
-  const data=new Uint8Array(SIZE*SIZE*4*3)
-  height().forEach((h,layer)=>{
+  const step=(a,b,v)=>{v=Math.max(0,Math.min(1,(v-a)/(b-a)));return v*v*(3-2*v)}
+  const big=cloud(4,1,6), other=cloud(5,11,5), grain=cloud(64,21,3), blades=lattice(128,20,31), cross=lattice(22,120,32), slant=lattice(90,60,33)
+  const stones=new Float32Array(all)
+  for (let c=0;c<900;c++) {                    // pebbles of many sizes, some half buried
+    const x=at(c,1,41)*SIZE, y=at(c,2,41)*SIZE, r=2+at(c,3,41)**4*17, up=.35+at(c,4,41)*.65, flat=.6+at(c,5,41)*.4
+    for (let b=Math.floor(y-r);b<=y+r;b++) for (let a=Math.floor(x-r);a<=x+r;a++) {
+      const d=((a-x)**2+((b-y)/flat)**2)/(r*r), i=wrap(a)+wrap(b)*SIZE
+      if (d<1) stones[i]=Math.max(stones[i],Math.sqrt(1-d)*up*Math.min(1,r/7))
+    }
+  }
+  const layers=[0,1,2,3].map(()=>new Float32Array(all))
+  for (let y=0;y<SIZE;y++) for (let x=0;x<SIZE;x++) {
+    const i=x+y*SIZE, w=wrap(x+Math.round((big[i]-.5)*150))+wrap(y+Math.round((other[i]-.5)*150))*SIZE       // a bent look-up, so nothing runs straight
+    layers[0][i]=.42*Math.max(blades[w],cross[w],slant[w])+.33*other[i]+.25*grain[i]
+    layers[1][i]=.38*big[i]+.2*grain[i]+.5*stones[i]
+    const plate=other[w]*7, ledge=(Math.floor(plate)+step(.55,.95,plate-Math.floor(plate)))/7                  // broken into slabs
+    layers[2][i]=.62*ledge+.3*big[i]+.16*grain[i]-.3*(1-step(0,.022,Math.abs(big[w]-.52)))
+    layers[3][i]=.5+.2*Math.sin((y*9/SIZE+(big[i]-.5)*2.6)*2*Math.PI)*step(.25,.7,other[i]+.1)+.16*(grain[i]-.5)+.25*(big[i]-.5)
+  }
+  packed=new Uint8Array(all*16)
+  layers.forEach((h,layer)=>{
+    const slope=[5,6,7,5][layer], far=[.5,.6,.7,.35][layer]
     for (let y=0;y<SIZE;y++) for (let x=0;x<SIZE;x++) {
-      const i=x+y*SIZE, side=h[(x+1)%SIZE+y*SIZE]-h[(x+SIZE-1)%SIZE+y*SIZE], along=h[x+(y+1)%SIZE*SIZE]-h[x+(y+SIZE-1)%SIZE*SIZE]
-      fill(h[i],side,along,layer).forEach((v,c)=>{data[(i+layer*SIZE*SIZE)*4+c]=Math.max(0,Math.min(255,v*255))})
+      const i=x+y*SIZE, o=(i+layer*all)*4, get=(a,b)=>h[wrap(x+a)+wrap(y+b)*SIZE]
+      const hollow=(get(5,0)+get(-5,0)+get(0,5)+get(0,-5))/4-h[i]
+      packed[o]=Math.max(0,Math.min(255,(.5-(get(1,0)-get(-1,0))*slope*.5)*255))
+      packed[o+1]=Math.max(0,Math.min(255,(.5-(get(0,1)-get(0,-1))*slope*.5)*255))
+      packed[o+2]=Math.max(0,Math.min(255,h[i]*255))
+      packed[o+3]=Math.max(0,Math.min(255,(1-Math.max(0,hollow)*far*9)*255))
     }
   })
-  const t=new T.DataArrayTexture(data,SIZE,SIZE,3)
+  return packed
+}
+export function detail() {
+  const t=new T.DataArrayTexture(pack(),SIZE,SIZE,4)
   t.wrapS=t.wrapT=T.RepeatWrapping
   t.minFilter=T.LinearMipmapLinearFilter
   t.magFilter=T.LinearFilter
@@ -146,6 +191,3 @@ function stack(fill) {
   t.needsUpdate=true
   return t
 }
-const rough=[[.9,.1],[.9,.1],[.75,.15]]
-export const detail=()=>stack((h,x,y,layer)=>[.55+.45*Math.min(1,h*1.5),rough[layer][0]+rough[layer][1]*(1-h),0,h])
-export const bumps=()=>stack((h,x,y,layer)=>{const k=layer===2 ? 3.2 : 2.2;return [.5-x*k,.5-y*k,1,1]})
