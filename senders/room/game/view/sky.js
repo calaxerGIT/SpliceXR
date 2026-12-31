@@ -5,7 +5,7 @@ import {createGame,command,idle,step,stray} from '../rules/index.js'
 import {STRONG,bearing,marks,solve} from '../rules/ballistics.js'
 import {near,ready,stationOf} from '../rules/stations.js'
 import {reach,rise,strength} from '../rules/shots.js'
-import {wrist} from './map.js'
+import {places,wrist} from './map.js'
 import {PACKED,atHome,barred,kept} from '../rules/research.js'
 import {BASE,SQUAD,TECH,WALK,WEAPONS,spec} from '../rules/settings.js'
 import {terrain} from './terrain.js'
@@ -28,7 +28,7 @@ export async function mount(root, room) {
   const skin=(await (Object.hasOwn(skins,room.skin) ? skins[room.skin] : skins.warfare)()).default
   if (!root.isConnected) return null
   const {words}=skin, live=room.live, squadGame=!!(live || room.squad), direct=!!(room.test || squadGame)      // live: a game with someone on another device
-  let first=0, level=direct ? 'friend' : 'easy', fresh=true, banked=false
+  let first=room.first??0, level=direct ? 'friend' : 'easy', fresh=true, banked=false
   const armoury=armory(root,skin,{
     start(){
       if (fresh && armoury.seed===null && level+JSON.stringify(armoury.loadout())===packed) fresh=false      // the islands behind the armory are still unplayed
@@ -63,12 +63,27 @@ export async function mount(root, room) {
     if (result.ok) live.say(tick,exact)
     return result
   }
+  let curtain=null
+  function handoff(team) {
+    if (live || !squadGame || curtain) return
+    curtain=element('handoff',root,'button')
+    curtain.style.cssText='position:absolute;inset:0;width:100%;height:100%;z-index:50;background:#101917;color:#83e69a;border-radius:0'
+    curtain.textContent='Pass to '+state.teams[team].name+' · Tap to continue'
+    curtain.onclick=()=>{curtain.remove(); curtain=null}
+    curtain.focus()
+  }
+  function deployAt(x,z) {
+    const point=places(state.terrain,x,z)[0]
+    if (point) stand(point)
+    else room.message('Choose solid ground on your side')
+  }
   function stand(at,ready=false) {             // puts the chosen operator somewhere, or fixes the whole team
     const team=placing(), places=state.units.filter(u=>u.team===team).map(({id,x,y,z})=>at && id===state.active ? tidy(at) : {x,y,z})
     const result=command(state,{type:'deploy',team,places,ready})
-    if (!result.ok) { room.message(words.refused[result.reason]||''); return false }
+    if (!result.ok) { room.message(words.refused[result.reason]||'Choose an open spot on your side'); return false }
     audio.play('select')
-    if (!ready) return true
+    if (!ready) { room.message((unit().role||unit().id)+' placed'); return true }
+    if (!live) handoff(placing()??unit().team)
     if (live) live.place(places)
     if (placing()!==null) { state.active='ab'[placing()]+1; room.message(words.setup.next(state.teams[placing()].name)) }
     return true
@@ -636,19 +651,45 @@ export async function mount(root, room) {
     walk:go
   })
   let sliding=null, hover=null, looked=0
+  canvas.style.touchAction='none'
+  let placement
   canvas.onpointerdown=e=>{
     if (input.frozen()) return input.cancel()     // a second finger drops the shot as well
     canvas.setPointerCapture(e.pointerId)
     if (e.button===1 || e.button===2) { sliding={id:e.pointerId,x:e.clientX,y:e.clientY}; e.preventDefault(); return }      // the other mouse buttons move the view
+    if (placing()!==null) {
+      placement={id:e.pointerId,x:e.clientX,y:e.clientY}
+      return
+    }
     input.begin(e.pointerId,e.clientX,e.clientY,e.timeStamp)
   }
   canvas.onpointermove=e=>{
     hover=e.pointerType==='mouse' ? {x:e.clientX,y:e.clientY} : null
     if (sliding?.id===e.pointerId) { rig.slide(e.clientX-sliding.x,e.clientY-sliding.y,height); Object.assign(sliding,{x:e.clientX,y:e.clientY}); return }
+    if (placement?.id===e.pointerId) {
+      const dx=e.clientX-placement.x, dy=e.clientY-placement.y
+      if (placement.pan || Math.hypot(dx,dy)>10) {
+        rig.slide(dx,dy,height)
+        placement={id:e.pointerId,x:e.clientX,y:e.clientY,pan:true}
+      }
+      return
+    }
     input.move(e.pointerId,e.clientX,e.clientY,e.timeStamp)
   }
-  canvas.onpointerup=e=>{ if (sliding?.id===e.pointerId) sliding=null; else input.end(e.pointerId,e.timeStamp) }
-  canvas.onpointercancel=()=>{ sliding=null; input.cancel() }
+  canvas.onpointerup=e=>{
+    if (placement?.id===e.pointerId) {
+      const tap=!placement.pan
+      placement=null
+      if (!tap || placing()===null) return
+      const r=canvas.getBoundingClientRect()
+      ray.setFromCamera({x:(e.clientX-r.left)*2/r.width-1,y:1-(e.clientY-r.top)*2/r.height},camera)
+      const hit=ray.intersectObjects([...land.meshes.values()],false)[0]
+      if (hit) stand(hit.point)
+      else room.message('Tap solid ground or use the map')
+      return
+    }
+    if (sliding?.id===e.pointerId) sliding=null; else input.end(e.pointerId,e.timeStamp) }
+  canvas.onpointercancel=()=>{ placement=null; sliding=null; input.cancel() }
   canvas.onpointerleave=()=>{ hover=null }
   canvas.oncontextmenu=e=>e.preventDefault()
   canvas.onwheel=e=>{
@@ -672,8 +713,20 @@ export async function mount(root, room) {
     return true
   }
   let fine=false
+  function setupKey(e) {
+    if (curtain || placing()===null || e.ctrlKey || e.metaKey || e.altKey) return
+    const n=Number(e.key)-1, u=unit()
+    const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.code]
+    if (delta) deployAt(u.x+delta[0],u.z+delta[1])
+    else if (picks[n]) picks[n].b.click()
+    else if (e.code==='Enter' && !e.repeat && !e.target.closest?.('button')) stand(null,true)
+    else return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }
+  window.addEventListener('keydown',setupKey,true)
   const typed=keyboard(window,{
-    ready:()=>root.isConnected && !armoury.open && !!width,
+    ready:()=>!curtain && root.isConnected && !armoury.open && !!width,
     fine:on=>{ fine=on },
     rest:()=>lay.rest(),
     hold(axis,way,down) {
@@ -930,7 +983,8 @@ export async function mount(root, room) {
       rig.centre()
       lastTurn=whose
       const enemy=state.units.find(u=>u.alive && u.team!==unit().team)
-      if (enemy) rig.face(Math.atan2(unit().x-enemy.x,unit().z-enemy.z),initial)
+      if (squadGame) rig.face(unit().team ? Math.PI/2 : -Math.PI/2,initial)
+      else if (enemy) rig.face(Math.atan2(unit().x-enemy.x,unit().z-enemy.z),initial)
     }
     if (placing()!==null && unit().team!==placing()) state.active='ab'[placing()]+1
     muster()
@@ -1143,6 +1197,8 @@ export async function mount(root, room) {
   render(performance.now())
   return {input,turn,dispose(){
     ;[...crates].forEach(uncrate)
+    window.removeEventListener('keydown',setupKey,true)
+    curtain?.remove()
     cancelAnimationFrame(frame)
     typed.dispose()
     hud.dispose()
