@@ -67,6 +67,8 @@ function place(game, side, height) {           // level ground with room around 
   }
 }
 
+const stays = (u, p) => Math.abs(u.x-p.x) < 1e-3 && Math.abs(u.y-p.y) < 1e-3 && Math.abs(u.z-p.z) < 1e-3     // the page rounds what it sends
+
 /** Why a team cannot start from these places, or "". One place for each of its units, on its own half. */
 function unfit(game, {team, places}) {
   if (team !== 0 && team !== 1 || !Array.isArray(places)) return "bad-command"
@@ -74,10 +76,12 @@ function unfit(game, {team, places}) {
   if (places.length !== mine.length || !places.every(p => p && real(p.x, p.y, p.z))) return "bad-command"
   if (game.placed[team]) return "already-placed"
   for (const [n, p] of places.entries()) {
+    if (places.slice(0, n).some(o => (o.x-p.x)**2 + (o.z-p.z)**2 < SQUAD.apart**2)) return "no-room"
+    if (stays(mine[n], p)) continue            // where the game put them is always allowed, or a team could be stuck unable to get ready
     if (p.x*side < SQUAD.line) return "other-half"
     const y = footing(game.terrain, p.x, p.y, p.z)
     if (y === null) return "no-room"
-    if (game.bases.some(b => gap(b, p.x, y+.8, p.z) < BODY.radius+.2) || places.slice(0, n).some(o => (o.x-p.x)**2 + (o.z-p.z)**2 < SQUAD.apart**2)) return "no-room"
+    if (game.bases.some(b => gap(b, p.x, y+.8, p.z) < BODY.radius+.2)) return "no-room"
   }
   return ""
 }
@@ -85,6 +89,7 @@ function unfit(game, {team, places}) {
 function deploy(game, {team, places, ready}) {
   const mine = game.units.filter(u => u.team === team)
   mine.forEach((u, n) => {
+    if (stays(u, places[n])) return
     const {x, z} = places[n], y = footing(game.terrain, x, places[n].y, z)
     Object.assign(u, {x, y, z, peak: y})
   })
@@ -123,7 +128,7 @@ function begin(game, team) {
 }
 
 function refuse(game, cmd, inner) {            // the reason a command is not allowed, or ""
-  if (!cmd || typeof cmd !== "object" || !["walk", "jet", "weapon", "fire", "take", "lift", "place", "research", "recall", "package", "select", "endTurn", "deploy", "steer"].includes(cmd.type)) return "bad-command"
+  if (!cmd || typeof cmd !== "object" || !["walk", "jet", "weapon", "fire", "take", "lift", "place", "research", "recall", "package", "select", "endTurn", "deploy", "steer", "strike"].includes(cmd.type)) return "bad-command"
   if (cmd.type === "deploy") return game.phase === "setup" ? unfit(game, cmd) : "wrong-phase"
   const u = find(game, cmd.id)
   if (!u) return "unknown-unit"
@@ -153,18 +158,40 @@ function refuse(game, cmd, inner) {            // the reason a command is not al
   if (cmd.type === "take") return u.falling ? "falling" : near(game, u) ? "" : "no-station"
   if (cmd.type === "lift") return u.falling ? "falling" : stationOf(game, u)?.carried ? "carried" : near(game, u) && near(game, u) === stationOf(game, u) ? "" : "no-station"
   if (cmd.type === "place") return u.falling ? "falling" : !stationOf(game, u)?.carried ? "no-station" : stationOf(game, u).since >= game.turn ? "too-soon" : ""
+  if (cmd.type === "strike") return barredStrike(game, u, cmd.chain)
   if (cmd.type === "fire") {
     if (!real(cmd.yaw, cmd.pitch, cmd.power) || cmd.power < 0 || cmd.power > 1 || Math.abs(cmd.pitch) > Math.PI/2) return "bad-command"
-    if (cmd.chain != null) {
-      const a = cmd.chain, other = find(game, a.id), team = game.teams[u.team]
-      if (!game.squad || !other?.alive || other === u || other.team !== u.team || other.falling ||
-          team.lab?.id === a.id || a.chain !== undefined || !real(a.yaw, a.pitch, a.power) ||
-          a.power < 0 || a.power > 1 || Math.abs(a.pitch) > Math.PI/2) return "invalid-chain"
-      if (team.cooldowns[other.signature]) return "cooldown"
-    }
     return u.falling ? "falling" : ready(game, u, u.weapon)
   }
   return ""
+}
+
+/** Why these operators cannot strike together, or "". All are checked before any of them fires. */
+function barredStrike(game, u, chain) {
+  if (!game.squad || !Array.isArray(chain) || chain.length < 1 || chain.length > 4) return "invalid-chain"
+  const team = game.teams[u.team], seen = new Set()
+  for (const a of chain) {
+    const o = a && find(game, a.id)
+    if (!o?.alive || o.team !== u.team || o.falling || team.lab?.id === a.id || seen.has(a.id) || !real(a.yaw, a.pitch, a.power) ||
+        a.power < 0 || a.power > 1 || Math.abs(a.pitch) > Math.PI/2) return "invalid-chain"
+    if (team.cooldowns[o.signature]) return "cooldown"
+    seen.add(a.id)
+  }
+  return u.falling ? "falling" : ""
+}
+
+/** Fires the next operator of a strike who still can. One whose turn to fire comes after they fell keeps their special. */
+function follow(game) {
+  while (game.chain?.length) {
+    const cmd = game.chain.shift(), u = find(game, cmd.id)
+    if (!u.alive || !game.units.some(o => o.alive && o.team !== u.team)) continue
+    Object.assign(game, {active: u.id, phase: "shot", settling: 0, quiet: 0, target: null, route: null, climb: null, jet: null, bot: null})
+    Object.assign(u, {yaw: cmd.yaw, dug: false})
+    shoot(game, {...u, weapon: u.signature, tier: u.kit.arms+1}, cmd)
+    return true
+  }
+  delete game.chain
+  return false
 }
 
 export const command = (game, cmd) => obey(game, cmd, false)
@@ -218,6 +245,10 @@ function obey(game, cmd, inner) {
       game.last[to.team] = game.units.filter(o => o.team === to.team).indexOf(to)
       say(game, "selected", {id: to.id, team: to.team})
     }
+  } else if (cmd.type === "strike") {
+    game.chain = cmd.chain.map(({id, yaw, pitch, power}) => ({id, yaw, pitch, power}))
+    leaveAim(game, "shot")
+    follow(game)
   } else if (cmd.type === "recall") {
     game.teams[u.team].lab = null
     say(game, "lab", {team: u.team, id: null, name: null})
@@ -244,10 +275,6 @@ function obey(game, cmd, inner) {
     else u.yaw = cmd.yaw
     const wide = stray(game, u), off = () => wide && (random(game)*2-1)*wide, dy = off(), dp = off()
     leaveAim(game, "shot")
-    if (cmd.chain) {
-      const {id, yaw, pitch, power} = cmd.chain
-      game.chain = {id, yaw, pitch, power}
-    }
     shoot(game, from, {...cmd, yaw: cmd.yaw+dy, pitch: cmd.pitch+dp})
     if (s && !s.rounds) u.weapon = "rocket"
   }
@@ -468,16 +495,7 @@ function settle(game) {
   if (++game.quiet < PAUSE) return
   for (const u of game.units) u.falling = false
   // Resolve all craters, collapse and falls first. Burn and research tick only once per team turn.
-  if (game.chain) {
-    const cmd = game.chain, u = find(game, cmd.id)
-    delete game.chain
-    if (u.alive && game.units.some(o => o.alive && o.team !== u.team)) {
-      Object.assign(game, {active: u.id, phase: "shot", settling: 0, quiet: 0})
-      Object.assign(u, {yaw: cmd.yaw, dug: false})
-      shoot(game, {...u, weapon: u.signature, tier: u.kit.arms+1}, cmd)
-      return
-    }
-  }
+  if (game.chain && follow(game)) return
   for (const u of game.units) if (u.alive && u.ablaze) { u.ablaze--; hurt(game, u, FIRE.damage, "fire") }
   alight(game, burn(game, (u, amount) => hurt(game, u, amount, "fire")))
   const left = [0, 1].filter(t => game.units.some(u => u.alive && u.team === t))

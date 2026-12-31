@@ -23,6 +23,7 @@ export function ready(game, u, name) {
 
 /** Where a unit's shots start: itself, or its big weapon wherever that stands. */
 export function gun(game, u, weapon = u.weapon) {
+  if (weapon === u.signature) return {...u, weapon, tier: u.kit.arms+1}      // a special, for its arc and numbers
   const s = WEAPONS[weapon].station && stationOf(game, u)
   const tier = game.teams[u.team].loadout[weapon] ?? 1
   return s ? {...u, weapon, tier, x: s.x, y: s.y+.25, z: s.z} : {...u, weapon, tier}
