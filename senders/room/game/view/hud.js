@@ -14,6 +14,7 @@ export function display(root,words,on) {
   const who=make('who',bar), call=make('',who,'b'), state=make('',who,'small')
   const strip=make('strip',bar), dial=make('',strip,'canvas'), heading=make('',strip,'b')
   const clock=make('clock',bar)
+  const ammo=make('ammo',bar)
   const wind=make('wind',bar), arrow=make('dial',wind), windText=make('',wind,'b'), windFrom=make('',wind,'small')
   const score=make('score',bar)
   bar.setAttribute('aria-live','off')
@@ -26,10 +27,10 @@ export function display(root,words,on) {
   const watch=new ResizeObserver(([e])=>{ wide=Math.round(e.contentRect.width); tall=Math.round(e.contentRect.height); drawn='' })
   watch.observe(strip)
   function compass(angle,foes,lay) {           // 100 degrees across; foes: [{bearing, css}]; lay: bearing of the gun or null
-    const now=angle.toFixed(1)+foes.map(f=>f.bearing.toFixed(0)+f.css).join()+(lay?.toFixed(1) ?? '')
+    const now=angle.toFixed(2)+'|'+foes.map(f=>f.bearing.toFixed(0)+f.css).join()+(lay?.toFixed(1) ?? '')
     if (now===drawn || !wide) return
     drawn=now
-    const k=Math.min(2,devicePixelRatio), pen=dial.getContext('2d'), scale=wide/100
+    const k=Math.ceil(Math.min(2,devicePixelRatio)), pen=dial.getContext('2d'), scale=wide/100
     if (dial.width!==wide*k || dial.height!==tall*k) { dial.width=wide*k; dial.height=tall*k }
     pen.setTransform(k,0,0,k,0,0)
     pen.clearRect(0,0,wide,tall)
@@ -38,11 +39,11 @@ export function display(root,words,on) {
     for (let a=Math.ceil((angle-50)/5)*5;a<=angle+50;a+=5) {
       const x=wide/2+(a-angle)*scale, main=a%45===0, mid=a%15===0
       pen.globalAlpha=Math.min(1,(50-Math.abs(a-angle))/12)
-      pen.fillStyle=main ? '#eaf4f6' : '#8fa3ab'
+      pen.fillStyle='#39FF68'
       pen.fillRect(x-.5,tall-(main ? 9 : mid ? 7 : 4),1,main ? 9 : mid ? 7 : 4)
       const at=((a%360)+360)%360
       if (main) pen.fillText(['N','NE','E','SE','S','SW','W','NW'][at/45],x,tall-12)
-      else if (mid && wide>150 && at%45!==0 && scale>1.7) pen.fillText(three(at),x,tall-12)
+      else if (mid && scale>1.35) pen.fillText(three(at),x,tall-12)
     }
     for (const f of [...foes,...(lay===null ? [] : [{bearing:lay,css:'#ffb547',gun:true}])]) {
       const off=((f.bearing-angle+540)%360)-180, x=wide/2+Math.max(-48,Math.min(48,off))*scale
@@ -87,7 +88,7 @@ export function display(root,words,on) {
     bar(d) {
       put(call,d.call)
       put(state,d.state)
-      if (who.dataset.css!==d.css) { who.dataset.css=d.css; who.style.setProperty('--team',d.css) }
+      put(ammo,words.ammo+' '+d.ammo)
       compass(d.heading,d.foes,d.lay)
       put(heading,three(d.heading)+'°')
       put(clock,d.clock)

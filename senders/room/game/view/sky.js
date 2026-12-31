@@ -994,7 +994,7 @@ export async function mount(root, room) {
     for (const {model} of crates) casting+=model.position.y*67+1
     for (const {model,plain} of posts) casting+=model.position.y*59+model.visible*61+plain.visible*73
     casting+=aim ? aim.pitch*31 : 0
-    const idle=casting===cast && !aim && !shot && !rig.shake && !fx.busy && camera.position.distanceTo(seen)<.0005
+    const cameraIdle=casting===cast && !aim && !shot && !rig.shake && !fx.busy && camera.position.distanceTo(seen)<.0005
     seen.copy(camera.position)
     pace++
     if (casting!==cast && (tier==='high' || pace%2)) { cast=casting; renderer.shadowMap.needsUpdate=true }
@@ -1047,7 +1047,7 @@ export async function mount(root, room) {
       g.tag.hidden=!close || Math.abs(point.z)>1
       if (!g.tag.hidden) markAt(g.tag)
     }
-    if (!idle || pace%2) renderer.render(scene,camera)      // half as often while nothing moves: cooler, and easier on the battery
+    if (!cameraIdle || pace%2) renderer.render(scene,camera)      // half as often while nothing moves: cooler, and easier on the battery
     glimpse()
     frames++
     if (now-start>=1000) {
@@ -1059,7 +1059,7 @@ export async function mount(root, room) {
     }
     const wind=Math.hypot(state.wind.x,state.wind.z), hp=team=>state.units.filter(u=>u.team===team).reduce((sum,u)=>sum+Math.ceil(u.health),0), me=unit(), turned=360-rig.yaw/DAY
     audio.wind(wind)
-    hud.bar({call:me.id.toUpperCase()+' '+words.callsigns[me.team],state:`${words.hud.health} ${Math.ceil(me.health)}${me.dug ? ' · '+words.hud.dug : ''}`,css:skin.teams[me.team].css,
+    hud.bar({call:(me.className || words.hud.defaultClass).toUpperCase(),ammo:big() ? stationOf(state,me)?.rounds ?? 0 : '∞',state:`${words.hud.health} ${Math.ceil(me.health)}${me.dug ? ' · '+words.hud.dug : ''}`,
       heading:((turned%360)+360)%360,lay:solved ? solved.bearing : null,foes:state.units.filter(u=>u.alive && known(u) && u.team!==me.team).map(u=>({bearing:bearing(me,u),css:skin.teams[u.team].css})),
       clock:room.test ? '∞' : squadGame ? (state.phase==='setup' ? SQUAD.metres : Math.floor(state.walkLeft))+' m' : String(Math.ceil(state.ticksLeft/60)),left:room.test ? 1 : squadGame ? state.phase==='setup' ? 1 : state.walkLeft/SQUAD.metres : Math.min(1,state.ticksLeft/2700),late:squadGame ? state.phase==='aim' && state.walkLeft<4 : !room.test && state.ticksLeft<=600,
       wind:{speed:wind,turn:Math.atan2(state.wind.z,state.wind.x)+rig.yaw,bearing:bearing({x:0,z:0},state.wind),high:wind>=STRONG},score:`${hp(0)} : ${hp(1)}`})

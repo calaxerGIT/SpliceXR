@@ -14,7 +14,7 @@ export const words={
   setup:{hint:'Pick an operator, then tap where they start',ready:'Ready',next:team=>'Pass the phone to '+team,wait:'Waiting for the other team',yours:'Your turn',theirs:"Your opponent's turn",gone:'Opponent is offline',
     broken:'The two games differ. Start a new game',sure:'Restart for both?',stamina:'Team stamina in metres'},
   stick:'Walk with joystick or WASD',
-  hud:{heading:'Heading',timer:'Turn seconds',air:'Wind',teams:'Team health',speed:'m/s²',wind:'to',health:'HP',dug:'DUG IN',lock:'LOCK',own:'FRIENDLY',
+  hud:{defaultClass:'ASSAULT',ammo:'AMMO',heading:'Heading',timer:'Turn seconds',air:'Wind',teams:'Team health',speed:'m/s²',wind:'to',health:'HP',dug:'DUG IN',lock:'LOCK',own:'FRIENDLY',
     fcs:{el:'ELEVATION',az:'BEARING',rng:'RANGE',tof:'FLIGHT'},
     flags:{blocked:'SHOT BLOCKED BY TERRAIN',off:'OFF THE MAP',wind:m=>'HIGH WIND DRIFT '+m+' m',masked:'NO LOS'},
     lay:{open:'Fire control',close:'Stand down',fire:'FIRE',up:'Raise the barrel',down:'Lower the barrel',left:'Turn left',right:'Turn right',more:'More charge',less:'Less charge'}},
@@ -73,23 +73,32 @@ export const css=`
 #sky header{z-index:1;padding:0;left:var(--safeL)}
 #sky :is(i,aside){z-index:3}
 
-#sky output{left:calc(var(--safeL) + 236px);right:var(--safeR);top:var(--safeT);transform:none;height:42px;box-sizing:border-box;padding:0;gap:0;display:flex;align-items:stretch;background:var(--panel);border:1px solid var(--edge);border-radius:2px;font-size:12px}
+#sky output{left:calc(var(--safeL) + 236px);right:var(--safeR);top:var(--safeT);transform:none;height:42px;box-sizing:border-box;padding:0;gap:0;display:flex;align-items:stretch;background:transparent;color:#39FF68;font-size:12px;pointer-events:none;container-type:inline-size}
 #sky header[hidden]~output{left:var(--safeL)}
-#sky output>div{display:flex;align-items:center;gap:6px;padding:0 10px;border-right:1px solid var(--edge)}
-#sky output>div:last-child{border:0}
-#sky output small{display:block;font-size:10px;font-weight:500;color:var(--dim)}
+#sky output>div{display:flex;align-items:center;gap:6px;padding:0 10px}
+#sky output small{font-size:10px;font-weight:600}
 #sky output b{font-weight:700}
-#sky output .who{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-width:74px;border-left:3px solid var(--team)}
-#sky output .who b{color:var(--team);font-size:13px}
-#sky output .strip{position:relative;flex:1;min-width:90px;padding:0;overflow:hidden}
+#sky output .who{font-size:13px}
+#sky output .who small{font-size:inherit}
+#sky output .strip{position:relative;flex:1;min-width:0;padding:0;overflow:hidden}
 #sky .strip canvas{position:absolute;inset:0;width:100%;height:100%}
-#sky .strip::before{content:"";position:absolute;z-index:1;left:50%;top:0;height:100%;border-left:1px solid var(--cyan);opacity:.55}
-#sky .strip b{position:absolute;z-index:1;left:50%;top:0;transform:translateX(-50%);padding:0 5px;background:#0f1519;color:var(--cyan);font-size:12px;line-height:15px}
-#sky output .clock{position:relative;min-width:30px;justify-content:center;font-size:19px;font-weight:700;color:var(--ink)}
-#sky .clock::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:var(--left,100%);background:var(--now,var(--cyan))}
-#sky .clock.late{--now:var(--red);color:var(--red)}
-#sky .wind .dial{width:20px;height:20px;color:var(--cyan)}
-#sky .wind.high :is(.dial,b){color:var(--amber)}
+#sky .strip::before{content:"";position:absolute;z-index:1;left:50%;bottom:0;height:11px;width:2px;background:currentColor}
+#sky .strip b{position:absolute;left:50%;top:0;transform:translateX(-50%);font-size:12px;line-height:15px}
+#sky output .clock{position:relative;min-width:30px;justify-content:center;font-size:19px;font-weight:700}
+#sky .clock::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:var(--left,100%);background:currentColor}
+#sky .clock.late,#sky .wind.high b{text-decoration:underline}
+#sky .wind .dial{width:20px;height:20px}
+@container (max-width:610px){
+ #sky output>div{padding:0 3px;gap:3px;font-size:11px}
+ #sky output .who{font-size:11px}
+ #sky output .wind{display:grid;grid-template-columns:auto auto;align-content:center}
+ #sky output .dial{grid-row:span 2}
+ #sky output .clock{font-size:14px}
+}
+@container (max-width:480px){
+ #sky output .who{flex-direction:column;align-items:flex-start;justify-content:center}
+ #sky output>div{font-size:10px}
+}
 
 #sky nav{left:var(--safeL);top:calc(var(--safeT) + 50px);gap:4px;transform:none}
 #sky nav button{height:40px;width:116px;padding:0 6px;text-align:left}
@@ -235,7 +244,6 @@ export const css=`
  #sky .grab{bottom:calc(var(--safeB) + 270px)}#sky.testing .grab{bottom:calc(var(--safeB) + 320px)}
  #sky .labopen{bottom:calc(var(--safeB) + 316px)}#sky.testing .labopen{bottom:calc(var(--safeB) + 366px)}
 }
-@media(max-width:430px){#sky output .strip{min-width:60px}#sky .windfrom,#sky .wind small{display:none}}
 
 #sky header button{padding:0 9px}
 #sky .mark::before{content:"";position:absolute;left:50%;top:100%;width:var(--line);height:1px;background:var(--team);opacity:.65;transform-origin:left;transform:rotate(var(--angle))}
