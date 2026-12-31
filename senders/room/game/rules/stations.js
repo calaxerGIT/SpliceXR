@@ -15,6 +15,7 @@ export function near(game, u) {
 
 /** Why this unit cannot use a weapon now, or "". */
 export function ready(game, u, name) {
+  if (game.teams[u.team].cooldowns?.[name]) return "cooldown"
   if (!WEAPONS[name].station) return ""
   const s = stationOf(game, u)
   return s?.weapon !== name ? "no-station" : s.carried ? "carried" : s.rounds ? "" : "empty"

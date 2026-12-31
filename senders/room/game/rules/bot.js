@@ -17,7 +17,7 @@ export function think(game, me) {
   if (!b.tried) for (const to of [me, ...game.units]) for (const name of PACKED) if (!kept(game, me, to, name)) return {type: "package", id: me.id, to: to.id, name}
   const beside = near(game, me)
   if (beside && beside.id !== me.station && beside.rounds && !stationOf(game, me)?.rounds) return {type: "take", id: me.id}
-  const own = stationOf(game, me), mine = ARMS.filter(n => game.teams[me.team].loadout[n]).slice(0, 4), arms = own && !ready(game, me, own.weapon) ? [own.weapon, ...mine] : mine, GRID = arms.length*EVERY
+  const own = stationOf(game, me), mine = ARMS.filter(n => game.teams[me.team].loadout[n] && !ready(game, me, n)).slice(0, 4), arms = own && !ready(game, me, own.weapon) ? [own.weapon, ...mine] : mine, GRID = arms.length*EVERY
   const foes = game.units.filter(u => u.alive && u.team !== me.team)
   const far = u => (u.x-me.x)**2 + (u.z-me.z)**2
   const hold = game.bases.find(b => b.alive && b.team !== me.team && b.health < 150)      // a weak base is worth more than a soldier
