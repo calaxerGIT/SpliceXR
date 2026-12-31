@@ -8,6 +8,8 @@ export const words={
     unlock:'Unlock',upgrade:'Upgrade',top:'Max level',map:'On the map',next:(n,text)=>'Tier '+'I'.repeat(n)+': '+text,level:(n,top)=>'Tier '+n+' of '+top,about:{rocket:'Explodes on contact',grenade:'Bounces, then explodes after 3 s',mortar:'Lobs over walls and cliffs',flak:'Explodes above the ground',pulse:'Throws people far, little damage',digger:'Tunnels 8 m, then explodes',breaker:'Wrecks bases, weak on people',thermite:'Sets people on fire for 2 turns',seeker:'Turns to an enemy within 7 m',siege:'Big gun, largest crater',salvo:'Big gun, five rockets at once',rail:'Big gun, straight through 5 m of rock'},
     tiers:{rocket:['faster, half the wind','bigger, stronger blast'],grenade:['stops rolling away','bigger blast and crater'],mortar:['heavy shell, hardly any wind','two shells'],flak:['wider burst','three shells'],pulse:['throws farther','wider and it hurts'],
       digger:['tunnels 13 m','stronger blast'],breaker:['a third more base damage','double crater'],thermite:['burns 3 turns','wider fire'],seeker:['sees 11 m','turns faster, hits harder'],siege:['faster, no wind','even bigger blast'],salvo:['seven rockets','stronger rockets'],rail:['through 10 m of rock','a third more damage']}},
+  special:{aim:role=>role+': aim, then lock position',lock:'LOCK POSITION',locked:(role,n)=>role+' locked · fires '+n,unlock:'Unlock',
+    execute:n=>'EXECUTE '+n,aiming:'aiming',order:n=>'LOCK '+n,wait:n=>n+' turn'+(n===1?'':'s'),out:'down',lost:role=>role+' moved. Lock again',refused:'Cannot strike now'},
   take:'Take',lift:'Pick up',place:'Put down',taken:(team,gun)=>team+' has the '+gun,readyBig:'Pull the big gun to aim',
   callsigns:['COBALT','RUST'],
   eye:'First person',
@@ -331,4 +333,29 @@ export const css=`
  #sky *{transition:none!important}
  #sky .scan{display:none}
 }
+/* Specials: one button an operator, under the squad. */
+#sky .specials{position:absolute;z-index:2;right:var(--safeR);top:calc(var(--safeT) + 250px);width:169px;display:grid;grid-template-columns:1fr 1fr;gap:3px}
+#sky .specials button{height:34px;padding:0 3px;display:flex;flex-direction:column;justify-content:center;align-items:center;line-height:12px;overflow:hidden}
+#sky .specials small{font-size:9px;font-weight:600;color:var(--dim);white-space:nowrap}
+#sky .specials button[data-state=ready]{border-color:var(--cyan)}
+#sky .specials button[data-state=aiming]{border-color:#fff;background:#1d3a42}
+#sky .specials button[data-state=locked]{border-color:var(--amber);background:#3c2d10}
+#sky .specials button[data-state=locked] small{color:#ffd894}
+#sky .specials .execute{grid-column:1/-1;background:var(--amber);border-color:var(--amber);color:#14191d;font-size:13px}
+#sky .specials .unlock{grid-column:1/-1;height:28px}
+#sky.aiming .specials,#sky.manual .specials{top:calc(var(--safeT) + 290px)}
+#sky.packing .specials,#sky.placing .specials{display:none!important}
+#sky .squad button{font-size:8px;padding-left:0;padding-right:0;letter-spacing:-.02em}
+#sky aside:not(:empty){top:auto;bottom:calc(var(--safeB) + 150px);pointer-events:none;white-space:nowrap}
+/* Two players: weapon silhouettes in one row where they fit (nine on a 390 px phone), wrapping only on narrower ones. */
+#sky.rack.testing footer{display:flex;flex-wrap:wrap;justify-content:center;left:var(--safeL);right:var(--safeR);width:auto;max-width:none;transform:none;gap:2px;padding:0}
+#sky.rack.testing footer button{flex:0 0 40px;width:40px;min-width:0;height:46px;padding:2px;font-size:0!important}
+#sky.rack.testing footer button[hidden]{display:none}
+@media(min-width:600px){#sky.rack.testing footer button{flex-basis:46px;width:46px}#sky.rack.testing footer button[aria-pressed=true]{flex-basis:96px;width:96px;font-size:9px!important}}
+#sky.rack.special footer{display:none!important}
+@media(orientation:landscape){#sky.rack.testing footer{left:calc(var(--safeL) + 104px)}#sky.rack.testing.manual footer{left:calc(var(--safeL) + 156px);right:calc(var(--safeR) + 128px)}}
+/* Short screens: specials sit above the weapon row, and move out of the way of the fire buttons while aiming. */
+@media(orientation:landscape) and (max-height:500px){#sky .specials{top:auto;bottom:calc(var(--safeB) + 54px);width:150px}#sky .specials button{height:30px}}
+@media(orientation:landscape){#sky.manual .specials,#sky.aiming .specials{top:calc(var(--safeT) + 48px);bottom:auto;left:50%;right:auto;transform:translateX(-50%);width:240px}}
+@media(max-width:360px){#sky.special .specials{top:calc(var(--safeT) + 58px);left:50%;right:auto;transform:translateX(-50%);width:104px}#sky.special .specials button[data-state]{display:none}}
 `

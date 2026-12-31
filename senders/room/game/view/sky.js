@@ -54,6 +54,7 @@ export async function mount(root, room) {
   const placing=()=>{ if (state.phase!=='setup') return null; const team=live ? live.side : state.placed[state.first] ? 1-state.first : state.first; return state.placed[team] ? null : team }
   const known=u=>state.phase!=='setup' || u.team===(live ? live.side : placing())      // where the others stand stays secret until the game begins
   const tidy=cmd=>Object.fromEntries(Object.entries(cmd).map(([k,v])=>[k,typeof v==='number' ? Math.round(v*1e4)/1e4 : v]))
+  const who=u=>u?.role || String(u?.id ?? '').toUpperCase(), named=id=>who(state.units.find(u=>u.id===id) ?? {id})
   const fire=aim=>({type:'fire',id:state.active,...aim})
   const send=cmd=>{
     if (!playable()) return false
@@ -63,6 +64,10 @@ export async function mount(root, room) {
     if (result.ok) live.say(tick,exact)
     return result
   }
+  // Specials: an operator aims theirs and locks it. EXECUTE fires the locked ones in the order they were locked.
+  let locks=[], special=null          // special: {id, home} while one is being aimed
+  const gunner=()=>special?.id===state.active ? {...unit(),weapon:unit().signature} : unit()
+  const moved=l=>{ const u=state.units.find(o=>o.id===l.id); return !u?.alive || Math.hypot(u.x-l.x,u.y-l.y,u.z-l.z)>.05 }
   let curtain=null
   function handoff(team) {
     if (live || !squadGame || curtain) return
@@ -115,7 +120,7 @@ export async function mount(root, room) {
     const model=skin.operator(u.team), plain=simpler(()=>skin.operator(u.team),.065), shadow=new T.Mesh(shade,shadeMaterial), mark=element('mark',root,'div')
     mark.style.setProperty('--team',skin.teams[u.team].css)
     const name=element('',mark), bar=element('',mark,'u'), fuel=element('',mark,'s'), hurt=element('',mark,'em')
-    name.textContent=u.id.toUpperCase()
+    name.textContent=who(u)
     shadow.position.y=.05
     model.root.add(shadow)
     scene.add(model.root,plain.root)
@@ -214,13 +219,13 @@ export async function mount(root, room) {
     if (spied) {                               // the drone's picture of an opponent
       const f=scout.foes(state,unit(),performance.now()).find(f=>f.id===spy.id)
       peek.classList.remove('off')
-      if (f) label(peekText,words.recon.sees(spy.id.toUpperCase(),f.metres.toFixed(0),String(Math.round(f.bearing)%360).padStart(3,'0'),f.masked))
+      if (f) label(peekText,words.recon.sees(who(spy),f.metres.toFixed(0),String(Math.round(f.bearing)%360).padStart(3,'0'),f.masked))
       return shoot(null)
     }
     const lands=guide.lands, {from,to}=guide, blast=strength(state,unit(),unit().weapon).blast
     peek.classList.toggle('off',!lands)
     if (!lands) { label(peekText,words.peek.off); beat=0; return }
-    const hit=[...state.units.filter(u=>u.alive && reach(u,to.x,to.y,to.z)<blast).map(u=>u.id.toUpperCase()+(u.team===unit().team ? words.peek.own : '')),
+    const hit=[...state.units.filter(u=>u.alive && reach(u,to.x,to.y,to.z)<blast).map(u=>who(u)+(u.team===unit().team ? words.peek.own : '')),
       ...state.bases.filter(b=>b.alive && Math.hypot(Math.max(0,Math.abs(to.x-b.x)-BASE.x),Math.max(0,Math.abs(to.z-b.z)-BASE.z),Math.max(0,b.y-to.y,to.y-b.y-BASE.height))<blast).map(b=>words.peek.base+(b.team===unit().team ? words.peek.own : ''))]
     label(peekText,hit.length ? words.peek.hits(hit.join(', ')) : words.peek.clear)
     shoot(()=>{
@@ -295,7 +300,7 @@ export async function mount(root, room) {
   const last=new Map()
   let clicked=0
   const lay=laying((value,axis)=>{
-    if (value) { last.set(state.active,{...value}); if (axis && performance.now()-clicked>55) { clicked=performance.now(); audio.play('notch') } }
+    if (value) { last.set(aimKey(),{...value}); if (axis && performance.now()-clicked>55) { clicked=performance.now(); audio.play('notch') } }
     if (!!value===pads) return sight(value)
     pads=!!value
     hud.laying(pads)
@@ -304,15 +309,17 @@ export async function mount(root, room) {
     sight(value)
   })
   let pads=false, laidOn=null
+  const aimKey=()=>special ? state.active+'*' : state.active
   function lie(on) {                           // opens or closes fire control
-    if (!on) return lay.close()
+    if (!on) return special ? stand_down() : lay.close()
     if (lay.aim || !playable() || input.frozen()) return
     system.hidden=lab.hidden=true
     more.setAttribute('aria-pressed',false)
     rig.centre()
-    lay.open(last.get(state.active) || {yaw:rig.yaw+Math.PI,pitch:.7,power:.55})
+    lay.open(last.get(aimKey()) || {yaw:rig.yaw+Math.PI,pitch:special ? .1 : .7,power:.55})
   }
-  const release=()=>{ if (!lay.aim) return; const shot=fire({...aim}); lay.close(); send(shot) }
+  const loose=shot=>special ? lock(shot) : send(shot)
+  const release=()=>{ if (!lay.aim) return; const shot=fire({...aim}); lay.close(); loose(shot) }
   const hud=display(root,words.hud,{
     press:(axis,way)=>lay.press(axis,way), release:(axis,way)=>lay.release(axis,way), nudge:(axis,way)=>lay.nudge(axis,way), fire:release, close:()=>lie(false)
   })
@@ -335,7 +342,7 @@ export async function mount(root, room) {
     if (WEAPONS[name].station) b.dataset.big=''
     b.onclick=()=>{
       const result=!input.frozen() && send({type:'weapon',name}), reason=result?.reason
-      if (result?.ok) audio.play('select')
+      if (result?.ok) { audio.play('select'); room.message(words.weapons[name]) }
       if (reason) room.message(words.refused[reason]||'')
     }
     get('footer').append(b)
@@ -359,17 +366,106 @@ export async function mount(root, room) {
       const u=mine[n], id=u?.id ?? ''
       if (b.hidden!==!u) b.hidden=!u
       if (!u) return
-      if (b.dataset.id!==id) { b.dataset.id=id; name.textContent=id.toUpperCase(); bar.style.width='' }
+      if (b.dataset.id!==id) { b.dataset.id=id; name.textContent=u.role || id.toUpperCase(); bar.style.width='' }
       const off=!u.alive || busy===id || !playable() && placing()===null, on=String(id===state.active)
       if (b.disabled!==off) b.disabled=off
       if (b.getAttribute('aria-pressed')!==on) b.setAttribute('aria-pressed',on)
       const health=(u.alive ? Math.ceil(u.health) : 0)+'%'
       if (bar.style.width!==health) {
         bar.style.width=health
-        b.setAttribute('aria-label',words.pick(id.toUpperCase())+' · '+words.hud.health+' '+health)
+        b.setAttribute('aria-label',words.pick(u.role || id.toUpperCase())+' · '+words.hud.health+' '+health)
       }
     })
   }
+  const strip=element('specials',root,'div')
+  const slots=[0,1,2,3].map(()=>{
+    const b=element('',strip,'button'), name=element('',b,'b'), note=element('',b,'small')
+    b.onclick=()=>{ if (!input.frozen()) pickSpecial(b.dataset.id) }
+    return {b,name,note}
+  })
+  const execute=element('execute',strip,'button'), unlock=element('unlock',strip,'button')
+  execute.onclick=()=>{
+    if (input.frozen() || !locks.length) return
+    if (special) stand_down()
+    const chain=locks.map(({id,yaw,pitch,power})=>({id,yaw,pitch,power})), result=send({type:'strike',chain})
+    if (result?.ok) locks=[]
+    else room.message(words.refused[result?.reason]||words.special.refused)
+  }
+  unlock.onclick=()=>{ if (!special) return; locks=locks.filter(l=>l.id!==special.id); stand_down() }
+  function choose_operator(id) {
+    if (id===state.active) return true
+    const result=send({type:'select',to:id})
+    if (result?.ok) lastTurn=state.turn+state.active      // keep the view and controls: this is not a new turn
+    else room.message(words.refused[result?.reason]||'')
+    return !!result?.ok
+  }
+  function stand_down() {                      // leaves special aiming and gives the controls back
+    const back=special?.home
+    special=null
+    root.classList.remove('special')
+    lay.close()
+    input.cancel()
+    if (back && playable()) choose_operator(back)
+    lastTurn=state.turn+state.active
+    rig.centre()
+  }
+  function pickSpecial(id) {
+    if (!playable()) return
+    if (special?.id===id) return stand_down()
+    const home=special?.home ?? state.active
+    if (special) { special=null; lay.close() }
+    if (!choose_operator(id)) return
+    special={id,home}
+    root.classList.add('special')
+    rig.centre()
+    const kept=locks.find(l=>l.id===id)
+    if (kept) last.set(aimKey(),{yaw:kept.yaw,pitch:kept.pitch,power:kept.power})
+    lie(true)
+    room.message(words.special.aim(unit().role))
+  }
+  function lock({yaw,pitch,power}) {
+    const u=unit(), entry={id:u.id,yaw,pitch:rise(u.signature,pitch),power,x:u.x,y:u.y,z:u.z}, at=locks.findIndex(l=>l.id===u.id)
+    if (at<0) locks.push(entry); else locks[at]=entry
+    audio.play('select')
+    stand_down()
+    room.message(words.special.locked(u.role,locks.findIndex(l=>l.id===u.id)+1))
+  }
+  function armSpecials() {                     // every frame: drops what no longer holds, and keeps the buttons true
+    const show=squadGame && state.phase==='aim' && playable()
+    if (state.phase==='setup' || state.phase==='over') { locks=[]; special=null }
+    if (special && (!show || state.active!==special.id)) { special=null; lay.close() }
+    root.classList.toggle('special',!!special)
+    if (show) {
+      const team=unit().team, cooling=state.teams[team].cooldowns
+      locks=locks.filter(l=>{
+        const u=state.units.find(o=>o.id===l.id)
+        if (u?.team!==team) return false
+        if (!moved(l)) return true
+        room.message(words.special.lost(u.role))
+        return false
+      })
+      const mine=state.units.filter(u=>u.team===team)
+      slots.forEach(({b,name,note},n)=>{
+        const u=mine[n]
+        b.hidden=!u
+        if (!u) return
+        const order=locks.findIndex(l=>l.id===u.id)+1, wait=cooling[u.signature] || 0, off=!u.alive || !!wait || state.teams[team].lab?.id===u.id
+        b.dataset.id=u.id
+        b.disabled=off
+        b.dataset.state=special?.id===u.id ? 'aiming' : order ? 'locked' : off ? 'off' : 'ready'
+        label(name,spec(u.signature).label.split(' ')[0])
+        label(note,!u.alive ? words.special.out : wait ? words.special.wait(wait) : special?.id===u.id ? words.special.aiming : order ? words.special.order(order) : u.role)
+        b.setAttribute('aria-label',u.role+' '+spec(u.signature).label+' '+note.textContent)
+      })
+    }
+    if (strip.hidden===show) strip.hidden=!show
+    execute.hidden=!locks.length
+    label(execute,words.special.execute(locks.length))
+    unlock.hidden=!(special && locks.some(l=>l.id===special.id))
+    label(unlock,words.special.unlock)
+    label(fireButton,special ? words.special.lock : words.hud.lay.fire)
+  }
+  const fireButton=root.querySelector('button.shoot')
   const grab=element('grab',root,'button')      // take, pick up or put down a big weapon
   grab.hidden=true
   grab.onclick=()=>{
@@ -480,6 +576,7 @@ export async function mount(root, room) {
   },system,'level')
   const rivalName=()=>words.armory.rival(difficulty.textContent)
   root.classList.toggle('testing',direct)
+  root.classList.toggle('rack',squadGame)
   difficulty.hidden=direct
   if (!direct) armoury.show(false,rivalName())
   else { armoury.hide(); fresh=false }
@@ -582,10 +679,10 @@ export async function mount(root, room) {
   const LINE=Object.fromEntries(Object.entries(skin.aim.arc).map(([k,c])=>[k,new T.Color(c)]))
   /** Works out and draws the aim: the arc, where it ends, and the numbers beside it. value: {yaw, pitch, power} or null. */
   function sight(value) {
-    aim=value && {...value,pitch:rise(unit().weapon,value.pitch)}
+    aim=value && {...value,pitch:rise(gunner().weapon,value.pitch)}
     goal.visible=line.visible=!!aim
     if (!aim) { solved=guide=null; ruler=[]; return }
-    solved=solve(state,unit(),aim)
+    solved=solve(state,gunner(),aim)
     const {arc,from,to,lands}=solved, count=Math.min(604,arc.length), look=solved.blocked || !lands ? 'bad' : solved.windy ? 'windy' : 'good', c=LINE[look]
     goal.visible=lands
     goal.material.color.copy(c)
@@ -606,7 +703,7 @@ export async function mount(root, room) {
   function follow() {                          // fire control stays true while the operator walks or takes another weapon
     if (!lay.aim) { laid=''; return }
     if (!playable()) return lay.close()
-    const u=unit(), now=[u.x,u.y,u.z,u.weapon,state.tick>>5&&stationOf(state,u)?.x].join()
+    const u=gunner(), now=[u.x,u.y,u.z,u.weapon,state.tick>>5&&stationOf(state,u)?.x].join()
     if (now!==laid) { laid=now; sight(lay.aim) }
   }
   const input=controls({
@@ -647,7 +744,7 @@ export async function mount(root, room) {
       rig.zoomBy(by,scout.under(camera,x,y,width,height,land.solid))
       rig.slide(dx,dy,height)
     },
-    fire:aim=>send(fire(aim)),
+    fire:aim=>loose(fire(aim)),
     walk:go
   })
   let sliding=null, hover=null, looked=0
@@ -822,7 +919,7 @@ export async function mount(root, room) {
       model.position.set(event.x+.8,event.y+14,event.z)
       scene.add(model)
       crates.push({model,ground:event.y,wait:2.5})
-      room.message(words.lab.dropped(event.id.toUpperCase(),words.lab.names[event.name]))
+      room.message(words.lab.dropped(named(event.id),words.lab.names[event.name]))
     }
     if (type==='researched') {
       room.message(words.lab.told(state.teams[event.team].name,words.lab.names[event.name],event.step,event.of))
@@ -852,7 +949,7 @@ export async function mount(root, room) {
     }
     if (type==='died') {
       fx.play(type,{x:u.x,y:u.y+.8,z:u.z})
-      room.message(event.id.toUpperCase()+' · '+words.causes[event.cause])
+      room.message(named(event.id)+' · '+words.causes[event.cause])
     }
     if (type==='gameOver' && !banked) {
       banked=true
@@ -987,6 +1084,7 @@ export async function mount(root, room) {
       else if (enemy) rig.face(Math.atan2(unit().x-enemy.x,unit().z-enemy.z),initial)
     }
     if (placing()!==null && unit().team!==placing()) state.active='ab'[placing()]+1
+    armSpecials()
     muster()
     const disabled=!playable()
     const setting=placing()!==null, held=disabled && !setting
@@ -1070,7 +1168,7 @@ export async function mount(root, room) {
       if (a.mark.hidden!==hidden) a.mark.hidden=hidden
       if (!a.mark.hidden) markAt(a.mark,u.id===state.active)
       if (a.shown!==u.health) a.bar.style.setProperty('--health',(a.shown=u.health)+'%')
-      label(a.name,u.id.toUpperCase()+(state.teams[u.team].lab?.id===u.id ? ' '+words.lab.tag : u.dug ? ' ▲' : u.ablaze ? ' ♨' : ''))
+      label(a.name,who(u)+(state.teams[u.team].lab?.id===u.id ? ' '+words.lab.tag : u.dug ? ' ▲' : u.ablaze ? ' ♨' : ''))
       const now_=u.id===state.active, fact=facts.find(f=>f.id===u.id)
       a.mark.classList.toggle('now',now_)
       a.mark.classList.toggle('dug',!!u.dug)
@@ -1113,7 +1211,7 @@ export async function mount(root, room) {
     }
     const wind=Math.hypot(state.wind.x,state.wind.z), hp=team=>state.units.filter(u=>u.team===team).reduce((sum,u)=>sum+Math.ceil(u.health),0), me=unit(), turned=360-rig.yaw/DAY
     audio.wind(wind)
-    hud.bar({call:(me.className || words.hud.defaultClass).toUpperCase(),ammo:big() ? stationOf(state,me)?.rounds ?? 0 : '∞',state:`${words.hud.health} ${Math.ceil(me.health)}${me.dug ? ' · '+words.hud.dug : ''}`,
+    hud.bar({call:(me.role || words.hud.defaultClass).toUpperCase(),ammo:big() ? stationOf(state,me)?.rounds ?? 0 : '∞',state:`${words.hud.health} ${Math.ceil(me.health)}${me.dug ? ' · '+words.hud.dug : ''}`,
       heading:((turned%360)+360)%360,lay:solved ? solved.bearing : null,foes:state.units.filter(u=>u.alive && known(u) && u.team!==me.team).map(u=>({bearing:bearing(me,u),css:skin.teams[u.team].css})),
       clock:room.test ? '∞' : squadGame ? (state.phase==='setup' ? SQUAD.metres : Math.floor(state.walkLeft))+' m' : String(Math.ceil(state.ticksLeft/60)),left:room.test ? 1 : squadGame ? state.phase==='setup' ? 1 : state.walkLeft/SQUAD.metres : Math.min(1,state.ticksLeft/2700),late:squadGame ? state.phase==='aim' && state.walkLeft<4 : !room.test && state.ticksLeft<=600,
       wind:{speed:wind,turn:Math.atan2(state.wind.z,state.wind.x)+rig.yaw,bearing:bearing({x:0,z:0},state.wind),high:wind>=STRONG},score:`${hp(0)} : ${hp(1)}`})
@@ -1123,7 +1221,7 @@ export async function mount(root, room) {
     const pixel=height/(2*Math.tan(camera.fov*Math.PI/360)), onScreen=(x,y,z)=>{ point.set(x,y,z); const far=point.distanceTo(camera.position); point.project(camera); return Math.abs(point.z)>1 ? null : {x:(point.x+1)*width/2,y:(1-point.y)*height/2,far} }
     const near2=[]
     if (solved?.lands) {                       // brackets round everyone the blast would reach
-      const {blast}=strength(state,me,me.weapon)
+      const {blast}=strength(state,me,gunner().weapon)
       for (const u of state.units) if (u.alive && reach(u,solved.to.x,solved.to.y,solved.to.z)<blast) {
         const p=onScreen(u.x,u.y+.85,u.z)
         if (p) near2.push({x:p.x,y:p.y,size:Math.max(26,2.3*pixel/p.far),text:u.team===me.team ? words.hud.own : words.hud.lock,id:u.id,own:u.team===me.team})
@@ -1170,7 +1268,7 @@ export async function mount(root, room) {
     if (!home && !lab.hidden) lab.hidden=true
     if (!lab.hidden) {
       labCall.hidden=!crew
-      label(labHint,crew ? words.lab.busy(crew.id.toUpperCase()) : words.lab.hint)
+      label(labHint,crew ? words.lab.busy(named(crew.id)) : words.lab.hint)
     }
     if (!lab.hidden) for (const [name,{title,go,drops,sends}] of Object.entries(subjects)) {
       const n=state.teams[unit().team].tech[name], of=TECH[name].steps
@@ -1178,7 +1276,7 @@ export async function mount(root, room) {
         drops.hidden=!n
         sends.forEach((b,i)=>{
           const to=state.units.find(u=>u.id==='ab'[unit().team]+(i+1))
-          label(b,to.id.toUpperCase()+(name==='arms' && to.kit.arms ? ' +'+to.kit.arms : to.kit[name] ? ' ✓' : ''))
+          label(b,who(to)+(name==='arms' && to.kit.arms ? ' +'+to.kit.arms : to.kit[name] ? ' ✓' : ''))
           b.style.opacity=kept(state,unit(),to,name) ? .4 : ''
         })
       }
@@ -1202,7 +1300,7 @@ export async function mount(root, room) {
     cancelAnimationFrame(frame)
     typed.dispose()
     hud.dispose()
-    root.classList.remove('aiming','laying','manual','placing')
+    root.classList.remove('aiming','laying','manual','placing','special','rack')
     land.dispose()
     fort?.dispose()
     ground.dispose()

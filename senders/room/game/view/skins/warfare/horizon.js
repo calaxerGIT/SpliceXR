@@ -29,6 +29,33 @@ export function horizon(scene) {
   ridges.frustumCulled=false
   ridges.renderOrder=.9                        // after the ground, before the sky
   scene.add(ridges)
+  // The valley under the islands and the mountains that close it in. Scenery only: the rules end at the islands,
+  // and whoever falls off them is lost long before reaching this floor. One draw call, coloured once.
+  {
+    const RINGS=[[0,-17],[30,-18],[52,-15],[61,-4],[68,7],[74,2],[82,-12]], N=96, at=[], paint=[], rock=new T.Color()
+    const corner=(r,i)=>{
+      const [radius,height]=RINGS[r], a=i%N/N*Math.PI*2, peak=r<3 ? 0 : crest(a,11+r*.7)
+      const far=radius+(r>1 ? 4*Math.sin(a*7+r*2)+2*Math.sin(a*19+r) : 0)
+      const y=height+(r<3 ? Math.sin(a*9+r*3)*1.4*(r>0) : (peak-.5)*(r===4 ? 22 : 9))
+      return [Math.cos(a)*far,y,Math.sin(a)*far]
+    }
+    for (let r=0;r<RINGS.length-1;r++) for (let i=0;i<N;i++) {
+      for (const face of [[corner(r,i),corner(r,i+1),corner(r+1,i)],[corner(r+1,i),corner(r,i+1),corner(r+1,i+1)]]) {
+        const [a,b,c]=face.map(v=>new T.Vector3(...v)), n=b.clone().sub(a).cross(c.clone().sub(a)).normalize()
+        if (n.y<0) n.negate()
+        const up=(a.y+b.y+c.y)/3, lit=.72+.42*Math.max(0,n.x*.5+n.y*.55-n.z*.35)
+        rock.set(up>6 ? 0x8b8577 : up>-8 ? (i*7+r)%5 ? 0x756a55 : 0x66664a : 0x6f6a4c).multiplyScalar(lit).lerp(HAZE,Math.max(.18,Math.min(.7,.45-up*.02)))
+        for (const v of face) { at.push(...v); paint.push(rock.r,rock.g,rock.b) }
+      }
+    }
+    const land=new T.BufferGeometry()
+    land.setAttribute('position',new T.Float32BufferAttribute(at,3))
+    land.setAttribute('color',new T.Float32BufferAttribute(paint,3))
+    const range=new T.Mesh(land,flat)
+    range.frustumCulled=false
+    range.renderOrder=.85
+    scene.add(range)
+  }
   // Radar stations: a lattice mast, or a dish that turns, with a red lamp on top.
   const dark=new T.MeshBasicMaterial({color:0x353c3e,fog:false,side:T.DoubleSide,toneMapped:false}), red=new T.MeshBasicMaterial({color:GLOW,fog:false,toneMapped:false})
   const mast=new T.CylinderGeometry(.12,.7,13,4,1), bar=new T.BoxGeometry(3,.22,.22), hut=new T.BoxGeometry(3,2,3), bowl=new T.SphereGeometry(2.6,10,4,0,Math.PI*2,0,1), bulb=new T.SphereGeometry(.34,6,4)
