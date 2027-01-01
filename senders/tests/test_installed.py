@@ -11,7 +11,7 @@ LIST = [("Zed", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Zed\zed.exe"), ("calcul
 class InstalledTest(unittest.TestCase):
     def setUp(self):
         self.now, self.start = [0], Mock()
-        self.apps = Installed(read=lambda: LIST, start=self.start, clock=lambda: self.now[0])
+        self.apps = Installed(read=lambda: LIST, start=self.start, pins=lambda: [], clock=lambda: self.now[0])
 
     def test_list_hides_paths_and_things_that_are_not_apps(self):
         self.assertEqual(self.apps.listing()["apps"], [])
@@ -34,6 +34,21 @@ class InstalledTest(unittest.TestCase):
         self.now[0] = 9
         self.apps.open(key)
         self.assertEqual(self.start.call_count, 2)
+
+    def test_taskbar_comes_first_without_doubles(self):
+        lnk = r"C:\Users\me\TaskBar\My Tool.lnk"
+        self.apps._pins = lambda: [("My Tool", lnk, r"D:\tools\mine.exe"), ("steam", r"C:\Users\me\TaskBar\steam.lnk", None)]
+        self.apps.refresh()
+        got = self.apps.listing()["apps"]
+        self.assertEqual([(a["name"], a.get("pinned", False)) for a in got],
+                         [("My Tool", True), ("Steam", True), ("calculator", False), ("Zed", False)])
+        self.assertNotIn("\\", repr(got))
+        self.assertIsNotNone(got[0]["icon"])
+        self.apps.open(got[0]["id"])
+        self.start.assert_called_once_with(lnk)
+        self.apps._pins = Mock(side_effect=OSError)
+        self.apps.refresh()
+        self.assertEqual(len(self.apps.listing()["apps"]), 3)
 
     def test_program(self):
         env = {"ProgramW6432": r"C:\Program Files", "WINDIR": r"C:\Windows"}
