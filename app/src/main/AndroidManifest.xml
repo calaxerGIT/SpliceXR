@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-feature android:name="android.software.xr.api.spatial" android:required="true"/>
     <application android:label="Splice XR" android:theme="@android:style/Theme.Material.NoActionBar"
         android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:networkSecurityConfig="@xml/network">

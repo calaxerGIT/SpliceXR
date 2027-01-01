@@ -27,6 +27,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import kotlin.math.min
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebSettings
+import android.widget.Toast
 
 private val names = listOf("PC 1", "PC 2", "PC 3", "Linux", "iPhone")
 
@@ -92,7 +96,8 @@ class MainActivity : ComponentActivity() {
             prefs.edit().clear().apply()
             intent.removeExtra("resetLayout")
         }
-        val saved = Array(5) { Placement.restore(it,prefs.getString("panel$it",null)) }
+        val havenEnabled = prefs.getBoolean("haven_woods_enabled", false)
+        val saved = Array(6) { Placement.restore(it,prefs.getString("panel$it",null)) }
         val initial = saved.copyOf()
         fun persist(id:Int, value:Placement) {
             saved[id] = value
@@ -126,6 +131,16 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                }
+                if (havenEnabled) {
+                    val a = initial[5]
+                    SpatialPanel(
+                        SubspaceModifier.offset(a.x.dp,a.y.dp,a.z.dp)
+                            .rotate(Quaternion(a.qx,a.qy,a.qz,a.qw))
+                            .width(a.w.dp).height(a.h.dp)
+                            .movable(movePolicy = MovePolicy.system(scaleWithDistance=false))
+                            .resizable(resizePolicy = ResizePolicy.system { })
+                    ) { AndroidView(factory = { HavenWoodsPanel(it, prefs) }, modifier = Modifier.fillMaxSize()) }
                 }
             }
         }
@@ -497,5 +512,33 @@ private class Feed(context: Context, val idNumber: Int, val router: Router) : Vi
             return true
         }
         return super.onGenericMotionEvent(e)
+    }
+}
+
+/** Isolated Haven Woods pipeline surface. Audio is never generated here: users provide finished files. */
+private class HavenWoodsPanel(context: Context, prefs: android.content.SharedPreferences) : WebView(context) {
+    init {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        webViewClient = WebViewClient()
+        val endpoint = prefs.getString("haven_woods_url", "http://localhost:5173")
+            ?: "http://localhost:5173"
+        val daemon = prefs.getString("haven_woods_ws", "ws://localhost:8765")
+            ?: "ws://localhost:8765"
+        loadDataWithBaseURL(endpoint, """
+            <html><body style='background:#101925;color:white;font:16px sans-serif;padding:18px'>
+            <h2>Haven Woods</h2><div id='state'>Loading…</div>
+            <button onclick="location.href='$endpoint'">Open pipeline builder</button>
+            <h3>Pipeline outputs</h3><div>Social Media · 1x vertical</div><div>Music Platforms · 1x vertical</div>
+            <h3>Stage 4 — Human approval</h3><label><input id='approve' type='checkbox'> I approve dispatch</label>
+            <button id='dispatch' disabled onclick='dispatch()'>Dispatch</button>
+            <script>
+            const state=document.getElementById('state'), box=document.getElementById('approve'), btn=document.getElementById('dispatch');
+            box.onchange=()=>btn.disabled=!box.checked;
+            function dispatch(){ if(!box.checked)return; state.textContent='Approved — dispatch requested'; }
+            try { const ws=new WebSocket('$daemon'); ws.onopen=()=>state.textContent='Connected'; ws.onclose=()=>state.textContent='Offline'; ws.onerror=()=>state.textContent='Connection error'; }
+            catch(e){state.textContent='Offline';}
+            </script></body></html>
+        """.trimIndent(), "text/html", "UTF-8", null)
     }
 }
