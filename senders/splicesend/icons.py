@@ -85,11 +85,12 @@ class Icons:
         """paths: {code: program path}, filled by the app list."""
         self._paths, self._presets, self._find, self._draw = paths, presets, find, draw
         self._lock, self._done = threading.Lock(), {}
+        self.installed = {}   # the same for the Start menu's apps
 
     def get(self, name):
         """PNG bytes, or None."""
         with self._lock:
-            path = self._find(name) if name in self._presets else self._paths.get(name)
+            path = self._find(name) if name in self._presets else self._paths.get(name) or self.installed.get(name)
             if not path:
                 return None
             if path not in self._done:

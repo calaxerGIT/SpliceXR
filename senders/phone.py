@@ -235,7 +235,7 @@ class Phone(Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceAgents={json.dumps(self.server.agents is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceInstalled={json.dumps(self.server.installed is not None)};window.spliceAgents={json.dumps(self.server.agents is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of([ROOM / 'index.html']))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -349,7 +349,7 @@ class Phone(Handler):
         elif not self.server.mouse or not self.server.origin or not (self.path == "/mouse" or
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
                 (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or
-                (self.server.agents and self.path == "/agents")):
+                (self.server.agents and self.path == "/agents") or (self.server.installed and self.path == "/installed")):
             why = "mouse control was not chosen on this PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -381,10 +381,15 @@ class Phone(Handler):
                 if self.server.mouse.admin or is_admin():
                     return self.reply(b'{"why":"Run the PC sender without administrator rights to launch apps."}', 403)
                 try:
-                    self.server.launcher.request(e["id"], self.server.apps)
+                    if self.server.installed and isinstance(e["id"], str) and e["id"].startswith("app:"):
+                        self.server.installed.open(e["id"])
+                    else:
+                        self.server.launcher.request(e["id"], self.server.apps)
                 except (OSError, KeyError):
                     return self.reply(b'{"why":"Could not open this app. Check its installation on the PC."}', 409)
                 return self.reply(b"{}", 202)
+            if self.path == "/installed":
+                return self.reply(json.dumps(self.server.installed.listing()).encode())
             if self.path == "/apps":
                 cards = self.server.apps.listing()
                 return self.reply(json.dumps(self.server.popouts.mark(cards) if self.server.popouts else cards).encode())
@@ -494,7 +499,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.apps = srv.popouts = srv.icons = srv.agents = None
+    srv.apps = srv.popouts = srv.icons = srv.agents = srv.installed = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -536,6 +541,10 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
         return None
     srv = phone_server(desk, login, mouse=mouse, origin=f"https://{name}", side=side, mirror=mirror)
     srv.apps, srv.popouts, srv.icons, srv.screens, srv.agents = apps, popouts, apps and apps.icons, screens, agents
+    if apps:
+        from splicesend.installed import Installed
+        srv.installed = Installed(apps.icons.installed)
+        srv.installed.listing()   # start reading now
     if mouse:
         try:
             srv.log = ClickLog(HERE / "mouse-log.txt")
@@ -578,7 +587,7 @@ def share(argv=None):
         print(f"  pc{i}  {m.label}, {m.width} x {m.height}")
     windows = sys.platform.startswith("win") and not args.local
     if windows:
-        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps,\n  give up to five of them a screen of their own, and launch the five preset shortcuts.")
+        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps,\n  give up to five of them a screen of their own, and open any app in its Start menu.")
     if windows and not args.no_discord:
         print(f"  {PROGRAM[1]}, on a screen of its own, whenever its window is open. It is made tall and narrow once.")
     if not args.run:

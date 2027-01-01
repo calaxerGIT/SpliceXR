@@ -54,6 +54,9 @@ button,input{font:inherit;color:inherit}
 :is(#agentBox,#boardBox) form{display:grid;gap:10px}#agentBox button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}#agentBox button.go{background:var(--on);color:#0c1420}#agentBox button:disabled{opacity:.5}
 #pointBox{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0c1420;color:#fff;overflow:auto}
 #pointBox p{margin:0 0 12px}#pointList,#pointDo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}:is(#pointBox,#agentBox,#boardBox) button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}#pointBox button.go,#pointList [aria-pressed=true]{background:var(--on);color:#0c1420}#pointBox button:disabled{opacity:.5}
+#appBox{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0c1420;color:#fff;overflow:auto}#appBox>*{max-width:720px;margin-inline:auto}#appBox header{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px}#appBox h2{margin:0;font-size:24px}
+#appFind{display:block;width:100%;box-sizing:border-box;padding:11px 12px;border:2px solid #385072;border-radius:10px;background:var(--card);color:#fff;font-family:inherit;font-size:16px}#appShut{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}
+#appList{display:grid;gap:6px;margin-top:10px!important}#appList div{display:flex;border-radius:12px;background:var(--card)}#appList button{min-height:52px;border:0;background:none;color:#fff;font-size:16px}#appList .go1{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:0 12px;text-align:left;overflow-wrap:anywhere}#appList b{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:#66e3cb;color:#0c1420}#appList b img{width:100%;height:100%}#appList .star{width:52px;font-size:22px}#appList .star[aria-pressed=true]{color:var(--on)}
 #pointPic{display:block;max-width:100%;max-height:68vh;margin:0 auto 12px;border-radius:8px;touch-action:none;cursor:crosshair}#pointPic[hidden]{display:none}
 .pointed{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pointed img{height:88px;max-width:55%;object-fit:contain;border-radius:8px;background:#070c14}
 #agentRuns{display:grid;gap:12px;margin-top:18px!important}#agentRuns article{padding:14px 16px;border-radius:14px;background:var(--card)}#agentRuns article.needs{box-shadow:inset 0 0 0 2px #ffd179}
@@ -145,6 +148,8 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <form id="boardForm"><div><label for="boardText">What should it build?</label><textarea id="boardText" maxlength="2000" placeholder="For example: a price card with a monthly and yearly switch"></textarea></div>
 <div><label for="boardFolder">Folder on your PC</label><select id="boardFolder"></select></div><div><label for="boardWays">Directions</label><select id="boardWays"><option value="1">One, close to the pictures</option><option value="2">Two, one of them bolder</option><option value="3">Three: close, bolder and quieter</option></select></div>
 <button id="boardGo" class="go">Build it</button></form><p id="boardWhy" role="status"></p></dialog>
+<dialog id="appBox" aria-labelledby="appHead"><header><h2 id="appHead">Installed apps</h2><button id="appShut">Close</button></header>
+<input id="appFind" type="search" autocomplete="off" aria-label="Find an app" placeholder="Find an app"><p class="hint" id="appSay" role="status"></p><div id="appList"></div></dialog>
 <dialog id="pointBox" aria-label="Point at a screen"><p id="pointHelp" role="status"></p><div id="pointList"></div><canvas id="pointPic" hidden></canvas><div id="pointDo"><button id="pointUse" class="go" disabled>Use this</button><button id="pointNo">Cancel</button></div></dialog>
 <div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit"></button><button id="fresh" hidden></button><div id="now" aria-live="polite">PC 2</div>
 <div id="zoom"><button id="zout" aria-label="Zoom out"></button><button id="zin" aria-label="Zoom in"></button></div><button id="live" hidden aria-label="Stop camera"></button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
@@ -152,7 +157,7 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
 <button id="agentPill" hidden></button><div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
 <canvas id="hands"></canvas><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
-<button id="moreApps"></button><button id="layouts" class="tool"></button><button id="agentsb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
+<button id="moreApps"></button><button id="layouts" class="tool"></button><button id="installedb" class="tool"></button><button id="agentsb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
 <button id="apps" aria-label="PC shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
@@ -188,7 +193,7 @@ label,.name{display:block;font-weight:600;margin-bottom:6px}
 {
 const $=i=>document.getElementById(i),R=1000,rad=Math.PI/180
 // The controls are icons. Each keeps a spoken name.
-const ICON={agents:'<rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 8V4.5M9.5 12.5v2M14.5 12.5v2M2.5 12v3M21.5 12v3"/>',sphere:'<circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/>',layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect x="16.5" y="5" width="4" height="8" rx="1.3"/><rect x="3.5" y="15.5" width="6" height="4" rx="1.3"/><rect x="12" y="15.5" width="8.5" height="4" rx="1.3"/>',hide:'<path d="M4 4l16 16M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.3 4.2 9.3 6.7a12 12 0 0 1-2.7 3.8M6.3 7.6A12.4 12.4 0 0 0 2.7 12c1 2.5 4.3 6.7 9.3 6.7 1.6 0 3-.4 4.2-1M9.9 10a3 3 0 0 0 4.1 4.2"/>',
+const ICON={grid:'<path d="M5 5h4v4H5zM15 5h4v4h-4zM5 15h4v4H5zM17 14v6M14 17h6"/>',agents:'<rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 8V4.5M9.5 12.5v2M14.5 12.5v2M2.5 12v3M21.5 12v3"/>',sphere:'<circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/>',layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect x="16.5" y="5" width="4" height="8" rx="1.3"/><rect x="3.5" y="15.5" width="6" height="4" rx="1.3"/><rect x="12" y="15.5" width="8.5" height="4" rx="1.3"/>',hide:'<path d="M4 4l16 16M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.3 4.2 9.3 6.7a12 12 0 0 1-2.7 3.8M6.3 7.6A12.4 12.4 0 0 0 2.7 12c1 2.5 4.3 6.7 9.3 6.7 1.6 0 3-.4 4.2-1M9.9 10a3 3 0 0 0 4.1 4.2"/>',
  speed:'<path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-5"/>',save:'<path d="M7 4h10v16l-5-4-5 4z"/>',Productivity:'<rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V5.5h6V8M3.5 13h17"/>',Music:'<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="16.8" cy="15.5" r="2.3"/>',Entertainment:'<rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 8.8l5 2.7-5 2.7zM8 21h8"/>',
  Travel:'<path d="M21 4L3 11l6.5 2.5L12 20z"/><path d="M9.5 13.5L21 4"/>',Focus:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',fit:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/>',stop:'<path d="M9 7h5v5M14 16v1H4V8M14 11l6-3v8l-3-1.5M4 4l16 16"/>',
  open:'<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>',back:'<path d="M14.5 5.5L8 12l6.5 6.5"/>',full:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',exit:'<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
@@ -199,7 +204,7 @@ const ICON={agents:'<rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="
  linux:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'}
 const svg=(n,z=18)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`
 function face(b,icon,name){if(b.dataset.icon===icon)return;b.dataset.icon=icon;b.innerHTML=svg(icon);if(name){b.setAttribute('aria-label',name);b.title=name}}
-for(const[i,n,name]of[['layouts','layouts','Layouts'],['agentsb','agents','Agents'],['hideall','hide','Hide everything'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
+for(const[i,n,name]of[['layouts','layouts','Layouts'],['installedb','grid','All installed apps'],['agentsb','agents','Agents'],['hideall','hide','Hide everything'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
 for(const b of document.querySelectorAll('.device'))b.firstElementChild.innerHTML=svg(b.dataset.slot==='3'?'linux':b.dataset.slot==='4'?'phone':'pc',17)
 const S=[
  {n:'PC 1',c:'#66e3cb',y:-27,p:9.7},{n:'PC 2',c:'#92acff',y:6.5,p:9.7},{n:'PC 3',c:'#ffbb77',y:-27,p:-9.7},
@@ -863,6 +868,24 @@ async function appRequest(path,id,owner){
   return await response.json()
  }finally{clearTimeout(timer);owner.signal.removeEventListener('abort',cancel)}
 }
+// Apps from the PC's Start menu. A starred one joins the shortcuts, also while it is closed.
+if(!window.spliceInstalled)$('installedb').remove()
+let installed=[],starred=[];try{const v=JSON.parse(localStorage.getItem('splice-apps'));if(Array.isArray(v))starred=v.filter(a=>/^app:[0-9a-f]{16}$/.test(a?.id)&&typeof a.name==='string')}catch{}
+const isApp=(a,w)=>a.icon?w.icon===a.icon:w.title===a.name||w.title.endsWith(' - '+a.name)
+function showInstalled(owner,open,changed){
+ const box=$('appBox'),find=$('appFind'),say=t=>$('appSay').textContent=t;let timer=0,seenList=''
+ const draw=()=>{const q=find.value.trim().toLowerCase(),l=installed.filter(a=>a.name.toLowerCase().includes(q))
+  if(installed.length)say(l.length?'Tap to open on your PC. Star one to keep it in the shortcuts.':'No app with that name.')
+  $('appList').replaceChildren(...l.map(a=>{const d=document.createElement('div'),b=document.createElement('button'),i=document.createElement('b'),t=document.createElement('span'),s=document.createElement('button')
+   b.className='go1';i.textContent=a.name[0].toUpperCase();t.textContent=a.name;b.append(i,t);b.onclick=()=>{box.close();open(a)}
+   s.className='star';const on=()=>{const y=starred.some(o=>o.id===a.id);s.textContent=y?'★':'☆';s.setAttribute('aria-pressed',y);s.setAttribute('aria-label',(y?'Remove from shortcuts: ':'Add to shortcuts: ')+a.name)}
+   s.onclick=()=>{const n=starred.findIndex(o=>o.id===a.id);if(n<0)starred.push(a);else starred.splice(n,1);try{localStorage.setItem('splice-apps',JSON.stringify(starred))}catch{}on();changed()};on()
+   d.append(b,s);return d}))}
+ const load=async()=>{try{const r=await appRequest('installed',null,owner);if(!box.open)return
+   if(r.ready){installed=r.apps;const now=JSON.stringify(installed);if(now!==seenList){seenList=now;draw()}if(!installed.length)say(r.failed?'Your PC could not read its list of apps.':'No apps were found.')}
+   if(!r.ready)timer=setTimeout(load,700)}catch(e){if(box.open)say(e.message||'Your PC did not answer.')}}
+ find.value='';find.oninput=draw;$('appShut').onclick=()=>box.close();box.onclose=()=>clearTimeout(timer)
+ say('Reading the apps on your PC…');$('appList').replaceChildren();box.showModal();if(installed.length)draw();load()}
 function browseApps(){
  if(session||!canBrowse()||drag||pinch)return
  if(touch||fingers.size){hint('Lift your fingers first');return}
@@ -889,7 +912,7 @@ function browseApps(){
   if(w.slot!=null)return put(S[w.slot])
   const is=w.item&&S.find(s=>w.item.out?s.slot===w.item.out:w.item.group==='discord'&&s.n===window.spliceSide)
   if(is)return put(is)
-  if(!w.item)return launch(w.key,w.title,at)
+  if(!w.item)return launch(w.key,w.title,at,w.app)
   start(w.item,at)}
  async function pull(item,at){ // give the window a screen of its own, or send it back
   if(choosing||sending)return
@@ -908,17 +931,19 @@ function browseApps(){
  function start(item,at){ // Discord already gets a screen by itself, as long as its window is open
   if(item.group!=='discord'||!window.spliceSide)return pull(item,at)
   const i=S.findIndex(s=>s.n===window.spliceSide);if(i<0){if(at)seed(window.spliceSide,at);discord?.enable(true);return choose(item.id,at||true)}dismissApps();openOne(i)}
- async function launch(key,title,at){
+ async function launch(key,title,at,app){
   if(choosing||sending)return
   choosing=true;note('Opening '+title+' on Windows…')
   try{
+   const was=new Set(app?(await appRequest('apps',null,owner)).map(w=>w.id):[]);let fresh=null
    await appRequest('launch',key,owner)
    const deadline=performance.now()+30000
    while(session===owner&&performance.now()<deadline){
     await new Promise(done=>setTimeout(done,500))
     if(session!==owner)return
     const list=await appRequest('apps',null,owner)
-    const found=list.find(w=>w.group===key||(key==='browser'&&w.browser))
+    let found=app?list.find(w=>isApp(app,w)):list.find(w=>w.group===key||(key==='browser'&&w.browser))
+    if(app&&!found){const n=list.find(w=>!was.has(w.id));if(n&&n.id===fresh)found=n;fresh=n?.id} // another new window counts once it has stayed
     if(session!==owner)return
     if(found){
      choosing=false
@@ -959,11 +984,11 @@ function browseApps(){
   if(plans)return
   const defaults=[['youtube','YouTube','▶','#ff8585'],['discord','Discord','D','#a5adff'],
    ['ableton','Ableton','|||','#e2e6eb'],['browser','Browser','◎','#87cfff'],['explorer','File Explorer','▰','#ffd179']]
-  const row=(title,icon,color,item,key)=>{
+  const row=(title,icon,color,item,key,app)=>{
    const line=document.createElement('div'),button=document.createElement('button')
    const badge=document.createElement('b'),name=document.createElement('span')
    button.className='pick';if(!item)button.classList.add('launch','shut')
-   if(key){
+   if(glyphs[key]){
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
     path.setAttribute('d',glyphs[key]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor')
@@ -971,11 +996,11 @@ function browseApps(){
     svg.append(path);badge.append(svg)
    }else badge.textContent=icon
    badge.style.background=color;name.textContent=title
-   if(key!=='youtube')dress(badge,item?.icon||key)
+   if(key!=='youtube')(item?.icon||!app)&&dress(badge,item?.icon||key)
    const state=item?(item.out?'on its own screen':item.minimized?'minimized':'on PC '+(item.slot+1)):'closed, tap to open it on your PC'
    if(item?.out)button.classList.add('away');else if(item?.minimized)button.classList.add('shut')
-   button.setAttribute('aria-label',title+', '+state);button.append(badge,name);line.append(button);cards.append(line);wares.set(button,{item,key,title})
-   if(!item){button.onclick=()=>launch(key,title);return}
+   button.setAttribute('aria-label',title+', '+state);button.append(badge,name);line.append(button);cards.append(line);wares.set(button,{item,key,title,app})
+   if(!item){button.onclick=()=>launch(key,title,undefined,app);return}
    button.title=item.title;button.onclick=()=>{const i=item.out?S.findIndex(s=>s.slot===item.out):-1;if(i<0)return start(item);dismissApps();openOne(i)}
    if(item.out){
     const out=document.createElement('button');out.className='out';out.textContent='✕';out.setAttribute('aria-pressed',!!item.out)
@@ -1004,10 +1029,12 @@ function browseApps(){
    if(item)used.add(item.id)
    row(label,icon,color,item,key)
   }
+  if(!more)for(const a of window.spliceInstalled?starred:[]){const item=items.find(w=>!used.has(w.id)&&isApp(a,w));if(item)used.add(item.id);row(a.name,a.name[0].toUpperCase(),'#66e3cb',item,a.id,a)}
   for(const w of items)if(more||(!used.has(w.id)&&pinned.has(w.id)))row(w.title,(w.title.split(/ [-—–] /).pop().trim()[0]||'•').toUpperCase(),'#66e3cb',w)
  }
  $('moreApps').onclick=()=>{if(saving){saving=false;renderPlans();note('')}else{if(plans)plans=false;else more=!more;render()}tree.scrollLeft=0}
  $('layouts').onclick=()=>{plans=true;renderPlans();tree.scrollLeft=0;note('')}
+ if(window.spliceInstalled)$('installedb').onclick=()=>showInstalled(owner,a=>launch(a.id,a.name,undefined,a),()=>{if(!plans&&!more)render()})
  $('hideall').onclick=()=>setShade(true)
  if(window.spliceAgents)$('agentsb').onclick=()=>{dismissApps();openAgents()}
  async function refresh(){
