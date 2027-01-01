@@ -242,6 +242,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as home:
     def go(page, name):
         if page.locator("#halo header").count() == 0:
             page.click("#apps")
+            if page.locator("#halo header").count() == 0:
+                page.locator("#halob").evaluate("b => b.click()")
         if name == "Music":
             page.locator("#halo nav").last.get_by_role("button", name="Wrist").click()
             page.locator("#halo article").get_by_role("button", name="Music", exact=True).click()

@@ -100,7 +100,7 @@ with sync_playwright() as p:
 
     # default: all-apps in the middle, with and without the clipboard and sound buttons
     for size in ((844, 390), (390, 844)):
-        for flags, n in ((EXTRA, 13), ("", 11)):
+        for flags, n in ((EXTRA, 14), ("", 12)):
             page, _ = start(size, flags)
             order = middle(page, size, "row" if flags else "plain")
             assert len(order) == n, order
@@ -262,6 +262,7 @@ with sync_playwright() as p:
     page.reload()
     assert opened(page) == moved
     page.evaluate("hands()")
+    show(page, "d3")
     a = centre(page, "d3")  # a short pinch still opens
     pinch(a, False, 8)
     pinch(a, True, 3)

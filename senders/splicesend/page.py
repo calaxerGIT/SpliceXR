@@ -1,6 +1,6 @@
 """Puts the phone page together: index.html, and the scripts that stand in for its two comments."""
 PLAYER, HALO = "/* wrist-player */", "/* halo-modules */"
-MODULES = ("halo-link.js", "halo-fx.js", "halo-pages.js", "halo-agent.js")
+MODULES = ("halo-link.js", "halo-fx.js", "halo-pages.js", "halo-agent.js", "pad.js")
 
 
 def files(room):

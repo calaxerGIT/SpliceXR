@@ -40,6 +40,7 @@ from splicesend.clipboard import LONGEST, ClipError, WindowsClipboard  # noqa: E
 from splicesend.friends import Friends  # noqa: E402
 from splicesend import halo  # noqa: E402
 from splicesend.page import assemble, files as page_files  # noqa: E402
+from splicesend.agentrun import Crew, Refused  # noqa: E402
 from splicesend.launch import Launcher
 from splicesend.mouse import SWITCH, Mouse  # noqa: E402
 from splicesend.monitors import CaptureError, ScreenBackend, unsupported_reason  # noqa: E402
@@ -270,7 +271,7 @@ class Phone(Careful, Handler):
             token = json.dumps(self.server.token) if self.server.mouse else "null"
             side = json.dumps(PROGRAM[1] if self.server.side else None)
             page = page.replace("<style>", f"<script>window.spliceLive=true;window.spliceControl={token};"
-                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceFriends={json.dumps(self.server.friends is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceVideo={json.dumps(self.server.video is not None)};window.spliceHalo={json.dumps(halo.VERSION if self.server.halo else None)};window.spliceMirror="
+                                f"window.spliceApps={json.dumps(self.server.apps is not None)};window.spliceClip={json.dumps(self.server.clip is not None)};window.spliceFriends={json.dumps(self.server.friends is not None)};window.spliceSound={json.dumps(self.server.sound is not None)};window.spliceInstalled={json.dumps(self.server.installed is not None)};window.spliceAgents={json.dumps(self.server.agents is not None)};window.spliceScreens={json.dumps(self.server.screens)};window.spliceSide={side};window.spliceVideo={json.dumps(self.server.video is not None)};window.spliceHalo={json.dumps(halo.VERSION if self.server.halo else None)};window.spliceMirror="
                                 f"{json.dumps(self.server.mirror_token if self.server.mirror else None)};window.spliceBuild="
                                 f"{json.dumps(build_of(page_files(ROOM)))}</script><style>", 1)
             return self.reply(page.encode(), 200, "text/html; charset=utf-8")
@@ -461,7 +462,7 @@ class Phone(Careful, Handler):
                 (self.server.apps and self.path in ("/apps", "/preview", "/focus", "/launch")) or (self.server.icons and self.path == "/icon") or
                 (self.server.popouts and self.path in ("/popout", "/popin", "/popouts")) or (self.server.clip and self.path == "/clip") or
                 (self.server.friends and self.path == "/friends") or (self.server.sound and self.path == "/sound") or (self.server.mixer and self.path == "/mixer") or
-                (self.server.video and self.path == "/video") or (self.server.halo and self.path.startswith(halo.PREFIX))):
+                (self.server.video and self.path == "/video") or (self.server.agents and self.path == "/agents") or (self.server.installed and self.path == "/installed") or (self.server.halo and self.path.startswith(halo.PREFIX))):
             why = "this was not allowed on the PC"
         elif len(self.headers.get_all("Origin", [])) != 1 or self.headers["Origin"].lower().rstrip("/") != self.server.origin.lower():
             why = "it came from another address"
@@ -480,9 +481,19 @@ class Phone(Careful, Handler):
             return halo.handle(self, self.path)
         try:
             size = int(self.headers["Content-Length"])
-            if not 0 < size <= {"/clip": 6 * LONGEST + 64, "/video": 20000}.get(self.path, 512):
+            if not 0 < size <= {"/clip": 6 * LONGEST + 64, "/video": 20000, "/agents": 2_500_000}.get(self.path, 512):
                 raise ValueError
             e = json.loads(self.body(size))
+            if self.path == "/agents":
+                if type(e) is not dict:
+                    raise ValueError
+                try:
+                    done = self.server.agents.ask(e)
+                except Refused as x:
+                    return self.reply(json.dumps({"why": str(x)}).encode(), 409)
+                if e["do"] != "list":
+                    log and log.note("agents", e["do"], .001)
+                return self.reply(json.dumps(done).encode())
             if self.path == "/music":
                 return self.reply(json.dumps(self.server.music.request(e)).encode())
             if self.path == "/video":
@@ -532,10 +543,15 @@ class Phone(Careful, Handler):
                 if self.server.mouse.admin or is_admin():
                     return self.reply(b'{"why":"Run the PC sender without administrator rights to launch apps."}', 403)
                 try:
-                    self.server.launcher.request(e["id"], self.server.apps)
+                    if self.server.installed and isinstance(e["id"], str) and e["id"].startswith("app:"):
+                        self.server.installed.open(e["id"])
+                    else:
+                        self.server.launcher.request(e["id"], self.server.apps)
                 except (OSError, KeyError):
                     return self.reply(b'{"why":"Could not open this app. Check its installation on the PC."}', 409)
                 return self.reply(b"{}", 202)
+            if self.path == "/installed":
+                return self.reply(json.dumps(self.server.installed.listing()).encode())
             if self.path == "/apps":
                 cards = self.server.apps.listing()
                 return self.reply(json.dumps(self.server.popouts.mark(cards) if self.server.popouts else cards).encode())
@@ -662,7 +678,7 @@ def watch_server(desk, side, mirror, port=WATCH_PORT, popouts=None):
 def phone_server(desk, login, port=PHONE_PORT, mouse=None, origin="", side=None, mirror=None):
     srv = Server(("127.0.0.1", port), Phone)
     srv.launcher = Launcher()
-    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = srv.video = srv.halo = srv.pairing = None
+    srv.music = srv.apps = srv.popouts = srv.icons = srv.clip = srv.sound = srv.mixer = srv.friends = srv.video = srv.halo = srv.pairing = srv.agents = srv.installed = None
     srv.desk, srv.login, srv.share, srv.screens = desk, login, False, None   # screens: how many monitors are shared
     srv.given, srv.given_lock, srv.sent = {}, threading.Lock(), {}
     srv.speed = Speed(srv.sent)
@@ -705,7 +721,7 @@ def video_for(srv, status, sources):
     return video
 
 
-def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=(), allow=(), video=False):
+def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None, screens=None, sources=(), allow=(), video=False, agents=None):
     """Start the phone link. Returns the running Tailscale process, or None."""
     exe = find_tailscale()
     if not exe:
@@ -723,7 +739,11 @@ def phone_link(desk, mouse=None, side=None, mirror=None, apps=None, popouts=None
     except OSError:
         print(f"\nPhone link: port {PHONE_PORT} is used by another program. Close the other Splice XR window, then start this again.")
         return None
-    srv.apps, srv.popouts, srv.icons, srv.screens = apps, popouts, apps and apps.icons, screens
+    srv.apps, srv.popouts, srv.icons, srv.screens, srv.agents = apps, popouts, apps and apps.icons, screens, agents
+    if apps:
+        from splicesend.installed import Installed
+        srv.installed = Installed(apps.icons.installed)
+        srv.installed.listing()   # start reading now
     if mouse:
         try:
             srv.clip = WindowsClipboard() if "clipboard" in allow else None
@@ -789,7 +809,7 @@ def share(argv=None):
         print(f"  pc{i}  {m.label}, {m.width} x {m.height}")
     windows = sys.platform.startswith("win") and not args.local
     if windows:
-        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps,\n  give up to five of them a screen of their own, and launch the five preset shortcuts.")
+        print("  Control also shares app titles and covered windows on these monitors and lets the phone switch apps,\n  give up to five of them a screen of their own, and open any app in its Start menu.")
     if windows and not args.no_discord:
         print(f"  {PROGRAM[1]}, on a screen of its own, whenever its window is open. It is made tall and narrow once.")
     if not args.run:
@@ -835,7 +855,7 @@ def share(argv=None):
         window, side = ProgramWindow(*PROGRAM), SideFeed()
         feed = Stream(SIDE, window.id, lambda: WindowBackend(*PROGRAM), side, fps=45, background_fps=10,
                       priority=watched)
-    apps = popouts = None
+    apps = popouts = agents = None
     if answer == "control":
         from splicesend.apps import Apps
         from splicesend.icons import Icons
@@ -853,6 +873,15 @@ def share(argv=None):
         mouse = Mouse(found_ids, now_connected, windows={SIDE: window} if window else None)
         apps.nudge = mouse.nudge
         popouts = Popouts(apps, mouse, watched)
+        crew = Crew()
+        try:
+            folders = crew.store.read()
+        except Refused as e:
+            print(f"Agents are off: {e}")
+            folders = None
+        if folders and not mouse.admin:   # an agent must never get administrator rights
+            agents = crew
+            print("  Your phone can also start Claude Code agents in: " + ", ".join(folders))
     try:
         srv = server(share=True)
         srv.desk.asked = watched.asked
@@ -862,7 +891,7 @@ def share(argv=None):
     print("\nOn this PC: http://127.0.0.1:8765/")
     mirror, monitors = Mirror(), []
     link = None if args.local else phone_link(srv.desk, mouse, side, mirror, apps, popouts, len(found_ids),
-                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list], args.allow, args.video)
+                                                 [lambda: monitors, lambda: [feed] if feed else [], popouts.streams if popouts else list], args.allow, args.video, agents)
     if link:
         try:
             threading.Thread(target=watch_server(srv.desk, side, mirror, popouts=popouts).serve_forever, daemon=True).start()
@@ -908,6 +937,8 @@ def share(argv=None):
         stop.set()
         if feed:
             feed.stop()
+        if agents:
+            agents.stop()
         if popouts:
             popouts.stop()
         if mouse:

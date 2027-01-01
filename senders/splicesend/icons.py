@@ -111,6 +111,7 @@ class Icons:
         self._paths, self._presets, self._find, self._draw = paths, presets, find, draw
         self._lock, self._done = threading.Lock(), {}
         self._fetch, self._sites, self._online = fetch, {}, threading.Lock()
+        self.installed = {}   # the same for the Start menu's apps
 
     def get(self, name):
         """PNG bytes, or None."""
@@ -122,7 +123,7 @@ class Icons:
                     self._sites[name] = png, time.monotonic()+60
                 return png
         with self._lock:
-            path = self._find(name) if name in self._presets else self._paths.get(name)
+            path = self._find(name) if name in self._presets else self._paths.get(name) or self.installed.get(name)
             if not path:
                 return None
             if path not in self._done:

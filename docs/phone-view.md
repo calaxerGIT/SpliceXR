@@ -108,7 +108,9 @@ Expand **Windows PC** to see the icon grid for all three monitors. The **Linux**
 
 Use **All windows** for other programs or multiple windows. A star pins an existing window and prioritizes its visible desktop. Custom stars last while the window remains available in this session. Only the six named presets can start closed apps.
 
-POST /launch requires the same owner, origin and control token as /mouse, plus the PC device ID and a preset ID. No remote paths, commands, arguments or URLs are accepted. The sender suppresses duplicate starts for eight seconds. Use a non-administrator sender for launching. Elevated senders still support switching to existing windows. Windows may refuse focus or open a window on an unshared monitor.
+**All installed apps.** The grid button in the shortcuts lists what is pinned to the PC's taskbar, then what is in its Start menu, except uninstallers, help files and web links. Tap an app to open it. Taskbar apps are in the shortcuts by themselves, apart from browsers and others that already have one; the star adds or removes any app on this phone. A program in neither place, such as a portable one, is not listed. With **control** this lets the phone open any of those apps, including a command prompt. The PC sends names and short codes (POST /installed), never paths, and opens only a code from its own list. The list stays in memory.
+
+POST /launch requires the same owner, origin and control token as /mouse, plus the PC device ID and a preset ID or a code from /installed. No remote paths, commands, arguments or URLs are accepted. The sender suppresses duplicate starts for eight seconds. Use a non-administrator sender for launching. Elevated senders still support switching to existing windows. Windows may refuse focus or open a window on an unshared monitor.
 
 A pin follows its window in two independent views. In full desktop view the visible area is the selected monitor after zoom, pan and rotation. In the spatial phone room the window's projected area must intersect the room viewport, even when another monitor has focus. Either case requests up to 36 polls/s for the containing desktop with a 30 fps capture target, without starting another app stream. The sender temporarily lifts its background and idle capture limits for that monitor. This hint never changes input focus.
 
@@ -225,6 +227,46 @@ All three are in the shortcuts row.
 | Focus | Only the screen you had selected |
 
 To keep your own arrangement, tap **Save**, then a name. The ✕ beside a saved name brings the standard one back. A layout never starts a program: it says which ones are not open. Apps that are not part of it go back to the PC's desktop. Layouts are stored on the phone only.
+
+**Workspace spheres.** A sphere holds the same things as a layout, but no place in the room. Tap **Save**, then **New sphere**, to keep the screens that are out, their sizes and how they stand around each other. Then, in Layouts:
+
+- Drag a sphere into the room. Outlines show where each screen will land. Let go and they open around that spot, with the same angles between them.
+- Tap it to open it in the middle of the view. Tap again to put its screens away.
+- To change one, arrange the screens and choose it under **Save**. All screens that are on are saved. The ✎ there renames it and the ✕ deletes it.
+
+Screens outside the sphere stay out. Near an edge the whole group moves over. Windows that are closed on the PC are named, not started. Spheres are stored on the phone only, under `splice-spheres`: per screen `y` and `p` in degrees from the group's middle, `k` for size, and its `w` and `h`. `node tools/check_spheres.cjs` checks the geometry.
+
+**Agent screen.** `python agents.py` in `senders` serves a page on this PC, http://127.0.0.1:8769/, listing your Claude Code sessions: working, needs you, or finished. Open it in its own browser window, pull that window out in Splice XR, and it can be saved in a sphere like any other. `python agents.py setup` prints the hooks to add to Claude Code's settings. This screen only watches. It cannot start, answer or stop an agent. It shows folder names, tool names and file names, never prompts, commands or file contents, and keeps them in memory only. Anyone you share that screen with can see them.
+
+**Start agents.** Off until you allow a folder on the PC. In `senders`: `python -m pip install -r requirements-agents.txt`, then `python agents.py allow FOLDER`, then start sharing again with **control**. Claude Code must already be signed in on that PC. The arrow menu then has **Agents**: pick a folder, say what to do, and answer its questions. An **An agent needs you** button appears over the room when one is waiting. If it makes a web page, **Open on the PC** opens it in the PC's browser, where you can pull it out and save it in a sphere.
+
+**Point and speak.** Tap **Point at a screen** when starting an agent or replying to one, pick a screen, then tap a spot or draw across something larger. Say what should change with the microphone on your keyboard. The screen is frozen while you point, and the small picture shown beside your message is exactly what is sent: the part around the ring, to Claude through Claude Code. Nothing else on your screens is sent, and Splice does not write the picture to disk, though Claude Code's own session history may keep it.
+
+**PS5 controller.** Pair it with the phone: hold Create and PS until the light flashes, then pick it in the phone's Bluetooth settings. Open the page and press a button. Other controllers with the standard layout should work too.
+
+| Control | In the room | On an opened PC screen, with **control** | In a menu |
+| --- | --- | --- | --- |
+| Left stick | Look around | Move the pointer | Choose |
+| Right stick | | Scroll | Scroll |
+| Cross | Open the screen you look at | Click, or hold and move to drag | Select |
+| Square | | Right click | |
+| Circle | Show all screens | Back to the room | Close |
+| Triangle | Shortcuts | Shortcuts | Close the shortcuts |
+| L1, R1 | Previous, next screen | Previous, next screen | |
+| L2, R2 | Zoom | Zoom | |
+| D-pad | | | Choose |
+| Options | Hide or show everything | Hide or show everything | Hide or show everything |
+
+It works this page and the PC's pointer. It is not passed on to games on the PC. A controller paired with the PC itself works in its games without Splice.
+
+**Reference board.** **Board**, at the top of **Agents**, collects up to 24 pictures from your phone or from a screen, each with a note. Tick up to six, say what to build, and choose one to three directions: each direction is its own agent and its own new `component-….html` in the folder. The main colours of the ticked pictures are shown with their contrast against black or white text and sent along. Agents are asked to add an Adjust panel with sliders to the component. The board is kept in this phone's browser; only ticked pictures and their notes are sent, when you tap **Build it**. Several directions use more of your Claude allowance.
+
+**Undo.** **Undo last change** puts back the files an agent changed for its latest message, and again for the one before. Nothing is undone if one of those files was changed since. What commands did cannot be undone, and the steps are forgotten when the agent is closed or sharing stops.
+
+- **Folders.** Only the PC can add one. `python agents.py folders` lists them and `python agents.py remove FOLDER` takes one away, at once. Your home folder and the running copy of Splice XR are refused.
+- **Approval.** The first time a kind of action comes up in a folder you are asked; after that it runs without asking there, also for later agents. Reading files is one kind and changing files another. For commands it is the same command again, or the same `git`, `npm`, `pnpm`, `yarn`, `cargo`, `go`, `dotnet` or `pip` subcommand, so allowing `npm test` also allows `npm test -v`. Commands with pipes, quotes, `;`, absolute paths or `..`, and changes to `.git`, `.github`, `.vscode`, `.claude` or `.mcp.json`, are asked about every time. **Ask about everything again** clears a folder's approvals.
+- **What this does not do.** File tools cannot leave the folder, but a command you allow is an ordinary program with your account's rights: it can reach other files and the internet. An allowed `npm test` also runs whatever code the agent has since written. Allow only what you would run yourself.
+- Agents do not use the project's or your own Claude Code settings, hooks or MCP servers. Three can work at once. They stop when sharing stops, and they are off when Splice runs as administrator. Folders and approvals are kept in `.splice/agents.json` in your home folder.
 
 **Hide everything** (the crossed-out eye) covers all screens, stops loading them, lets go of the mouse and ignores your hands. The live view for friends goes dark too. It stays on after a reload, until you tap **Show my screens**. The PC keeps capturing its own monitors in its memory, but nothing is sent to the phone or the live view.
 

@@ -51,6 +51,27 @@ button,input{font:inherit;color:inherit}
 #shade{position:absolute;inset:0;z-index:30;background:#070c14;display:grid;place-content:center;justify-items:center;gap:12px;color:var(--soft)}#shade[hidden],#stats[hidden]{display:none}#shade p{margin:0}#shade button{min-height:48px;padding:0 22px;border:1px solid #ffffff38;border-radius:99px;background:#ffffff14;color:#fff}
 #stats{position:absolute;z-index:11;left:50%;top:8px;transform:translateX(-50%);padding:5px 12px;border-radius:12px;background:#070c14c8;color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none}#stage:not(.wide):not(.bare) #stats{top:52px}
 #cards.plans .pick{display:flex;align-items:center;gap:7px;width:auto;padding:0 11px 0 7px;font-size:13px}#cards.plans b{background:#ffffff24!important;color:#fff!important}#cards.plans span{display:inline!important}#cards.plans>div{display:flex;align-items:center}#cards.plans .pick:not(.kept)::after{display:none}#cards.plans .on2 b{background:#fff!important;color:#0c1420!important}
+#cards.plans .out{display:block!important}
+#agentPill{position:absolute;z-index:12;left:50%;top:52px;transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:99px;background:#ffd179;color:#0c1420;font-weight:600;white-space:nowrap}#agentPill[hidden]{display:none}
+:is(#agentBox,#boardBox){width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0c1420;color:#fff;overflow:auto}
+:is(#agentBox,#boardBox)>*{max-width:720px;margin-inline:auto}:is(#agentBox,#boardBox) header{display:flex;justify-content:space-between;align-items:center;padding:0 0 12px}:is(#agentBox,#boardBox) h2{margin:0;font-size:24px}
+:is(#agentBox,#boardBox) :is(select,textarea,input:not([type])){width:100%;box-sizing:border-box;padding:11px 12px;border:2px solid #385072;border-radius:10px;background:var(--card);color:#fff;font-family:inherit;font-size:16px;line-height:1.4}:is(#agentBox,#boardBox) textarea{min-height:84px;resize:vertical}
+:is(#agentBox,#boardBox) form{display:grid;gap:10px}#agentBox button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}#agentBox button.go{background:var(--on);color:#0c1420}#agentBox button:disabled{opacity:.5}
+#pointBox{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0c1420;color:#fff;overflow:auto}
+#pointBox p{margin:0 0 12px}#pointList,#pointDo{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}:is(#pointBox,#agentBox,#boardBox) button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}#pointBox button.go,#pointList [aria-pressed=true]{background:var(--on);color:#0c1420}#pointBox button:disabled{opacity:.5}
+#appBox{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0c1420;color:#fff;overflow:auto}#appBox>*{max-width:720px;margin-inline:auto}#appBox header{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px}#appBox h2{margin:0;font-size:24px}
+#appFind{display:block;width:100%;box-sizing:border-box;padding:11px 12px;border:2px solid #385072;border-radius:10px;background:var(--card);color:#fff;font-family:inherit;font-size:16px}#appShut{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#263a5a;color:#fff;font-weight:600}
+#appList{display:grid;gap:6px;margin-top:10px!important}#appList div{display:flex;border-radius:12px;background:var(--card)}#appList button{min-height:52px;border:0;background:none;color:#fff;font-size:16px}#appList .go1{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:0 12px;text-align:left;overflow-wrap:anywhere}#appList b{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:#66e3cb;color:#0c1420}#appList b img{width:100%;height:100%}#appList small{margin-left:auto;color:var(--soft)}#appList .star{width:52px;font-size:22px}#appList .star[aria-pressed=true]{color:var(--on)}
+#pointPic{display:block;max-width:100%;max-height:68vh;margin:0 auto 12px;border-radius:8px;touch-action:none;cursor:crosshair}#pointPic[hidden]{display:none}
+.pointed{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pointed img{height:88px;max-width:55%;object-fit:contain;border-radius:8px;background:#070c14}
+#agentRuns{display:grid;gap:12px;margin-top:18px!important}#agentRuns article{padding:14px 16px;border-radius:14px;background:var(--card)}#agentRuns article.needs{box-shadow:inset 0 0 0 2px #ffd179}
+#agentRuns h3{margin:0;font-size:17px;overflow-wrap:anywhere}#agentRuns p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;color:var(--soft)}#agentRuns pre{margin:10px 0 0;padding:10px;border-radius:8px;background:#070c14;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.45 ui-monospace,Menlo,monospace}
+#agentRuns .do{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}:is(#agentBox,#boardBox) button.go{background:var(--on);color:#0c1420}#boardBox button:disabled{opacity:.5}
+#boardList{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-block:14px!important}#boardList article{display:grid;gap:8px;padding:8px;border-radius:14px;background:var(--card)}#boardList article.on{box-shadow:inset 0 0 0 2px var(--on)}
+#boardBox #boardList .pick{padding:0;background:#070c14;height:130px;position:relative;overflow:hidden}#boardList .pick img{width:100%;height:100%;object-fit:contain;display:block}#boardList .pick::after{content:'';position:absolute;right:8px;top:8px;width:24px;height:24px;border:2px solid #fff;border-radius:50%;background:#0c1420b0;box-sizing:border-box}#boardList .on .pick::after{content:'✓';background:var(--on);color:#0c1420;border-color:var(--on);font:700 15px/20px system-ui;text-align:center}
+#boardColours{display:flex;flex-wrap:wrap;gap:8px;margin-block:0 16px}#boardColours span{padding:9px 12px;border-radius:10px;font-size:14px;box-shadow:inset 0 0 0 1px #ffffff30}#boardWhy{min-height:1.4em;margin-block:8px;color:#ffd179}
+#agentWhy{min-height:1.4em;margin-block:8px;color:#ffd179}
+#ballName{width:150px;height:36px;padding:0 10px;border:1px solid #ffffff60;border-radius:10px;background:#0c1420;color:#fff;font-size:16px}
 #dock .aim{background:#ffffff3d!important;box-shadow:inset 0 0 0 2px #ffffffb0}
 #appNote{pointer-events:none;margin-bottom:6px;padding:5px 14px;border-radius:99px;background:#0c1420d0;font-size:14px}#appNote:empty{display:none}
 @keyframes unfold{from{opacity:0;transform:translateY(12px)}}
@@ -197,13 +218,26 @@ header p{margin:0;color:var(--soft);font-size:15px}
 <header><h1>Splice XR</h1><p>Tap a screen to fill your phone with it. All five are simulated.</p></header>
 <div id="nocam" hidden role="status"><p><b>The camera is blocked in this app.</b> Copy the link, open Safari, and paste it into the address bar. Tapping the link can bring you back here.</p>
 <button id="copy">Copy link</button><label>Use a photo instead<input type="file" id="photo" accept="image/*"></label></div>
+<dialog id="agentBox" aria-labelledby="agentHead"><header><h2 id="agentHead">Agents</h2><div class="pointed"><button id="boardOpen">Board</button><button id="agentShut">Close</button></div></header>
+<form id="agentForm"><div><label for="agentFolder">Folder on your PC</label><select id="agentFolder"></select><p class="hint" id="agentKnown"></p><button type="button" id="agentForget" hidden>Ask about everything again</button></div><div><label for="agentText">What should it do?</label><textarea id="agentText" maxlength="4000" placeholder="Type, or use the microphone on your keyboard"></textarea></div><div class="pointed" id="agentPoint"></div><button id="agentGo" class="go">Start agent</button></form>
+<p id="agentWhy" role="status"></p><div id="agentRuns"></div></dialog>
+<dialog id="boardBox" aria-labelledby="boardHead"><header><h2 id="boardHead">Reference board</h2><button id="boardShut">Close</button></header>
+<p class="hint">Collect pictures, tick up to six, and describe what to build from them. They stay on this phone until you start.</p>
+<div class="pointed"><button id="boardAdd" class="go">Add pictures</button><button id="boardScreen">Add from a screen</button><input id="boardFile" type="file" accept="image/*" multiple hidden></div>
+<div id="boardList"></div><p id="boardColours" role="group" aria-label="Colours in the ticked pictures"></p>
+<form id="boardForm"><div><label for="boardText">What should it build?</label><textarea id="boardText" maxlength="2000" placeholder="For example: a price card with a monthly and yearly switch"></textarea></div>
+<div><label for="boardFolder">Folder on your PC</label><select id="boardFolder"></select></div><div><label for="boardWays">Directions</label><select id="boardWays"><option value="1">One, close to the pictures</option><option value="2">Two, one of them bolder</option><option value="3">Three: close, bolder and quieter</option></select></div>
+<button id="boardGo" class="go">Build it</button></form><p id="boardWhy" role="status"></p></dialog>
+<dialog id="appBox" aria-labelledby="appHead"><header><h2 id="appHead">Installed apps</h2><button id="appShut">Close</button></header>
+<input id="appFind" type="search" autocomplete="off" aria-label="Find an app" placeholder="Find an app"><p class="hint" id="appSay" role="status"></p><div id="appList"></div></dialog>
+<dialog id="pointBox" aria-label="Point at a screen"><p id="pointHelp" role="status"></p><div id="pointList"></div><canvas id="pointPic" hidden></canvas><div id="pointDo"><button id="pointUse" class="go" disabled>Use this</button><button id="pointNo">Cancel</button></div></dialog>
 <div id="stage"><div id="room" tabindex="0" role="application" aria-label="Your screens. Drag or use the arrow keys to look around."><img id="pic" hidden alt=""><video id="cam" hidden muted playsinline></video><div id="scene"><div id="world"></div></div><div id="dot"></div><div id="solo" hidden><canvas></canvas></div><button id="lock" aria-label="Lock the view and use the mouse" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path id="shackle" d="M8 11V8a4 4 0 0 1 7.5-2"/></svg></button><i id="spot" hidden></i><div id="tip" hidden>Tap for buttons. Pinch in to go back.</div><button id="zfit"></button><button id="fresh" hidden></button><div id="now" aria-live="polite">PC 2</div>
 <div id="zoom"><button id="zout" aria-label="Zoom out"></button><button id="zin" aria-label="Zoom in"></button></div><button id="live" hidden aria-label="Stop camera"></button><button id="flip" hidden aria-label="Switch between front and back camera"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 8M20 4v4h-4M20 13a8 8 0 0 1-14 4.5L4 16M4 20v-4h4"/></svg></button>
 <div id="modes" role="group" aria-label="Hand mode"><button id="tall" hidden aria-label="Fit the screens to an upright phone" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M6 9h12M6 15h12"/></svg></button><button id="h1" aria-label="One hand, and move the phone to look around" aria-pressed="false"></button><button id="h2" aria-label="Two hands, phone movement off" aria-pressed="false"></button></div>
 <div id="tools"><button id="popin" hidden></button><button id="open"></button><button id="typeb" hidden></button><button id="turn" aria-pressed="false"></button><button id="full"></button></div></div>
-<div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
+<button id="agentPill" hidden></button><div id="stats" hidden aria-live="off"></div><div id="shade" hidden><p>Everything is hidden</p><button id="unshade">Show my screens</button></div>
 <canvas id="hands"></canvas><div id="fitBar" hidden><span role="status"></span><button id="fitStop">Stop</button></div><div id="dock" hidden><div id="appNote" role="status"></div><section hidden id="appTree" aria-label="Shortcuts">
-<button id="moreApps"></button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
+<button id="moreApps"></button><button id="layouts" class="tool"></button><button id="soundb" class="tool" aria-pressed="false"></button><button id="clipb" class="tool"></button><button id="installedb" class="tool"></button><button id="agentsb" class="tool"></button><button id="halob" class="tool"></button><button id="hideall" class="tool"></button><div id="cards"></div>
 <button class="device" data-slot="3" aria-label="Linux, simulated"><b></b><span>Linux</span></button><button class="device" data-slot="4" aria-label="iPhone, simulated"><b></b><span>iPhone</span></button><button class="device" data-slot="0" hidden aria-label="Bring back PC 1"><b></b><span>PC 1</span></button><button class="device" data-slot="1" hidden aria-label="Bring back PC 2"><b></b><span>PC 2</span></button><button class="device" data-slot="2" hidden aria-label="Bring back PC 3"><b></b><span>PC 3</span></button>
 </section>
 <button id="apps" aria-label="Halo shortcuts" aria-expanded="false" aria-controls="appTree"><svg width="48" height="30" viewBox="0 0 18 12" aria-hidden="true"><path d="M2 9L9 3L16 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
@@ -329,7 +363,7 @@ function markSetting(){
 addEventListener('scroll',markSetting,{passive:true})
 new ResizeObserver(markSetting).observe(document.querySelector('main'))
 // The controls are icons. Each keeps a spoken name.
-const ICON={sound:'<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.3 9a4.2 4.2 0 0 1 0 6M17.8 6.5a7.8 7.8 0 0 1 0 11"/>',mute:'<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9.5l5 5M20.5 9.5l-5 5"/>',layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect x="16.5" y="5" width="4" height="8" rx="1.3"/><rect x="3.5" y="15.5" width="6" height="4" rx="1.3"/><rect x="12" y="15.5" width="8.5" height="4" rx="1.3"/>',hide:'<path d="M4 4l16 16M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.3 4.2 9.3 6.7a12 12 0 0 1-2.7 3.8M6.3 7.6A12.4 12.4 0 0 0 2.7 12c1 2.5 4.3 6.7 9.3 6.7 1.6 0 3-.4 4.2-1M9.9 10a3 3 0 0 0 4.1 4.2"/>',
+const ICON={grid:'<path d="M5 5h4v4H5zM15 5h4v4h-4zM5 15h4v4H5zM17 14v6M14 17h6"/>',agents:'<rect x="4.5" y="8" width="15" height="11" rx="3"/><path d="M12 8V4.5M9.5 12.5v2M14.5 12.5v2M2.5 12v3M21.5 12v3"/>',sphere:'<circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/>',sound:'<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.3 9a4.2 4.2 0 0 1 0 6M17.8 6.5a7.8 7.8 0 0 1 0 11"/>',mute:'<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9.5l5 5M20.5 9.5l-5 5"/>',layouts:'<rect x="3.5" y="5" width="10.5" height="8" rx="1.6"/><rect x="16.5" y="5" width="4" height="8" rx="1.3"/><rect x="3.5" y="15.5" width="6" height="4" rx="1.3"/><rect x="12" y="15.5" width="8.5" height="4" rx="1.3"/>',hide:'<path d="M4 4l16 16M9.5 5.6A9.6 9.6 0 0 1 12 5.3c5 0 8.3 4.2 9.3 6.7a12 12 0 0 1-2.7 3.8M6.3 7.6A12.4 12.4 0 0 0 2.7 12c1 2.5 4.3 6.7 9.3 6.7 1.6 0 3-.4 4.2-1M9.9 10a3 3 0 0 0 4.1 4.2"/>',
  motion:'<path d="M3 7h9M3 12h12M3 17h9"/><circle cx="18.5" cy="12" r="2.5"/>',friends:'<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M12 13.8V8.2M9.6 10.4L12 8l2.4 2.4M8 20.5h8"/>',speed:'<path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-5"/>',clip:'<rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V3.5h6V5M9 11h6M9 15h4"/>',save:'<path d="M7 4h10v16l-5-4-5 4z"/>',Productivity:'<rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V5.5h6V8M3.5 13h17"/>',Music:'<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.8" cy="17.5" r="2.3"/><circle cx="16.8" cy="15.5" r="2.3"/>',Entertainment:'<rect x="3" y="5" width="18" height="13" rx="2"/><path d="M10 8.8l5 2.7-5 2.7zM8 21h8"/>',
  Travel:'<path d="M21 4L3 11l6.5 2.5L12 20z"/><path d="M9.5 13.5L21 4"/>',Focus:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',fit:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/>',stop:'<path d="M9 7h5v5M14 16v1H4V8M14 11l6-3v8l-3-1.5M4 4l16 16"/>',
  open:'<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>',back:'<path d="M14.5 5.5L8 12l6.5 6.5"/>',full:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',exit:'<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
@@ -340,7 +374,7 @@ const ICON={sound:'<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.3 9a4.2 4.2 0 0
  linux:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',pc:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'}
 const svg=(n,z=18)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n]}</svg>`
 function face(b,icon,name){if(b.dataset.icon===icon)return;b.dataset.icon=icon;b.innerHTML=svg(icon);if(name){b.setAttribute('aria-label',name);b.title=name}}
-for(const[i,n,name]of[['layouts','layouts','Layouts'],['hideall','hide','Hide everything'],['clipb','clip','Clipboard'],['soundb','mute','PC sound'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
+for(const[i,n,name]of[['layouts','layouts','Layouts'],['installedb','grid','All installed apps'],['agentsb','agents','Agents'],['halob','Focus','Halo'],['hideall','hide','Hide everything'],['clipb','clip','Clipboard'],['soundb','mute','PC sound'],['zfit','fit','Show all screens'],['live','stop','Stop camera'],['popin','into','Send back to the PC'],['open','open','Open'],['typeb','type','Type'],['turn','turn','Rotate'],['full','full','Full screen'],['zout','less','Zoom out'],['zin','more','Zoom in'],['fresh','fresh','Update ready, reload'],['moreApps','all','All windows'],['h1','one'],['h2','two']])face($(i),n,name)
 for(const b of document.querySelectorAll('.device'))b.firstElementChild.innerHTML=svg(b.dataset.slot==='3'?'linux':b.dataset.slot==='4'?'phone':'pc',17)
 const S=[
  {n:'PC 1',c:'#66e3cb',y:-27,p:9.7},{n:'PC 2',c:'#92acff',y:6.5,p:9.7},{n:'PC 3',c:'#ffbb77',y:-27,p:-9.7},
@@ -730,7 +764,8 @@ async function ghostLive(g){
 function liftOut(button,q){
  if(lifted||!wares.has(button))return
  if(solo)closeOne(true) // so that there is a room to put it in
- ghostGone();const w=wares.get(button),big=w.item?.group==='discord'&&window.spliceSide
+ ghostGone();if(wares.get(button).ball){liftBall(wares.get(button),q);return}
+ const w=wares.get(button),big=w.item?.group==='discord'&&window.spliceSide
  const from=w.slot!=null?S[w.slot]:S.find(s=>w.item?.out?s.slot===w.item.out:big&&s.n===window.spliceSide)
  const n=from?.n||w.title&&(w.key?w.title:(w.browser?pageName:shortName)(w.title)),own=(stacked?spotsTall:spots)[big?window.spliceSide:n],like=S.filter(s=>!hid(s)&&!s.tall)
  const e=document.createElement('div');e.className='panel ghost';e.append(document.createElement('canvas'));$('world').append(e)
@@ -738,22 +773,24 @@ function liftOut(button,q){
  ghostSize(g,1.6);ghostFace(g);ghostLive(g);$('dock').classList.add('lifting');lifted={ware:w};moveLift(q)
  $('appNote').textContent='Let go to put '+n+' here'}
 const landing=q=>{const[y,p]=facing2(q);return[Math.max(-75,Math.min(75,y)),Math.max(-32,Math.min(32,p))]}
-function moveLift(q){if(!ghost)return;[ghost.y,ghost.p]=landing(q);place(ghost);ghost.e.style.opacity=outside(q)?1:.35}
+function moveLift(q){if(lifted?.ghosts){moveBall(q);return}if(!ghost)return;[ghost.y,ghost.p]=landing(q);place(ghost);ghost.e.style.opacity=outside(q)?1:.35}
 function endLift(q){ // q: where it was let go, or nothing to give up
  const l=lifted;if(!l)return;lifted=null;lastDrop=performance.now();$('dock').classList.remove('lifting');$('appNote').textContent=''
+ if(l.ghosts){for(const g of l.ghosts)g.e.remove();if(q&&session&&outside(q)){dismissApps();openBall(l.ware.ball,facing2(q))}return}
  if(!q||!session||!outside(q)){ghostGone();return}
  const at=[...landing(q),ghost?.k||1],g=ghost;fit=false // it stays where it was put, so the view does not move
  if(g){g.e.classList.add('wait');g.t=setTimeout(()=>{if(ghost===g)ghostGone()},l.ware.item||l.ware.slot!=null?9000:32000)}
  dropper(l.ware,at)}
 // Everything in the row can be moved: hold it still, then slide it. The all-apps button is in the middle until something is moved.
-const ROW=['all','layouts','sound','clip','hide','youtube','discord','ableton','stremio','browser','explorer','d3','d4','d0','d1','d2']
-for(const[i,k]of[['moreApps','all'],['layouts','layouts'],['soundb','sound'],['clipb','clip'],['hideall','hide']])$(i).dataset.key=k
+const ROW=['all','layouts','sound','clip','apps','agents','halo','hide','youtube','discord','ableton','stremio','browser','explorer','d3','d4','d0','d1','d2']
+for(const[i,k]of[['moreApps','all'],['layouts','layouts'],['soundb','sound'],['clipb','clip'],['installedb','apps'],['agentsb','agents'],['halob','halo'],['hideall','hide']])$(i).dataset.key=k
 for(const b of tree.querySelectorAll('.device'))b.dataset.key='d'+b.dataset.slot
+const inOrder=k=>ROW.includes(k)||/^app:[0-9a-f]{16}$/.test(k)
 let saved=null,mine=null,carried=null,centring=false // saved: this phone's order. mine: also where pinned windows were put, until the page closes
-if(!window.spliceWatch)try{const o=JSON.parse(localStorage.getItem('splice-row'));if(o.v===1){const a=[...new Set(o.order)].filter(k=>ROW.includes(k));if(a.length)saved=a}}catch{}
+if(!window.spliceWatch)try{const o=JSON.parse(localStorage.getItem('splice-row'));if(o.v===1){const a=[...new Set(o.order)].filter(inOrder);if(a.length)saved=a}}catch{}
 const items=()=>[...tree.querySelectorAll('[data-key]')],item=k=>items().find(e=>e.dataset.key===k),midX=e=>e.offsetLeft+e.offsetWidth/2
 function rowOrder(){
- const def=[...ROW];def.splice(def.indexOf('explorer')+1,0,...items().map(e=>e.dataset.key).filter(k=>k.startsWith('w:'))) // window ids change, so those are never saved
+ const def=[...ROW];def.splice(def.indexOf('explorer')+1,0,...items().map(e=>e.dataset.key).filter(k=>/^(w|app):/.test(k))) // window ids change, so those are never saved
  const a=(mine||saved||def.slice(1)).filter(k=>def.includes(k))
  def.forEach((k,i)=>{if(k!=='all'&&!a.includes(k))a.splice(1+a.indexOf(def.slice(0,i).findLast(p=>a.includes(p))),0,k)})
  if(!a.includes('all')){const v=a.filter(k=>item(k)&&!item(k).hidden),m=v[v.length>>1];a.splice(m?a.indexOf(m):a.length,0,'all')}
@@ -783,7 +820,7 @@ function shift(owner,q){
 function creep(){if(!carried?.moved)return;const x=along(carried.q).x,d=x<46?-7:x>tree.offsetWidth-46?7:0;if(d){tree.scrollLeft+=d;shift(carried.owner,carried.q)}}
 function putDown(keep){ // keep it where it is, or put the old order back
  const h=carried;if(!h)return;carried=null;clearInterval(h.t);h.el.classList.remove('held');h.el.style.translate='';lastDrop=performance.now()
- const stable=a=>a.filter(k=>ROW.includes(k)).join()
+ const stable=a=>a.filter(inOrder).join()
  if(!keep||mine.join()===h.from.join())mine=h.before
  else if(stable(mine)!==stable(h.from)){saved=stable(mine).split(',');try{localStorage.setItem('splice-row',JSON.stringify({v:1,order:saved}))}catch{}}
  arrange()}
@@ -897,6 +934,197 @@ async function usePlan(n){
  if(L.tidy)for(const s of S)if(s.side&&!hid(s)){s.k=1;[s.y,s.p]=beside(s);place(s)}
  const main=S.findIndex(s=>s.n===(L.main||L.on[0])&&!hid(s));if(main>=0)select(main)
  seeAll();hint(missing.length?n+'. Not open on your PC: '+missing.join(', '):n+(light?', with smaller pictures':''))}
+// Agents: Claude Code on the PC, started here. Only in folders listed on the PC, and the PC decides what needs asking.
+if(!window.spliceAgents||!window.spliceControl||WATCH)$('agentsb').remove()
+let agentsWait=0,agentsSeen='',agentSaying=null
+async function agentCall(e){
+ const res=await fetch('/agents',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(e.pic||e.pics?60000:8000),headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:JSON.stringify(e)})
+ const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(out.why||'The PC did not accept that');return out}
+const agentWhy=t=>$('agentWhy').textContent=t
+async function agentDo(e){try{const out=await agentCall(e);agentWhy('');return out}catch(x){agentWhy(x.message)}finally{agentsSeen='';loadAgents()}}
+function openAgents(){$('agentBox').showModal();agentsSeen='';loadAgents()}
+async function loadAgents(){
+ clearTimeout(agentsWait);let busy=false
+ try{
+  const got=await agentCall({do:'list'}),asking=got.runs.filter(r=>r.question).length
+  busy=got.runs.some(r=>r.state==='working'||r.question)
+  $('agentPill').hidden=!asking;$('agentPill').textContent=asking===1?'An agent needs you':asking+' agents need you'
+  const now=JSON.stringify(got);if($('agentBox').open&&now!==agentsSeen&&!agentSaying){agentsSeen=now;showAgents(got)}
+ }catch(x){if($('agentBox').open)agentWhy(x.message)}
+ clearTimeout(agentsWait);if($('agentBox').open||busy)agentsWait=setTimeout(loadAgents,$('agentBox').open?1200:4000)}
+// Pointing: the screen is frozen, a spot on it is ringed, and only the part around the ring goes to the agent.
+function pointButton(parent){ // a button that takes one picture for the message it belongs to
+ let got=null
+ const o={get:()=>got?{pic:got.url.split(',')[1],screen:got.screen}:{},clear(){got=null;show()}}
+ function show(){parent.replaceChildren();const b=document.createElement('button');b.type='button';b.textContent=got?'Point again':'Point at a screen';b.onclick=async()=>{const g=await pointAt();if(g){got=g;show()}}
+  if(got){const i=document.createElement('img'),x=document.createElement('button');i.src=got.url;i.alt='The part of '+got.screen+' that will be sent';x.type='button';x.textContent='Remove';x.onclick=o.clear;parent.append(i,b,x)}else parent.append(b)}
+ show();return o}
+function pointAt(area){return new Promise(done=>{ // area: take a plain piece of the screen, or all of it, without a ring
+ const box=$('pointBox'),c=$('pointPic'),g=c.getContext('2d'),slot=s=>s.pop?s.slot:s.side?5:S.indexOf(s)
+ const list=shade?[]:S.filter(s=>s.live&&!hid(s));let pic=null,from=null,ring=null,on=null,turnNo=0
+ const help=t=>$('pointHelp').textContent=t
+ const paint2=()=>{g.drawImage(pic,0,0);if(ring&&area){g.fillStyle='#0c1420a0';g.beginPath();g.rect(0,0,c.width,c.height);g.rect(ring.x-ring.a,ring.y-ring.b,ring.a*2,ring.b*2);g.fill('evenodd')}else if(ring)circle(g,ring,c.width)}
+ const circle=(g,r,w)=>{const n=Math.max(3,w/320);for(const[col,k]of[['#0c1420',n*2],['#ff3d71',n]]){g.strokeStyle=col;g.lineWidth=k;g.beginPath();g.ellipse(r.x,r.y,r.a,r.b,0,0,7);g.stroke()}}
+ const take=async s=>{const no=++turnNo;on=s;ring=null;$('pointUse').disabled=true;let got=null
+  for(const b of $('pointList').children)b.setAttribute('aria-pressed',b.textContent===s.n)
+  try{const res=await fetch('/frame/'+slot(s),{headers:{'X-Five-Quality':'full'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)});if(res.ok&&res.headers.get('Mode')==='VIEW')got=await createImageBitmap(await res.blob())}catch{}
+  if(no!==turnNo||!box.open)return got?.close()
+  const src=got||(s.live&&!hid(s)?s.live:null);if(!src)return help(s.n+' has no picture right now.')
+  pic?.close();const w=src.width,h=src.height;pic=got||await createImageBitmap(src);if(no!==turnNo||!box.open)return
+  c.width=w;c.height=h;c.hidden=false;paint2();if(area)$('pointUse').disabled=false;help(area?'Draw across the part you want, or use the whole screen.':'Tap a spot, or draw across something larger. Only the part around it is sent.')}
+ const at=e=>{const b=c.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-b.left)/b.width))*c.width,y:Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))*c.height}}
+ c.onpointerdown=e=>{if(!pic||from||!e.isPrimary)return;from=at(e);c.setPointerCapture(e.pointerId);c.onpointermove(e)}
+ c.onpointermove=e=>{if(!from||!e.isPrimary)return;const q=at(e),low=c.width*.035;ring={x:(from.x+q.x)/2,y:(from.y+q.y)/2,a:Math.max(low,Math.abs(q.x-from.x)/2),b:Math.max(low,Math.abs(q.y-from.y)/2)};paint2()}
+ c.onpointerup=c.onpointercancel=e=>{if(!from||!e.isPrimary)return;from=null;if(area&&ring&&ring.a<=c.width*.036){ring=null;paint2()}$('pointUse').disabled=!ring&&!area}
+ const cut=()=>{ // the ring with room around it, at least two fifths of the screen wide
+  if(area){const r=ring||{x:c.width/2,y:c.height/2,a:c.width/2,b:c.height/2},x=Math.max(0,r.x-r.a),y=Math.max(0,r.y-r.b);return{url:shrink(pic,x,y,Math.min(c.width,r.x+r.a)-x,Math.min(c.height,r.y+r.b)-y),screen:on.n}}
+  const w=Math.min(c.width,Math.max(ring.a*3,c.width*.4)),h=Math.min(c.height,Math.max(ring.b*3,c.height*.4)),x=Math.max(0,Math.min(c.width-w,ring.x-w/2)),y=Math.max(0,Math.min(c.height-h,ring.y-h/2)),k=Math.min(1,1400/Math.max(w,h))
+  const o=document.createElement('canvas');o.width=Math.round(w*k);o.height=Math.round(h*k);const p=o.getContext('2d');p.scale(k,k);p.translate(-x,-y);p.drawImage(pic,0,0);circle(p,ring,c.width)
+  for(const q of[.88,.7,.5,.3]){const url=o.toDataURL('image/jpeg',q);if(url.length<780000)return{url,screen:on.n}}return null}
+ let out=null
+ $('pointUse').onclick=()=>{out=cut();if(!out)return help('That part is too large to send. Draw a smaller ring.');box.close()}
+ $('pointNo').onclick=()=>box.close()
+ box.onclose=()=>{turnNo++;pic?.close();pic=null;c.width=c.height=1;c.hidden=true;done(out)}
+ $('pointList').replaceChildren(...list.map(s=>{const b=document.createElement('button');b.textContent=s.n;b.setAttribute('aria-pressed',false);b.onclick=()=>take(s);return b}))
+ c.hidden=true;$('pointUse').disabled=true;help(list.length?'Which screen?':'No live screen is showing. Turn one on first.');box.showModal()
+ const first=list.length===1?list[0]:solo&&list.includes(S[cur])?S[cur]:null;if(first)take(first)})}
+const agentPoint=pointButton($('agentPoint'))
+// The reference board. Pictures are made small again as JPEG, which also drops the place a photo was taken.
+function shrink(pic,x=0,y=0,w=pic.width,h=pic.height){
+ const k=Math.min(1,1000/Math.max(w,h)),o=document.createElement('canvas');o.width=Math.max(1,Math.round(w*k));o.height=Math.max(1,Math.round(h*k))
+ const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.drawImage(pic,x,y,w,h,0,0,o.width,o.height)
+ let url;for(const q of[.85,.7,.5,.3]){url=o.toDataURL('image/jpeg',q);if(url.length<380000)break}return url}
+let board=null,boardDb=null
+const boardWhy=t=>$('boardWhy').textContent=t
+const boardStore=act=>{try{act(boardDb.transaction('items','readwrite').objectStore('items'))}catch{}}
+const loadBoard=()=>new Promise(done=>{board=[];const end=()=>done()
+ try{const r=indexedDB.open('splice-board',1);r.onupgradeneeded=()=>r.result.createObjectStore('items',{keyPath:'id'});r.onerror=end
+  r.onsuccess=()=>{boardDb=r.result;const q=boardDb.transaction('items').objectStore('items').getAll();q.onsuccess=()=>{board=q.result.sort((a,b)=>a.id-b.id);end()};q.onerror=end}}catch{end()}})
+async function boardPut(url){
+ if(board.length>=24)return boardWhy('The board is full. Remove a picture first.')
+ const it={id:Math.max(Date.now(),(board.at(-1)?.id||0)+1),url,note:'',on:board.filter(b=>b.on).length<6,colours:await coloursOf(url)};board.push(it);boardStore(s=>s.put(it))}
+async function coloursOf(url){ // [share, red, green, blue] of the main colours, by counting similar pixels
+ const i=new Image();i.src=url;await i.decode();const o=document.createElement('canvas');o.width=o.height=64;const g=o.getContext('2d');g.drawImage(i,0,0,64,64)
+ const d=g.getImageData(0,0,64,64).data,m=new Map();for(let n=0;n<d.length;n+=4){const k=d[n]>>4<<8|d[n+1]>>4<<4|d[n+2]>>4,v=m.get(k)||[0,0,0,0];v[0]++;for(let j=0;j<3;j++)v[j+1]+=d[n+j];m.set(k,v)}
+ return[...m.values()].map(([n,...c])=>[n/4096,...c.map(v=>Math.round(v/n))]).sort((a,b)=>b[0]-a[0]).slice(0,40)}
+function paletteOf(items){ // large areas first, but a small strong colour still counts
+ const all=items.flatMap(i=>i.colours||[]).filter(([n])=>n>.008).map(([n,...c])=>({c,w:Math.sqrt(n)*(1+2.5*(Math.max(...c)-Math.min(...c))/255)})).sort((a,b)=>b.w-a.w),out=[]
+ for(const{c}of all)if(out.length<6&&out.every(o=>Math.hypot(...o.map((v,j)=>v-c[j]))>60))out.push(c)
+ return out}
+const hex=c=>'#'+c.map(v=>v.toString(16).padStart(2,'0')).join('')
+const lum=c=>c.map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,j)=>n+v*[.2126,.7152,.0722][j],0)
+function showBoard(){
+ $('boardList').replaceChildren(...board.map((it,n)=>{
+  const a=document.createElement('article'),p=document.createElement('button'),i=document.createElement('img'),t=document.createElement('input'),x=document.createElement('button')
+  a.className=it.on?'on':'';p.className='pick';p.setAttribute('aria-pressed',!!it.on);p.setAttribute('aria-label','Picture '+(n+1)+(it.note?', '+it.note:''));i.src=it.url;i.alt='';p.append(i)
+  p.onclick=()=>{if(!it.on&&board.filter(b=>b.on).length>=6)return boardWhy('Six pictures at most. Untick one first.');it.on=!it.on;boardWhy('');boardStore(s=>s.put(it));showBoard()}
+  t.value=it.note;t.maxLength=200;t.placeholder='What you like';t.setAttribute('aria-label','Note on picture '+(n+1));t.oninput=()=>{it.note=t.value};t.onchange=()=>boardStore(s=>s.put(it))
+  x.textContent='Remove';x.onclick=()=>{board.splice(board.indexOf(it),1);boardStore(s=>s.delete(it.id));showBoard()}
+  a.append(p,t,x);return a}))
+ $('boardColours').replaceChildren(...paletteOf(board.filter(b=>b.on)).map(c=>{const e=document.createElement('span'),l=lum(c),w=1.05/(l+.05),k=(l+.05)/.05;e.style.background=hex(c);e.style.color=w>k?'#fff':'#000';e.textContent=hex(c)+' · '+Math.max(w,k).toFixed(1)+':1';e.title='Contrast with '+(w>k?'white':'black')+' text';return e}))}
+$('boardOpen').onclick=async()=>{if(!board)await loadBoard();boardWhy('');showBoard();$('boardFolder').replaceChildren(...[...$('agentFolder').options].map(o=>o.cloneNode(true)));$('boardFolder').value=$('agentFolder').value;$('boardGo').disabled=!$('boardFolder').options.length;if(!$('boardFolder').options.length)boardWhy('No folders are allowed. On the PC, run: python agents.py allow FOLDER');$('boardBox').showModal()}
+$('boardShut').onclick=()=>$('boardBox').close();$('boardAdd').onclick=()=>$('boardFile').click()
+$('boardFile').onchange=async()=>{const files=[...$('boardFile').files];$('boardFile').value='';boardWhy('');let bad=0
+ for(const f of files)try{const pic=await createImageBitmap(f);const url=shrink(pic);pic.close();await boardPut(url)}catch{bad++}
+ if(bad)boardWhy(bad===1?'One picture could not be read.':bad+' pictures could not be read.');showBoard()}
+$('boardScreen').onclick=async()=>{const g=await pointAt(true);if(g){boardWhy('');await boardPut(g.url);showBoard()}}
+$('boardForm').onsubmit=async e=>{e.preventDefault();const on=board.filter(b=>b.on),text=$('boardText').value.trim(),f=$('boardFolder')
+ if(!on.length||!text)return boardWhy(on.length?'Say what it should build.':'Tick at least one picture.')
+ $('boardGo').disabled=true;boardWhy('Sending…')
+ try{await agentCall({do:'start',folder:+f.value,name:f.selectedOptions[0].textContent,text,ways:+$('boardWays').value,colours:paletteOf(on).map(hex),pics:on.map(b=>({pic:b.url.split(',')[1],note:b.note}))})
+  $('boardText').value='';boardWhy('');$('boardBox').close();agentWhy('');agentsSeen='';loadAgents()}catch(x){boardWhy(x.message)}
+ $('boardGo').disabled=false}
+function showAgents({folders,runs}){
+ const make=(tag,text,parent,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
+ const list=$('agentFolder'),old=list.value;list.replaceChildren();folders.forEach((f,i)=>{const o=make('option',f.name,list);o.value=i});if(old&&old<folders.length)list.value=old
+ const known=()=>{const k=folders[list.value]?.known||[];$('agentKnown').textContent=k.length?'Runs without asking here: '+k.join(', ')+'.':folders.length?'Nothing runs without asking here yet.':'No folders are allowed. On the PC, run: python agents.py allow FOLDER';$('agentForget').hidden=!k.length}
+ list.onchange=known;known();$('agentGo').disabled=!folders.length
+ $('agentForget').onclick=()=>agentDo({do:'forget',folder:+list.value,name:folders[list.value].name})
+ $('agentForm').onsubmit=async e=>{e.preventDefault();const text=$('agentText').value.trim();if(!text||$('agentGo').disabled)return;$('agentGo').disabled=true
+  if(await agentDo({do:'start',folder:+list.value,name:folders[list.value].name,text,...agentPoint.get()})){$('agentText').value='';agentPoint.clear()}$('agentGo').disabled=false}
+ $('agentRuns').replaceChildren(...runs.map(r=>{
+  const a=document.createElement('article'),q=r.question;if(q)a.className='needs'
+  make('h3',r.title,a);make('p',r.folder+'. '+r.state[0].toUpperCase()+r.state.slice(1)+(r.doing&&r.state==='working'?': '+r.doing:''),a)
+  if(r.said)make('p',r.said,a)
+  const row=document.createElement('div');row.className='do';const b=(text,e,cls)=>{const x=make('button',text,row,cls);x.onclick=typeof e==='function'?e:()=>{x.disabled=true;agentDo({id:r.id,...e})};return x}
+  if(q){make('pre',q.what+(q.more?'\n… and '+q.more+' more characters':''),a);make('p',q.keep?'If you allow this, it can "'+q.kind+'" in '+r.folder+' without asking again.':'This is asked every time.',a)
+   b(q.keep?'Allow from now on':'Allow once',{do:'answer',call:q.call,ok:true},'go');b('No',{do:'answer',call:q.call,ok:false})}
+  if(r.page)b('Open '+r.page+' on the PC',{do:'open'})
+  if(r.undo)b('Undo last change',{do:'undo'})
+  if(r.state==='finished')b('Reply',()=>{const f=document.createElement('form'),t=document.createElement('textarea');t.maxLength=4000;t.setAttribute('aria-label','Reply');f.append(t);const w=make('div','',f,'pointed'),at=pointButton(w),s=make('button','Send',f,'go');const no=make('button','Cancel',f);no.type='button';no.onclick=()=>{agentSaying=null;agentsSeen='';loadAgents()}
+   agentSaying=f;row.replaceWith(f);t.focus();f.onsubmit=async e=>{e.preventDefault();if(!t.value.trim())return;s.disabled=true;if(await agentDo({do:'say',id:r.id,text:t.value.trim(),...at.get()})){agentSaying=null;agentsSeen='';loadAgents()}else s.disabled=false}})
+  b(r.state==='working'||q?'Stop':'Close',{do:'stop'});a.append(row);return a}))}
+$('agentPill').onclick=openAgents;$('agentShut').onclick=()=>$('agentBox').close()
+$('agentBox').addEventListener('close',()=>{agentSaying=null;loadAgents()})
+if(window.spliceAgents&&window.spliceControl&&!WATCH)loadAgents()
+// Workspace spheres: a group of screens that opens around wherever it is dropped. Each screen is kept as a
+// direction from the middle of the group, never as a place in the room. The group is turned as one piece,
+// so the angles between its screens are the same everywhere.
+let balls=[];try{const v=JSON.parse(localStorage.getItem('splice-spheres'));if(v?.v===1&&Array.isArray(v.list))balls=v.list.filter(b=>Array.isArray(b?.screens)&&b.screens.length&&b.screens.every(m=>typeof m.n==='string'&&[m.y,m.p,m.k,m.w,m.h].every(Number.isFinite)))}catch{}
+const keepBalls=()=>{try{localStorage.setItem('splice-spheres',JSON.stringify({v:1,list:balls}))}catch{}}
+const ballsOut=new Set() // spheres opened since the page loaded
+const ray=(y,p)=>[Math.cos(p*rad)*Math.sin(y*rad),Math.sin(p*rad),Math.cos(p*rad)*Math.cos(y*rad)]
+const bearing=([x,y,z])=>[Math.atan2(x,z)/rad,Math.asin(Math.max(-1,Math.min(1,y)))/rad]
+function outward([Y,P],[y,p]){ // from the group's own directions to the room's
+ const[a,b,c]=ray(y,p),s=Math.sin(P*rad),k=Math.cos(P*rad),u=b*k+c*s,d=c*k-b*s,S1=Math.sin(Y*rad),C1=Math.cos(Y*rad)
+ return bearing([a*C1+d*S1,u,d*C1-a*S1])}
+function inward([Y,P],[y,p]){ // and back
+ const[a,b,c]=ray(y,p),S1=Math.sin(Y*rad),C1=Math.cos(Y*rad),x=a*C1-c*S1,d=c*C1+a*S1,s=Math.sin(P*rad),k=Math.cos(P*rad)
+ return bearing([x,b*k-d*s,d*k+b*s])}
+function ballSpots(b,c){ // where each screen lands. Near an edge the whole group moves over, and keeps its arrangement.
+ let[Y,P]=c,at;const over=(v,l)=>{const a=Math.min(...v),z=Math.max(...v);return z-a>2*l?(a+z)/2:z>l?z-l:a<-l?a+l:0}
+ for(let i=0;;i++){at=b.screens.map(m=>outward([Y,P],[m.y,m.p]));const y=over(at.map(v=>v[0]),75),p=over(at.map(v=>v[1]),32)
+  if(i>11||Math.abs(y)+Math.abs(p)<.01)break
+  Y-=y;P=Math.max(-60,Math.min(60,P-p))}
+ return at.map((v,i)=>[...v,b.screens[i].k])}
+const plain=s=>s.pop?s.n.replace(/ \d+$/,''):s.n
+function packBall(old){ // the screens that are out now, as a sphere
+ const all=S.filter(s=>!hid(s));if(!all.length)return null
+ const mid=k=>(Math.min(...all.map(s=>s[k]))+Math.max(...all.map(s=>s[k])))/2,c=[mid('y'),mid('p')],r3=v=>Math.round(v*1000)/1000
+ let n=1;while(balls.some(b=>b.name==='Sphere '+n))n++
+ const b={name:old?.name||'Sphere '+n,screens:all.map(s=>{const[y,p]=inward(c,[s.y,s.p]);return{n:plain(s),pop:s.pop?1:0,y:r3(y),p:r3(p),k:r3(s.k||1),w:s.w||(s.tall?190:560),h:s.h||(s.tall?372:315)}})}
+ if(old){balls[balls.indexOf(old)]=b;ballsOut.delete(old)}else balls.push(b)
+ ballsOut.add(b);keepBalls();return b}
+function ballScreens(b){ // the screen each part stands for, or nothing while its window is not out
+ const used=new Set();return b.screens.map(m=>{const s=[...S,...pops.values(),...(discord?[discord]:[])].find(s=>!used.has(s)&&!s.pop===!m.pop&&plain(s)===m.n);if(s)used.add(s);return s})}
+function liftBall(w,q){
+ const have=ballScreens(w.ball)
+ const ghosts=w.ball.screens.map((m,i)=>{const e=document.createElement('div');e.className='panel ghost';e.append(document.createElement('canvas'));$('world').append(e)
+  const g={e,n:m.n,w:m.w,h:m.h,k:m.k,y:0,p:0};Object.assign(e.style,{width:m.w+'px',height:m.h+'px',margin:`${-m.h/2}px 0 0 ${-m.w/2}px`})
+  ghostFace(g,have[i]?.live&&have[i].g?.canvas);return g})
+ lifted={ware:w,ghosts};$('dock').classList.add('lifting');moveBall(q);$('appNote').textContent='Let go to open '+w.ball.name+' here'}
+function moveBall(q){const at=ballSpots(lifted.ware.ball,facing2(q));lifted.ghosts.forEach((g,i)=>{[g.y,g.p]=at[i];place(g);g.e.style.opacity=outside(q)?1:.35})}
+async function openBall(b,c){ // screens that are already out and not part of it stay where they are
+ planning?.abort();const me=planning=new AbortController(),at=ballSpots(b,c),have=ballScreens(b),missing=[],want=[]
+ closeOne(true);fit=false
+ for(const o of ballsOut)if(o!==b&&o.screens.some(m=>b.screens.some(k=>k.n===m.n)))ballsOut.delete(o) // a screen is in one place only
+ ballsOut.add(b)
+ const still=matchMedia('(prefers-reduced-motion:reduce)').matches
+ b.screens.forEach((m,i)=>{const s=have[i]
+  if(!s){if(m.pop)want.push([m,at[i]]);else missing.push(m.n);return}
+  if(s.none){missing.push(m.n);return}
+  if(!S.includes(s)){if(s.pop)s.at=at[i];else{seed(s.n,at[i]);if(s.paused)s.enable(true);else missing.push(m.n)}return}
+  s.enable?.(true);[s.y,s.p,s.k]=at[i];place(s);remember(s)
+  if(!still){const to=s.e.style.transform,f=.12;s.e.animate([{transform:`rotateY(${-c[0]}deg) rotateX(${-c[1]}deg) translateZ(${-R}px) scale(${f})`,opacity:.3},{transform:to,opacity:1}],{duration:380,easing:'cubic-bezier(.2,.8,.2,1)'})}})
+ const first=S.indexOf(have.find(s=>s&&S.includes(s)&&!hid(s)));if(first>=0)select(first)
+ hint(b.name+' opened')
+ if(want.length){
+  if(!window.spliceApps)missing.push(...want.map(([m])=>m.n))
+  else try{
+   const list=await appRequest('apps',null,me),used=new Set()
+   for(const[m,spot]of want){
+    const w=list.find(w=>!w.out&&!used.has(w.id)&&(GROUP[m.n]?w.group===GROUP[m.n]:shortName(w.title)===m.n))
+    if(!w){missing.push(m.n);continue}
+    used.add(w.id);const got=await appRequest('popout',w.id,me);if(me!==planning)return;popped(got,null,spot)}
+  }catch(e){if(me!==planning)return;hint(e.message||'The PC did not answer');return}}
+ if(me===planning&&missing.length)hint(b.name+'. Not available on your PC: '+missing.join(', '))}
+async function closeBall(b){ // back into its sphere, which keeps what was last saved
+ planning?.abort();ballsOut.delete(b);closeOne(true)
+ for(const s of ballScreens(b))if(s)if(s.pop)await sendBack(s);else if(!hid(s))s.enable?.(false)
+ hint(b.name+' is put away')}
+function ballFace(b){ // a small picture of the arrangement
+ const f=b.screens.map(m=>[Math.tan(m.y*rad)*R,-Math.tan(m.p*rad)*R,m.w*m.k,m.h*m.k]),far=Math.max(...f.map(([x,y,w,h])=>Math.hypot(Math.abs(x)+w/2,Math.abs(y)+h/2))),q=9.4/far
+ return `<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#ffffff1c" stroke="currentColor" stroke-width="1.2"/>${f.map(([x,y,w,h])=>`<rect x="${12+(x-w/2)*q}" y="${12+(y-h/2)*q}" width="${w*q}" height="${h*q}" rx=".8" fill="currentColor"/>`).join('')}</svg>`}
 try{light=!WATCH&&!!localStorage.getItem('splice-light')}catch{}
 // Motion: how long a picture may wait so that movement is even.
 let motion='Balanced';try{const m=localStorage.getItem('splice-motion');if(HOLD[m]>=0)motion=m}catch{}
@@ -1436,7 +1664,34 @@ async function appRequest(path,id,owner){
   return await response.json()
  }finally{clearTimeout(timer);owner.signal.removeEventListener('abort',cancel)}
 }
-function browseApps(page="Devices"){
+// Apps from the PC's taskbar and Start menu. Taskbar apps and starred ones are in the shortcuts, also while closed.
+if(!window.spliceInstalled)$('installedb').remove()
+let installed=[],starred=[];try{const v=JSON.parse(localStorage.getItem('splice-apps'));if(Array.isArray(v))starred=v.filter(a=>/^app:[0-9a-f]{16}$/.test(a?.id)&&typeof a.name==='string')}catch{}
+let unstarred=[];try{const v=JSON.parse(localStorage.getItem('splice-apps-off'));if(Array.isArray(v))unstarred=v.filter(i=>typeof i==='string')}catch{}
+const PRESET=/^(discord|stremio|file explorer|ableton live.*|google chrome|microsoft edge|(mozilla )?firefox|brave|opera|vivaldi|arc)$/i // these have a shortcut already
+const byItself=a=>a.pinned&&!PRESET.test(a.name)
+const isShortcut=a=>starred.some(o=>o.id===a.id)||byItself(a)&&!unstarred.includes(a.id)
+const shortcutApps=()=>[...starred,...installed.filter(a=>isShortcut(a)&&!starred.some(o=>o.id===a.id))]
+function setShortcut(a,on){
+ starred=starred.filter(o=>o.id!==a.id);unstarred=unstarred.filter(i=>i!==a.id)
+ if(on&&!byItself(a))starred.push(a);if(!on&&byItself(a))unstarred.push(a.id)
+ try{localStorage.setItem('splice-apps',JSON.stringify(starred));localStorage.setItem('splice-apps-off',JSON.stringify(unstarred))}catch{}}
+const isApp=(a,w)=>a.icon?w.icon===a.icon:w.title===a.name||w.title.endsWith(' - '+a.name)
+function showInstalled(owner,open,changed){
+ const box=$('appBox'),find=$('appFind'),say=t=>$('appSay').textContent=t;let timer=0,seenList=''
+ const draw=()=>{const q=find.value.trim().toLowerCase(),l=installed.filter(a=>a.name.toLowerCase().includes(q))
+  if(installed.length)say(l.length?'Tap to open on your PC. Starred apps are in the shortcuts.':'No app with that name.')
+  $('appList').replaceChildren(...l.map(a=>{const d=document.createElement('div'),b=document.createElement('button'),i=document.createElement('b'),t=document.createElement('span'),s=document.createElement('button')
+   b.className='go1';i.textContent=a.name[0].toUpperCase();t.textContent=a.name;b.append(i,t);if(a.pinned){const k=document.createElement('small');k.textContent='Taskbar';b.append(k)}b.onclick=()=>{box.close();open(a)}
+   s.className='star';const on=()=>{const y=isShortcut(a);s.textContent=y?'★':'☆';s.setAttribute('aria-pressed',y);s.setAttribute('aria-label',(y?'Remove from shortcuts: ':'Add to shortcuts: ')+a.name)}
+   s.onclick=()=>{setShortcut(a,!isShortcut(a));on();changed()};on()
+   d.append(b,s);return d}))}
+ const load=async()=>{try{const r=await appRequest('installed',null,owner);if(!box.open)return
+   if(r.ready){installed=r.apps;const now=JSON.stringify(installed);if(now!==seenList){seenList=now;draw()}if(!installed.length)say(r.failed?'Your PC could not read its list of apps.':'No apps were found.')}
+   if(!r.ready)timer=setTimeout(load,700)}catch(e){if(box.open)say(e.message||'Your PC did not answer.')}}
+ find.value='';find.oninput=draw;$('appShut').onclick=()=>box.close();box.onclose=()=>clearTimeout(timer)
+ say('Reading the apps on your PC…');$('appList').replaceChildren();box.showModal();if(installed.length)draw();load()}
+function browseApps(page=canBrowse()?'Shortcuts':'Devices'){
  if(session||WATCH||shade||drag||pinch)return
  if(touch||fingers.size){hint('Lift your fingers first');return}
  seen.forEach(dropMouse);seen=[];two=null;busy=false
@@ -1464,7 +1719,7 @@ function browseApps(page="Devices"){
   if(w.slot!=null)return put(w.screen||S[w.slot])
   const is=w.item&&S.find(s=>w.item.out?s.slot===w.item.out:w.item.group==='discord'&&s.n===window.spliceSide)
   if(is)return put(is)
-  if(!w.item)return launch(w.key,w.title,at)
+  if(!w.item)return launch(w.key,w.title,at,w.app)
   start(w.item,at)}
  async function pull(item,at){ // give the window a screen of its own, or send it back
   if(choosing||sending)return
@@ -1483,17 +1738,19 @@ function browseApps(page="Devices"){
  function start(item,at){ // Discord already gets a screen by itself, as long as its window is open
   if(item.group!=='discord'||!window.spliceSide)return pull(item,at)
   const i=S.findIndex(s=>s.n===window.spliceSide);if(i<0){if(at)seed(window.spliceSide,at);discord?.enable(true);return choose(item.id,at||true)}dismissApps();openOne(i)}
- async function launch(key,title,at){
+ async function launch(key,title,at,app){
   if(choosing||sending)return
   choosing=true;note('Opening '+title+' on Windows…')
   try{
+   const was=new Set(app?(await appRequest('apps',null,owner)).map(w=>w.id):[]);let fresh=null
    await appRequest('launch',key,owner)
    const deadline=performance.now()+30000
    while(session===owner&&performance.now()<deadline){
     await new Promise(done=>setTimeout(done,500))
     if(session!==owner)return
     const list=await appRequest('apps',null,owner)
-    const found=list.find(w=>w.group===key||(key==='browser'&&w.browser))
+    let found=app?list.find(w=>isApp(app,w)):list.find(w=>w.group===key||(key==='browser'&&w.browser))
+    if(app&&!found){const n=list.find(w=>!was.has(w.id));if(n&&n.id===fresh)found=n;fresh=n?.id} // another new window counts once it has stayed
     if(session!==owner)return
     if(found){
      choosing=false
@@ -1541,23 +1798,33 @@ function browseApps(page="Devices"){
   aside()
   for(const n of PLANS){const b=tile(n,n,()=>{if(saving){snapPlan(n);dismissApps();hint('Saved as '+n)}else{dismissApps();usePlan(n)}},saving?'Save as '+n:n);if(kept[n])b.classList.add('kept')
    if(saving&&kept[n]){const x=document.createElement('button');x.className='out';x.textContent='✕';x.setAttribute('aria-label','Forget what was saved as '+n);x.onclick=()=>{delete kept[n];keepPlans();renderPlans();note(n+' is back to standard')};b.parentNode.append(x)}}
+  for(const b of balls){const open=ballsOut.has(b)&&ballScreens(b).some(s=>s&&S.includes(s)&&!hid(s)),what=b.name+', '+b.screens.map(m=>m.n).join(', ')
+   const t=tile('sphere',b.name,()=>{if(saving){packBall(b)?(dismissApps(),hint('Saved as '+b.name)):note('No screens are on')}else{dismissApps();if(open)closeBall(b);else openBall(b,[yaw,pitch])}},(saving?'Save over ':open?'Put away ':'Open ')+what)
+   t.firstChild.innerHTML=ballFace(b);t.classList.toggle('on2',open)
+   if(!saving)wares.set(t,{ball:b})
+   else{const x=document.createElement('button');x.className='out';x.textContent='✕';x.setAttribute('aria-label','Delete '+b.name);x.onclick=()=>{balls.splice(balls.indexOf(b),1);ballsOut.delete(b);keepBalls();renderPlans();note(b.name+' deleted')};const pen=document.createElement('button');pen.className='out';pen.textContent='✎';pen.setAttribute('aria-label','Rename '+b.name);pen.onclick=()=>{
+     const i=document.createElement('input');i.id='ballName';i.value=b.name;i.maxLength=24;i.setAttribute('aria-label','Sphere name');let done=false
+     const end=keep=>{if(done)return;done=true;const n=i.value.trim();if(keep&&n&&n!==b.name){if(balls.some(o=>o!==b&&o.name===n))note('Another sphere is called '+n);else{b.name=n;keepBalls();note('Renamed to '+n)}}renderPlans()}
+     i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')end(true);if(e.key==='Escape')end(false)};i.onblur=()=>{if(session===owner)end(true)}
+     t.parentNode.replaceChildren(i);i.focus();i.select()};t.parentNode.append(pen,x)}}
+  if(saving)tile('sphere','New sphere',()=>{const b=packBall();if(!b){note('No screens are on');return}dismissApps();hint('Saved as '+b.name+'. Drag it out of Layouts to open it anywhere.')})
   if(!saving&&window.spliceFriends){let asking=false;tile('friends','Show friends',async()=>{if(asking)return;asking=true;note('Opening it on your PC…')
    try{const r=await fetch('/friends',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000),headers:{'Content-Type':'application/json','X-Splice-Control':window.spliceControl},body:'{"open":true}'}),a=await r.json().catch(()=>({}))
     if(!r.ok)throw Error(a.why||'The PC did not open it')
     dismissApps();hint((a.new?'Open on your PC.':'Already open on your PC.')+' In Discord, share the window “Splice XR live view”.')}
    catch(x){if(session===owner)note(x.message)}finally{asking=false}},'Show friends: open the live view on your PC')}
-  if(!saving){tile('save','Save',()=>{saving=true;renderPlans();tree.scrollLeft=0;note('Pick a name for the layout you have now')},'Save this layout');const g=tile('speed','Speed',()=>{setStats(!gauge);g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)});g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)
+  if(!saving){tile('save','Save',()=>{saving=true;renderPlans();tree.scrollLeft=0;note('Save what is out now as a layout or a sphere')},'Save this layout');const g=tile('speed','Speed',()=>{setStats(!gauge);g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)});g.classList.toggle('on2',!!gauge);g.setAttribute('aria-pressed',!!gauge)
    const all=Object.keys(HOLD),say=()=>'Motion: '+motion+'. Tap to change',m=tile('motion',motion,()=>{setMotion(all[(all.indexOf(motion)+1)%all.length]);m.lastChild.textContent=motion;m.setAttribute('aria-label',say())},say())}
  }
  function render(){
   if(plans)return
   const defaults=[['youtube','YouTube','▶','#ff8585'],['discord','Discord','D','#a5adff'],
    ['ableton','Ableton','|||','#e2e6eb'],['stremio','Stremio','▷','#b9a3ff'],['browser','Browser','◎','#87cfff'],['explorer','File Explorer','▰','#ffd179']]
-  const row=(title,icon,color,item,key)=>{
+  const row=(title,icon,color,item,key,app)=>{
    const line=document.createElement('div'),button=document.createElement('button')
    const badge=document.createElement('b'),name=document.createElement('span')
    line.dataset.key=key||'w:'+item.id;button.className='pick';if(!item)button.classList.add('launch','shut')
-   if(key){
+   if(glyphs[key]){
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
     svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')
     path.setAttribute('d',glyphs[key]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor')
@@ -1565,11 +1832,11 @@ function browseApps(page="Devices"){
     svg.append(path);badge.append(svg)
    }else badge.textContent=icon
    badge.style.background=color;name.textContent=title
-   dress(badge,key==='youtube'?key:item?.icon||key) // YouTube's window is a browser's
+   if(key==='youtube'||item?.icon||!app)dress(badge,key==='youtube'?key:item?.icon||key) // YouTube's window is a browser's
    const state=item?(item.out?'on its own screen':item.minimized?'minimized':'on PC '+(item.slot+1)):'closed, tap to open it on your PC'
    if(item?.out)button.classList.add('away');else if(item?.minimized)button.classList.add('shut')
-   button.setAttribute('aria-label',title+', '+state);button.append(badge,name);line.append(button);cards.append(line);wares.set(button,{item,key,title})
-   if(!item){button.onclick=()=>launch(key,title);return}
+   button.setAttribute('aria-label',title+', '+state);button.append(badge,name);line.append(button);cards.append(line);wares.set(button,{item,key,title,app})
+   if(!item){button.onclick=()=>launch(key,title,undefined,app);return}
    button.title=item.title;button.onclick=()=>{const i=item.out?S.findIndex(s=>s.slot===item.out):-1;if(i<0)return start(item);dismissApps();openOne(i)}
    if(item.out){
     const out=document.createElement('button');out.className='out';out.textContent='✕';out.setAttribute('aria-pressed',!!item.out)
@@ -1598,29 +1865,39 @@ function browseApps(page="Devices"){
    if(item)used.add(item.id)
    row(label,icon,color,item,key)
   }
+  if(!more)for(const a of window.spliceInstalled?shortcutApps():[]){const item=items.find(w=>!used.has(w.id)&&isApp(a,w));if(item)used.add(item.id);row(a.name,a.name[0].toUpperCase(),'#66e3cb',item,a.id,a)}
   for(const w of items)if(more||(!used.has(w.id)&&pinned.has(w.id)))row(w.title,(w.title.split(/ [-—–] /).pop().trim()[0]||'•').toUpperCase(),'#66e3cb',w)
   arrange()
  }
  $('moreApps').onclick=()=>{if(saving){saving=false;renderPlans();note('')}else{if(plans)plans=false;else more=!more;render()}tree.scrollLeft=0;centre()}
  $('layouts').onclick=()=>{plans=true;renderPlans();tree.scrollLeft=0;note('')}
  $('clipb').onclick=()=>{plans=true;renderClip();note('Text only, and only when you tap')}
+ if(window.spliceInstalled)$('installedb').onclick=()=>showInstalled(owner,a=>launch(a.id,a.name,undefined,a),()=>{if(!plans&&!more)render()})
+ $('halob').onclick=()=>{plans=more=saving=false;cards.replaceChildren();note('');renderHalo('Devices')}
  $('hideall').onclick=()=>setShade(true)
- async function refresh(){
-  if(session!==owner)return
+ if(window.spliceAgents)$('agentsb').onclick=()=>{dismissApps();openAgents()}
+ let round=0,beat=0
+ async function refresh(){ // one round at a time, and none behind a Halo page
+  clearTimeout(beat);const my=++round
+  if(session!==owner||tree.classList.contains('halo'))return
   if(!document.hidden&&!choosing&&!lifted&&!carried){
    try{
     const list=await appRequest('apps',null,owner)
-    if(session!==owner||lifted||carried){if(session===owner)setTimeout(refresh,600);return}
+    if(my!==round)return
+    if(session!==owner||lifted||carried){if(session===owner)beat=setTimeout(refresh,600);return}
     windowsNow=list
     const ids=new Set(list.map(w=>w.id))
     for(const id of pinned)if(!ids.has(id))pinned.delete(id)
     if(JSON.stringify(items)!==JSON.stringify(list)||!cards.childElementCount){items=list;render()}
     if(!choosing&&['Finding windows…','Reconnecting to PC…'].includes($('appNote').textContent))note('')
-   }catch{if(session===owner&&!carried){cards.replaceChildren();note('Reconnecting to PC…')}}
+   }catch{if(my===round&&session===owner&&!carried&&!tree.classList.contains('halo')){cards.replaceChildren();note('Reconnecting to PC…')}}
   }
-  if(session===owner)setTimeout(refresh,1800)
+  if(my===round&&session===owner)beat=setTimeout(refresh,1800)
  }
- haloRefresh=refresh;note("");renderHalo(page)
+ haloRefresh=refresh
+ if(page==='Shortcuts')refresh();else{note("");renderHalo(page)}
+ const learn=async()=>{try{const r=await appRequest('installed',null,owner);if(session!==owner)return;if(!r.ready)return setTimeout(learn,1000);if(JSON.stringify(r.apps)!==JSON.stringify(installed)){installed=r.apps;if(!plans&&!more&&!lifted&&!choosing&&cards.childElementCount)render()}}catch{}}
+ if(window.spliceInstalled)learn()
 }
 for(const button of tree.querySelectorAll('.device'))wares.set(button,{slot:Number(button.dataset.slot)}),button.onclick=()=>{
  if(!session)return
