@@ -868,18 +868,27 @@ async function appRequest(path,id,owner){
   return await response.json()
  }finally{clearTimeout(timer);owner.signal.removeEventListener('abort',cancel)}
 }
-// Apps from the PC's Start menu. A starred one joins the shortcuts, also while it is closed.
+// Apps from the PC's taskbar and Start menu. Taskbar apps and starred ones are in the shortcuts, also while closed.
 if(!window.spliceInstalled)$('installedb').remove()
 let installed=[],starred=[];try{const v=JSON.parse(localStorage.getItem('splice-apps'));if(Array.isArray(v))starred=v.filter(a=>/^app:[0-9a-f]{16}$/.test(a?.id)&&typeof a.name==='string')}catch{}
+let unstarred=[];try{const v=JSON.parse(localStorage.getItem('splice-apps-off'));if(Array.isArray(v))unstarred=v.filter(i=>typeof i==='string')}catch{}
+const PRESET=/^(discord|file explorer|ableton live.*|google chrome|microsoft edge|(mozilla )?firefox|brave|opera|vivaldi|arc)$/i // these have a shortcut already
+const byItself=a=>a.pinned&&!PRESET.test(a.name)
+const isShortcut=a=>starred.some(o=>o.id===a.id)||byItself(a)&&!unstarred.includes(a.id)
+const shortcutApps=()=>[...starred,...installed.filter(a=>isShortcut(a)&&!starred.some(o=>o.id===a.id))]
+function setShortcut(a,on){
+ starred=starred.filter(o=>o.id!==a.id);unstarred=unstarred.filter(i=>i!==a.id)
+ if(on&&!byItself(a))starred.push(a);if(!on&&byItself(a))unstarred.push(a.id)
+ try{localStorage.setItem('splice-apps',JSON.stringify(starred));localStorage.setItem('splice-apps-off',JSON.stringify(unstarred))}catch{}}
 const isApp=(a,w)=>a.icon?w.icon===a.icon:w.title===a.name||w.title.endsWith(' - '+a.name)
 function showInstalled(owner,open,changed){
  const box=$('appBox'),find=$('appFind'),say=t=>$('appSay').textContent=t;let timer=0,seenList=''
  const draw=()=>{const q=find.value.trim().toLowerCase(),l=installed.filter(a=>a.name.toLowerCase().includes(q))
-  if(installed.length)say(l.length?'Tap to open on your PC. Star one to keep it in the shortcuts.':'No app with that name.')
+  if(installed.length)say(l.length?'Tap to open on your PC. Starred apps are in the shortcuts.':'No app with that name.')
   $('appList').replaceChildren(...l.map(a=>{const d=document.createElement('div'),b=document.createElement('button'),i=document.createElement('b'),t=document.createElement('span'),s=document.createElement('button')
    b.className='go1';i.textContent=a.name[0].toUpperCase();t.textContent=a.name;b.append(i,t);if(a.pinned){const k=document.createElement('small');k.textContent='Taskbar';b.append(k)}b.onclick=()=>{box.close();open(a)}
-   s.className='star';const on=()=>{const y=starred.some(o=>o.id===a.id);s.textContent=y?'★':'☆';s.setAttribute('aria-pressed',y);s.setAttribute('aria-label',(y?'Remove from shortcuts: ':'Add to shortcuts: ')+a.name)}
-   s.onclick=()=>{const n=starred.findIndex(o=>o.id===a.id);if(n<0)starred.push(a);else starred.splice(n,1);try{localStorage.setItem('splice-apps',JSON.stringify(starred))}catch{}on();changed()};on()
+   s.className='star';const on=()=>{const y=isShortcut(a);s.textContent=y?'★':'☆';s.setAttribute('aria-pressed',y);s.setAttribute('aria-label',(y?'Remove from shortcuts: ':'Add to shortcuts: ')+a.name)}
+   s.onclick=()=>{setShortcut(a,!isShortcut(a));on();changed()};on()
    d.append(b,s);return d}))}
  const load=async()=>{try{const r=await appRequest('installed',null,owner);if(!box.open)return
    if(r.ready){installed=r.apps;const now=JSON.stringify(installed);if(now!==seenList){seenList=now;draw()}if(!installed.length)say(r.failed?'Your PC could not read its list of apps.':'No apps were found.')}
@@ -1029,7 +1038,7 @@ function browseApps(){
    if(item)used.add(item.id)
    row(label,icon,color,item,key)
   }
-  if(!more)for(const a of window.spliceInstalled?starred:[]){const item=items.find(w=>!used.has(w.id)&&isApp(a,w));if(item)used.add(item.id);row(a.name,a.name[0].toUpperCase(),'#66e3cb',item,a.id,a)}
+  if(!more)for(const a of window.spliceInstalled?shortcutApps():[]){const item=items.find(w=>!used.has(w.id)&&isApp(a,w));if(item)used.add(item.id);row(a.name,a.name[0].toUpperCase(),'#66e3cb',item,a.id,a)}
   for(const w of items)if(more||(!used.has(w.id)&&pinned.has(w.id)))row(w.title,(w.title.split(/ [-—–] /).pop().trim()[0]||'•').toUpperCase(),'#66e3cb',w)
  }
  $('moreApps').onclick=()=>{if(saving){saving=false;renderPlans();note('')}else{if(plans)plans=false;else more=!more;render()}tree.scrollLeft=0}
@@ -1053,6 +1062,8 @@ function browseApps(){
   if(session===owner)setTimeout(refresh,1800)
  }
  refresh()
+ const learn=async()=>{try{const r=await appRequest('installed',null,owner);if(session!==owner)return;if(!r.ready)return setTimeout(learn,1000);if(JSON.stringify(r.apps)!==JSON.stringify(installed)){installed=r.apps;if(!plans&&!more&&!lifted&&!choosing&&cards.childElementCount)render()}}catch{}}
+ if(window.spliceInstalled)learn()
 }
 for(const button of tree.querySelectorAll('.device'))wares.set(button,{slot:Number(button.dataset.slot)}),button.onclick=()=>{
  if(!session)return
