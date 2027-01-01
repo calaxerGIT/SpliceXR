@@ -1,0 +1,3 @@
+{
+  "name":"haven-woods-editor","private":true,"type":"module","scripts":{"start":"node daemon/server.mjs","test":"node --test"},"dependencies":{"ws":"^8.18.0"}
+}
