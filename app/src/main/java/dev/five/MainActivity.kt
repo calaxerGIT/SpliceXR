@@ -529,14 +529,17 @@ private class HavenWoodsPanel(context: Context, prefs: android.content.SharedPre
             <html><body style='background:#101925;color:white;font:16px sans-serif;padding:18px'>
             <h2>Haven Woods</h2><div id='state'>Loading…</div>
             <button onclick="location.href='$endpoint'">Open pipeline builder</button>
-            <h3>Pipeline outputs</h3><div>Social Media · 1x vertical</div><div>Music Platforms · 1x vertical</div>
+            <h3>Live viewer</h3><div id='viewer' style='display:flex;gap:12px;flex-wrap:wrap'>
+            <div id='social' style='background:#1d3147;padding:14px;min-width:180px'>Social Media · 1x vertical<br><small>Waiting for telemetry…</small></div>
+            <div id='music' style='background:#1d3147;padding:14px;min-width:180px'>Music Platforms · 1x vertical<br><small>Waiting for telemetry…</small></div></div>
             <h3>Stage 4 — Human approval</h3><label><input id='approve' type='checkbox'> I approve dispatch</label>
             <button id='dispatch' disabled onclick='dispatch()'>Dispatch</button>
             <script>
             const state=document.getElementById('state'), box=document.getElementById('approve'), btn=document.getElementById('dispatch');
             box.onchange=()=>btn.disabled=!box.checked;
             function dispatch(){ if(!box.checked)return; state.textContent='Approved — dispatch requested'; }
-            try { const ws=new WebSocket('$daemon'); ws.onopen=()=>state.textContent='Connected'; ws.onclose=()=>state.textContent='Offline'; ws.onerror=()=>state.textContent='Connection error'; }
+            function update(o){ if(!o)return; const s=o.social||o['Social Media']; const m=o.music||o['Music Platforms']; if(s)document.querySelector('#social small').textContent=typeof s==='string'?s:JSON.stringify(s); if(m)document.querySelector('#music small').textContent=typeof m==='string'?m:JSON.stringify(m); }
+            try { const ws=new WebSocket('$daemon'); ws.onopen=()=>state.textContent='Connected'; ws.onmessage=e=>{try{update(JSON.parse(e.data));}catch(_){state.textContent='Connected · invalid telemetry';}}; ws.onclose=()=>state.textContent='Offline'; ws.onerror=()=>state.textContent='Connection error'; }
             catch(e){state.textContent='Offline';}
             </script></body></html>
         """.trimIndent(), "text/html", "UTF-8", null)
